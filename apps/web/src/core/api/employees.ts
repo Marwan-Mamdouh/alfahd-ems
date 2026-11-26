@@ -1,13 +1,34 @@
 import { api, unwrap } from "@/core/api/axios-instance";
 import { ENDPOINTS } from "@/core/api/endpoints";
+import { normalizePaginatedResponse } from "@/core/api/pagination";
 import type {
   EmployeeLookupDto,
   EmployeeLookupQueryDto,
   EmployeeDto,
+  EmployeeQueryDto,
   CreateEmployeeDto,
   UpdateEmployeeDto,
   UpdateEmployeeStatusDto,
+  PaginatedResult,
 } from "@/core/api/types";
+
+/**
+ * Fetch paginated employees list with optional role, department, status,
+ * warehouse_id, and search (`q`) filters (ADMIN only).
+ */
+export async function fetchEmployees(
+  params?: EmployeeQueryDto
+): Promise<PaginatedResult<EmployeeDto>> {
+  const response = await api.get<{
+    data: EmployeeDto[];
+    meta: { page: number; pageSize: number; total: number };
+  }>(ENDPOINTS.employees.list, { params });
+  return normalizePaginatedResponse<EmployeeDto>(
+    response.data,
+    params?.page ?? 1,
+    params?.pageSize ?? 20
+  );
+}
 
 /**
  * Minimal employee lookup for selectors and dropdowns without sensitive PII (SEC-04).

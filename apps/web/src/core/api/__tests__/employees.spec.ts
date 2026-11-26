@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { api } from "../axios-instance";
 import {
+  fetchEmployees,
   fetchEmployeeLookup,
   fetchEmployeeById,
   createEmployee,
@@ -14,6 +15,67 @@ import { Role } from "@alfahd/types";
 describe("Employees API Client Functions", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe("fetchEmployees", () => {
+    it("calls /employees with filters/pagination and normalizes { data, meta }", async () => {
+      const mockEmployee: EmployeeDto = {
+        id: "emp-1",
+        name: "Omar Ali",
+        email: "omar@alfahd.local",
+        role: Role.TECHNICIAN,
+        department: "TECHNICAL",
+        status: "ON_LEAVE",
+        assignedWarehouseId: "wh-1",
+        createdAt: "2026-01-01T00:00:00Z",
+      };
+
+      let capturedUrl = "";
+      let capturedParams: Record<string, unknown> = {};
+
+      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+        capturedUrl = config.url ?? "";
+        capturedParams = (config.params as Record<string, unknown>) ?? {};
+        return {
+          data: {
+            data: [mockEmployee],
+            meta: { page: 2, pageSize: 10, total: 25 },
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      };
+
+      const result = await fetchEmployees({
+        q: "Omar",
+        role: Role.TECHNICIAN,
+        department: "TECHNICAL",
+        status: "ON_LEAVE",
+        warehouse_id: "wh-1",
+        page: 2,
+        pageSize: 10,
+      });
+
+      expect(capturedUrl).toBe("/employees");
+      expect(capturedParams).toEqual({
+        q: "Omar",
+        role: Role.TECHNICIAN,
+        department: "TECHNICAL",
+        status: "ON_LEAVE",
+        warehouse_id: "wh-1",
+        page: 2,
+        pageSize: 10,
+      });
+      expect(result).toEqual({
+        items: [mockEmployee],
+        total: 25,
+        page: 2,
+        pageSize: 10,
+        totalPages: 3,
+      });
+    });
   });
 
   describe("fetchEmployeeLookup", () => {
