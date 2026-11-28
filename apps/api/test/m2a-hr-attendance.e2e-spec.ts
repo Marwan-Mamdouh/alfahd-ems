@@ -672,24 +672,24 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
         .expect(400);
     });
 
-    it.each(['2026-02-30', '2026-W08-3'])(
-      'rejects invalid hire date %s on update',
-      async (hireDate) => {
-        await request(app.getHttpServer())
-          .patch(`/employees/${TECH_ID}`)
-          .set('Authorization', `Bearer ${adminToken}`)
-          .send({ hireDate })
-          .expect(400);
-      },
-    );
-
-    it('updates a valid hire date', async () => {
+    it('ignores hireDate on employee update so hireDate remains immutable', async () => {
       const response = await request(app.getHttpServer())
         .patch(`/employees/${TECH_ID}`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ hireDate: '2026-02-28' })
+        .send({ name: 'Tech Name Updated', hireDate: '2026-02-28' })
         .expect(200);
-      expect(response.body.data.hireDate).toBe('2026-02-28');
+      expect(response.body.data.name).toBe('Tech Name Updated');
+      expect(response.body.data.hireDate).toBe('2026-01-01');
+    });
+
+    it('accepts and persists null clears for phone and assignedWarehouseId on non-technician update', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/employees/${ADMIN_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ phone: null, assignedWarehouseId: null })
+        .expect(200);
+      expect(response.body.data.phone).toBeNull();
+      expect(response.body.data.assignedWarehouseId).toBeNull();
     });
 
     it('rejects self-deactivation with an uppercase employee UUID', async () => {

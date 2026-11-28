@@ -1,17 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
 import {
   fetchEmployees,
   fetchEmployeeById,
-  createEmployee,
-  updateEmployee,
-  updateEmployeeStatus,
 } from "@/core/api/employees";
+import {
+  useCreateEmployee,
+  useEmployee,
+  useUpdateEmployee,
+  useUpdateEmployeeStatus,
+} from "../use-employees";
 import { Role } from "@alfahd/types";
-import type { EmployeeDto, CreateEmployeeDto } from "@/core/api/types";
+import { createMockEmployeeDto } from "@/test/factories/employee.factory";
 
 describe("Employees React Query Integration", () => {
   let queryClient: QueryClient;
@@ -26,16 +31,7 @@ describe("Employees React Query Integration", () => {
     });
   });
 
-  const mockEmployee: EmployeeDto = {
-    id: "emp-1",
-    name: "Omar Ali",
-    email: "omar@alfahd.local",
-    role: Role.TECHNICIAN,
-    department: "TECHNICAL",
-    status: "ACTIVE",
-    assignedWarehouseId: "wh-1",
-    createdAt: "2026-01-01T00:00:00Z",
-  };
+  const mockEmployee = createMockEmployeeDto({ status: "ACTIVE" });
 
   it("fetches and caches paginated employees list", async () => {
     api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
@@ -83,20 +79,36 @@ describe("Employees React Query Integration", () => {
     expect(queryClient.getQueryData(key)).toEqual(mockEmployee);
   });
 
-  it("invalidates employee list, detail, and lookup caches on mutations", async () => {
+  it("reads cached detail and stays disabled when id is omitted in useEmployee", () => {
+    queryClient.setQueryData(queryKeys.employees.detail("emp-1"), mockEmployee);
+
+    let withId: ReturnType<typeof useEmployee> | undefined;
+    let withoutId: ReturnType<typeof useEmployee> | undefined;
+
+    function HookProbe() {
+      withId = useEmployee("emp-1");
+      withoutId = useEmployee(undefined);
+      return null;
+    }
+
+    renderToStaticMarkup(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(HookProbe)
+      )
+    );
+
+    expect(withId?.employee).toEqual(mockEmployee);
+    expect(withId?.isLoading).toBe(false);
+    expect(withoutId?.employee).toBeNull();
+    expect(withoutId?.isLoading).toBe(false);
+  });
+
+  it("invalidates employee caches via mutation hook onSuccess callbacks", async () => {
     const listKey = queryKeys.employees.list();
     const detailKey = queryKeys.employees.detail("emp-1");
     const lookupKey = queryKeys.employees.lookup({ role: Role.TECHNICIAN });
-
-    queryClient.setQueryData(listKey, {
-      items: [mockEmployee],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-      totalPages: 1,
-    });
-    queryClient.setQueryData(detailKey, mockEmployee);
-    queryClient.setQueryData(lookupKey, []);
 
     api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
       return {
@@ -108,19 +120,57 @@ describe("Employees React Query Integration", () => {
       };
     };
 
-    const createDto: CreateEmployeeDto = {
+    let createHook: ReturnType<typeof useCreateEmployee> | undefined;
+    let updateHook: ReturnType<typeof useUpdateEmployee> | undefined;
+    let statusHook: ReturnType<typeof useUpdateEmployeeStatus> | undefined;
+
+    function MutationProbe() {
+      createHook = useCreateEmployee();
+      updateHook = useUpdateEmployee();
+      statusHook = useUpdateEmployeeStatus();
+      return null;
+    }
+
+    renderToStaticMarkup(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(MutationProbe)
+      )
+    );
+
+    const seedCaches = () => {
+      queryClient.setQueryData(listKey, {
+        items: [mockEmployee],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      });
+      queryClient.setQueryData(detailKey, mockEmployee);
+      queryClient.setQueryData(lookupKey, []);
+    };
+
+    seedCaches();
+    await createHook!.mutateAsync({
       name: "Omar Ali",
       email: "omar@alfahd.local",
       role: Role.TECHNICIAN,
-    };
+    });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(lookupKey)?.isInvalidated).toBe(true);
 
-    await createEmployee(createDto);
-    await updateEmployee("emp-1", { name: "Omar Ali Updated" });
-    await updateEmployeeStatus("emp-1", { status: "ON_LEAVE", reason: "Annual leave" });
+    seedCaches();
+    await updateHook!.mutateAsync({ id: "emp-1", dto: { name: "Omar Updated" } });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(lookupKey)?.isInvalidated).toBe(true);
 
-    queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
-    queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail("emp-1") });
-
+    seedCaches();
+    await statusHook!.mutateAsync({
+      id: "emp-1",
+      dto: { status: "ON_LEAVE", reason: "Annual leave" },
+    });
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(lookupKey)?.isInvalidated).toBe(true);

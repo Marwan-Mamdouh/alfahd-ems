@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import type { UserStatus } from "@alfahd/types";
 
 import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
@@ -15,8 +16,8 @@ export interface EmployeeRow {
   role: string;
   warehouseId: string | null;
   warehouseName: string | null;
-  status: "ACTIVE" | "INACTIVE";
-  statusChanges: {
+  status: UserStatus;
+  statusChanges?: {
     from: EmployeeRow["status"];
     to: EmployeeRow["status"];
     reason: string;
@@ -30,6 +31,8 @@ interface EmployeeTableProps {
   error?: Error | null;
   onRetry?: () => void;
   onEmployeeClick?: (employee: EmployeeRow) => void;
+  /** Opens the read-only detail view; the name cell is the affordance. */
+  onEmployeeDetails?: (employee: EmployeeRow) => void;
 }
 
 export function EmployeeTable({
@@ -38,6 +41,7 @@ export function EmployeeTable({
   error,
   onRetry,
   onEmployeeClick,
+  onEmployeeDetails,
 }: EmployeeTableProps) {
   const columns = useMemo<ColumnDef<EmployeeRow>[]>(
     () => [
@@ -45,6 +49,22 @@ export function EmployeeTable({
         key: "name",
         header: "اسم الموظف",
         className: "font-semibold",
+        render: (row) =>
+          onEmployeeDetails ? (
+            <button
+              type="button"
+              aria-label={`تفاصيل ${row.name}`}
+              className="text-right font-semibold text-teal-700 hover:underline"
+              onClick={(event) => {
+                event.stopPropagation();
+                onEmployeeDetails(row);
+              }}
+            >
+              {row.name}
+            </button>
+          ) : (
+            row.name
+          ),
       },
       {
         key: "email",
@@ -77,7 +97,7 @@ export function EmployeeTable({
         render: (row) => <EmployeeStatusBadge status={row.status} />,
       },
     ],
-    []
+    [onEmployeeDetails]
   );
 
   return (

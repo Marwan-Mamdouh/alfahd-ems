@@ -258,9 +258,8 @@ export type CreateEmployeeRequestDto = CreateEmployeeDto;
 export interface UpdateEmployeeDto {
   name?: string;
   department?: Department;
-  phone?: string;
-  hireDate?: string;
-  assignedWarehouseId?: string;
+  phone?: string | null;
+  assignedWarehouseId?: string | null;
 }
 
 export type UpdateEmployeeRequestDto = UpdateEmployeeDto;
