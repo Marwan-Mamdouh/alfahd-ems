@@ -1,9 +1,12 @@
 "use client";
 
+import { DEPARTMENTS, Role, USER_STATUSES } from "@alfahd/types";
 import { Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
+import { roleLabel } from "@/core/auth/role-labels";
 
 export interface EmployeeFiltersValue {
   search: string;
@@ -16,25 +19,6 @@ interface EmployeeFiltersProps {
   value: EmployeeFiltersValue;
   onChange: (value: EmployeeFiltersValue) => void;
 }
-
-const DEPARTMENTS = [
-  { value: "WAREHOUSE", label: "المخازن" },
-  { value: "TECHNICAL", label: "الفنيون" },
-  { value: "CUSTOMER_SERVICE", label: "خدمة العملاء" },
-  { value: "MANAGEMENT", label: "الإدارة" },
-];
-
-const ROLES = [
-  { value: "ADMIN", label: "مدير النظام" },
-  { value: "WAREHOUSE_STAFF", label: "موظف مخزن" },
-  { value: "CS", label: "خدمة العملاء" },
-  { value: "TECHNICIAN", label: "فني" },
-];
-
-const STATUSES = [
-  { value: "ACTIVE", label: "نشط" },
-  { value: "INACTIVE", label: "غير نشط" },
-];
 
 export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
   const update = (field: keyof EmployeeFiltersValue, newValue: string) => {
@@ -78,8 +62,8 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
         >
           <option value="">كل الأقسام</option>
           {DEPARTMENTS.map((department) => (
-            <option key={department.value} value={department.value}>
-              {department.label}
+            <option key={department} value={department}>
+              {departmentLabel(department)}
             </option>
           ))}
         </select>
@@ -91,9 +75,9 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
           className={selectClass}
         >
           <option value="">كل الأدوار</option>
-          {ROLES.map((role) => (
-            <option key={role.value} value={role.value}>
-              {role.label}
+          {Object.values(Role).map((role) => (
+            <option key={role} value={role}>
+              {roleLabel(role)}
             </option>
           ))}
         </select>
@@ -105,9 +89,9 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
           className={selectClass}
         >
           <option value="">كل الحالات</option>
-          {STATUSES.map((status) => (
-            <option key={status.value} value={status.value}>
-              {status.label}
+          {USER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {statusLabel(status)}
             </option>
           ))}
         </select>

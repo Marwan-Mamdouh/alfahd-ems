@@ -1,15 +1,6 @@
-import {
-  IsDateString,
-  IsIn,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { DEPARTMENTS, type Department, type UpdateEmployeeDto } from '@alfahd/types';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { CALENDAR_DATE_PATTERN } from '../../common/utils/date.utils.js';
 
 export class UpdateEmployeeRequestDto implements UpdateEmployeeDto {
   // users.name is varchar(255) — mirror the create DTO so an over-long update
@@ -25,18 +16,16 @@ export class UpdateEmployeeRequestDto implements UpdateEmployeeDto {
 
   // users.phone is varchar(30) — mirror the create DTO so an over-long update
   // cannot trigger `value too long for type character varying(30)` (500).
+  // Accepts `null` to clear an existing phone number.
   @IsOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsString()
   @MaxLength(30)
-  phone?: string;
+  phone?: string | null;
 
+  // Accepts `null` to clear an existing warehouse assignment (non-technicians).
   @IsOptional()
-  @ApiPropertyOptional({ format: 'date', example: '2026-01-15' })
-  @Matches(CALENDAR_DATE_PATTERN)
-  @IsDateString({ strict: true })
-  hireDate?: string;
-
-  @IsOptional()
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'uuid' })
   @IsUUID('4')
-  assignedWarehouseId?: string;
+  assignedWarehouseId?: string | null;
 }

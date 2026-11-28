@@ -239,7 +239,6 @@ export class UsersService {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
       ...(dto.department !== undefined ? { department: dto.department } : {}),
       ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
-      ...(dto.hireDate !== undefined ? { hireDate: dto.hireDate } : {}),
       ...(dto.assignedWarehouseId !== undefined
         ? { assignedWarehouseId: dto.assignedWarehouseId }
         : {}),

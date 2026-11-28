@@ -1,8 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { DEPARTMENTS, Role, USER_STATUSES, type UserStatus } from "@alfahd/types";
 import { Loader2, Save, X } from "lucide-react";
 
+import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
+import { roleLabel } from "@/core/auth/role-labels";
 import type { EmployeeRow } from "./employee-table";
 
 export interface EmployeeFormValues {
@@ -12,7 +15,7 @@ export interface EmployeeFormValues {
   department: string;
   role: string;
   warehouseId: string;
-  status: "ACTIVE" | "INACTIVE";
+  status: UserStatus;
   statusReason: string;
 }
 
@@ -22,6 +25,9 @@ interface EmployeeFormProps {
   onSubmit: (values: EmployeeFormValues) => void | Promise<void>;
   onCancel?: () => void;
   isSubmitting?: boolean;
+  externalError?: string | null;
+  values?: EmployeeFormValues;
+  onValuesChange?: (values: EmployeeFormValues) => void;
 }
 
 const EMPTY_VALUES: EmployeeFormValues = {
@@ -35,22 +41,7 @@ const EMPTY_VALUES: EmployeeFormValues = {
   statusReason: "",
 };
 
-// Temporary values until the backend contract is confirmed.
-const DEPARTMENTS = [
-  { value: "WAREHOUSE", label: "المخازن" },
-  { value: "TECHNICAL", label: "القسم الفني" },
-  { value: "CUSTOMER_SERVICE", label: "خدمة العملاء" },
-  { value: "MANAGEMENT", label: "الإدارة" },
-];
-
-const ROLES = [
-  { value: "ADMIN", label: "مدير النظام" },
-  { value: "WAREHOUSE_STAFF", label: "موظف مخزن" },
-  { value: "CS", label: "خدمة العملاء" },
-  { value: "TECHNICIAN", label: "فني" },
-];
-
-function getInitialValues(employee?: EmployeeRow | null): EmployeeFormValues {
+export function getInitialEmployeeFormValues(employee?: EmployeeRow | null): EmployeeFormValues {
   if (!employee) return { ...EMPTY_VALUES };
 
   return {
@@ -73,30 +64,79 @@ const inputClass =
 
 const labelClass = "mb-2 block text-sm font-medium text-foreground";
 
+export async function submitEmployeeForm(
+  values: EmployeeFormValues,
+  employee: Pick<EmployeeRow, "status"> | null | undefined,
+  warehouses: readonly { id: string; name: string }[],
+  onSubmit: (values: EmployeeFormValues) => void | Promise<void>
+): Promise<{ ok: true; values: EmployeeFormValues } | { ok: false; error: string; values: EmployeeFormValues }> {
+  const statusChanged = Boolean(employee && values.status !== employee.status);
+  const cleanedValues: EmployeeFormValues = {
+    ...values,
+    name: values.name.trim(),
+    email: values.email.trim().toLowerCase(),
+    phone: values.phone.trim(),
+    statusReason: values.statusReason.trim(),
+  };
+
+  if (!cleanedValues.name || !cleanedValues.email) {
+    return { ok: false, error: "يرجى إدخال الاسم والبريد الإلكتروني.", values: cleanedValues };
+  }
+  if (!cleanedValues.department || !cleanedValues.role) {
+    return { ok: false, error: "يرجى اختيار القسم والدور.", values: cleanedValues };
+  }
+  if (
+    (cleanedValues.role === Role.TECHNICIAN || cleanedValues.warehouseId) &&
+    !warehouses.some((warehouse) => warehouse.id === cleanedValues.warehouseId)
+  ) {
+    return { ok: false, error: "يرجى اختيار مخزن موجود للفني.", values: cleanedValues };
+  }
+  if (statusChanged && !cleanedValues.statusReason) {
+    return { ok: false, error: "سبب تغيير الحالة مطلوب.", values: cleanedValues };
+  }
+
+  try {
+    await onSubmit(cleanedValues);
+    return { ok: true, values: cleanedValues };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "حدث خطأ أثناء تنفيذ العملية.",
+      values: cleanedValues,
+    };
+  }
+}
+
 export function EmployeeForm({
   employee,
   warehouses,
   onSubmit,
   onCancel,
   isSubmitting = false,
+  externalError = null,
+  values: controlledValues,
+  onValuesChange,
 }: EmployeeFormProps) {
   const isEdit = Boolean(employee);
 
-  const [values, setValues] = useState<EmployeeFormValues>(() => getInitialValues(employee));
+  const [internalValues, setInternalValues] = useState<EmployeeFormValues>(() =>
+    getInitialEmployeeFormValues(employee)
+  );
+  const values = controlledValues ?? internalValues;
 
   const [submitError, setSubmitError] = useState<string | null>(null);
-
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
   const loading = isSubmitting || localSubmitting;
   const statusChanged = Boolean(employee && values.status !== employee.status);
 
   function updateField<K extends keyof EmployeeFormValues>(field: K, value: EmployeeFormValues[K]) {
-    setValues((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
-
+    const next = { ...values, [field]: value };
+    if (onValuesChange) {
+      onValuesChange(next);
+    } else {
+      setInternalValues(next);
+    }
     setSubmitError(null);
   }
 
@@ -105,44 +145,13 @@ export function EmployeeForm({
 
     if (loading) return;
 
-    const cleanedValues: EmployeeFormValues = {
-      ...values,
-      name: values.name.trim(),
-      email: values.email.trim().toLowerCase(),
-      phone: values.phone.trim(),
-      statusReason: values.statusReason.trim(),
-    };
-
-    if (!cleanedValues.name || !cleanedValues.email) {
-      setSubmitError("يرجى إدخال الاسم والبريد الإلكتروني.");
-      return;
-    }
-
-    if (!cleanedValues.department || !cleanedValues.role) {
-      setSubmitError("يرجى اختيار القسم والدور.");
-      return;
-    }
-
-    if (
-      (cleanedValues.role === "TECHNICIAN" || cleanedValues.warehouseId) &&
-      !warehouses.some((warehouse) => warehouse.id === cleanedValues.warehouseId)
-    ) {
-      setSubmitError("يرجى اختيار مخزن موجود للفني.");
-      return;
-    }
-
-    if (statusChanged && !cleanedValues.statusReason) {
-      setSubmitError("سبب تغيير الحالة مطلوب.");
-      return;
-    }
-
     try {
       setLocalSubmitting(true);
       setSubmitError(null);
-
-      await onSubmit(cleanedValues);
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "حدث خطأ أثناء تنفيذ العملية.");
+      const result = await submitEmployeeForm(values, employee, warehouses, onSubmit);
+      if (!result.ok) {
+        setSubmitError(result.error);
+      }
     } finally {
       setLocalSubmitting(false);
     }
@@ -186,11 +195,12 @@ export function EmployeeForm({
             id="employee-email"
             type="email"
             required
+            disabled={isEdit}
             autoComplete="email"
             value={values.email}
             onChange={(e) => updateField("email", e.target.value)}
             placeholder="example@company.com"
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
             dir="ltr"
           />
         </div>
@@ -224,8 +234,8 @@ export function EmployeeForm({
           >
             <option value="">اختر القسم</option>
             {DEPARTMENTS.map((department) => (
-              <option key={department.value} value={department.value}>
-                {department.label}
+              <option key={department} value={department}>
+                {departmentLabel(department)}
               </option>
             ))}
           </select>
@@ -238,14 +248,15 @@ export function EmployeeForm({
           <select
             id="employee-role"
             required
+            disabled={isEdit}
             value={values.role}
             onChange={(e) => updateField("role", e.target.value)}
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           >
             <option value="">اختر الدور</option>
-            {ROLES.map((role) => (
-              <option key={role.value} value={role.value}>
-                {role.label}
+            {Object.values(Role).map((role) => (
+              <option key={role} value={role}>
+                {roleLabel(role)}
               </option>
             ))}
           </select>
@@ -253,11 +264,11 @@ export function EmployeeForm({
 
         <div>
           <label htmlFor="employee-warehouse" className={labelClass}>
-            المخزن التابع له {values.role === "TECHNICIAN" && "*"}
+            المخزن التابع له {values.role === Role.TECHNICIAN && "*"}
           </label>
           <select
             id="employee-warehouse"
-            required={values.role === "TECHNICIAN"}
+            required={values.role === Role.TECHNICIAN}
             value={values.warehouseId}
             onChange={(e) => updateField("warehouseId", e.target.value)}
             className={inputClass}
@@ -270,7 +281,7 @@ export function EmployeeForm({
             ))}
           </select>
           <p className="mt-1 text-xs text-muted-foreground">
-            قائمة مخازن تجريبية — اختيار مخزن مطلوب للفنيين.
+            اختيار مخزن مطلوب للفنيين.
           </p>
         </div>
 
@@ -284,8 +295,11 @@ export function EmployeeForm({
             onChange={(e) => updateField("status", e.target.value as EmployeeFormValues["status"])}
             className={inputClass}
           >
-            <option value="ACTIVE">نشط</option>
-            <option value="INACTIVE">غير نشط</option>
+            {USER_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {statusLabel(status)}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -305,7 +319,7 @@ export function EmployeeForm({
         </div>
       )}
 
-      {employee && employee.statusChanges.length > 0 && (
+      {employee?.statusChanges && employee.statusChanges.length > 0 && (
         <section aria-label="سجل تغييرات الحالة" className="flex flex-col gap-2">
           <h3 className="font-semibold">سجل تغييرات الحالة — معاينة فقط</h3>
           <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
@@ -321,12 +335,12 @@ export function EmployeeForm({
         </section>
       )}
 
-      {submitError && (
+      {(submitError || externalError) && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
         >
-          {submitError}
+          {submitError ?? externalError}
         </div>
       )}
 

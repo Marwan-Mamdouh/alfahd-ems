@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   createEmployee,
@@ -18,6 +18,10 @@ import type {
 
 export interface UseEmployeesOptions {
   enabled?: boolean;
+}
+
+function invalidateEmployeeQueries(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
 }
 
 /**
@@ -78,9 +82,7 @@ export function useCreateEmployee() {
 
   return useMutation({
     mutationFn: (dto: CreateEmployeeDto) => createEmployee(dto),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
-    },
+    onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }
 
@@ -94,12 +96,7 @@ export function useUpdateEmployee() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateEmployeeDto }) =>
       updateEmployee(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.employees.detail(variables.id),
-      });
-    },
+    onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }
 
@@ -113,11 +110,6 @@ export function useUpdateEmployeeStatus() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateEmployeeStatusDto }) =>
       updateEmployeeStatus(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.employees.detail(variables.id),
-      });
-    },
+    onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }

@@ -50,6 +50,7 @@ export const warehousesKeys = {
   all: ["warehouses"] as const,
   lists: () => [...warehousesKeys.all, "list"] as const,
   list: (params?: QueryWarehousesDto) => [...warehousesKeys.lists(), params] as const,
+  allOptions: () => [...warehousesKeys.all, "all-options"] as const,
   details: () => [...warehousesKeys.all, "detail"] as const,
   detail: (id: string) => [...warehousesKeys.details(), id] as const,
   stock: (id: string) => [...warehousesKeys.detail(id), "stock"] as const,

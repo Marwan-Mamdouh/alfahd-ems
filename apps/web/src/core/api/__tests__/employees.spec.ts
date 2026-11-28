@@ -9,8 +9,9 @@ import {
   updateEmployee,
   updateEmployeeStatus,
 } from "../employees";
-import type { EmployeeLookupDto, EmployeeDto } from "../types";
+import type { EmployeeLookupDto } from "../types";
 import { Role } from "@alfahd/types";
+import { createMockEmployeeDto } from "@/test/factories/employee.factory";
 
 describe("Employees API Client Functions", () => {
   beforeEach(() => {
@@ -19,16 +20,7 @@ describe("Employees API Client Functions", () => {
 
   describe("fetchEmployees", () => {
     it("calls /employees with filters/pagination and normalizes { data, meta }", async () => {
-      const mockEmployee: EmployeeDto = {
-        id: "emp-1",
-        name: "Omar Ali",
-        email: "omar@alfahd.local",
-        role: Role.TECHNICIAN,
-        department: "TECHNICAL",
-        status: "ON_LEAVE",
-        assignedWarehouseId: "wh-1",
-        createdAt: "2026-01-01T00:00:00Z",
-      };
+      const mockEmployee = createMockEmployeeDto();
 
       let capturedUrl = "";
       let capturedParams: Record<string, unknown> = {};
@@ -124,15 +116,7 @@ describe("Employees API Client Functions", () => {
 
   describe("fetchEmployeeById", () => {
     it("calls /employees/:id and returns EmployeeDto", async () => {
-      const mockEmployee: EmployeeDto = {
-        id: "emp-1",
-        name: "Omar Ali",
-        email: "omar@alfahd.local",
-        role: Role.TECHNICIAN,
-        department: "TECHNICAL",
-        status: "ACTIVE",
-        createdAt: "2026-01-01T00:00:00Z",
-      };
+      const mockEmployee = createMockEmployeeDto({ status: "ACTIVE" });
 
       let capturedUrl = "";
       api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
