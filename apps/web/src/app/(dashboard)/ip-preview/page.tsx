@@ -22,6 +22,7 @@ import { useAuthStore } from "@/core/auth/auth.store";
 import { Role, IpStatus, type IpQueryDto } from "@alfahd/types";
 import {
   useIpAddresses,
+  useIpHistory,
   useCreateIpAddress,
   useUpdateIpAddress,
   useReserveIpAddress,
@@ -32,6 +33,7 @@ import {
 } from "@/core/query/use-ip-addresses";
 import { useIpImport } from "@/core/query/use-report-jobs";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { IpTable } from "@/components/ip-addresses/ip-table";
 import { IpForm } from "@/components/ip-addresses/ip-form";
 import { IpHistoryDialog } from "@/components/ip-addresses/ip-history-dialog";
@@ -93,7 +95,7 @@ export function IpPreviewContent() {
       page,
       limit: pageSize,
       search: search.trim() || undefined,
-      status: statusFilter === "all" ? undefined : (statusFilter as IpStatus),
+      status: statusFilter === "all" ? undefined : statusFilter,
       isArchived:
         archivedFilter === "all" ? undefined : archivedFilter === "archived",
     }),
@@ -156,6 +158,16 @@ export function IpPreviewContent() {
         message: "تم تحديث قائمة العناوين بعد استيراد ملف CSV بنجاح.",
       });
     },
+  });
+
+  // IP History Query (container-owned; dialog remains purely prop-driven)
+  const {
+    history: historyEntries,
+    isLoading: isHistoryLoading,
+    isError: isHistoryError,
+    error: historyError,
+  } = useIpHistory(historyIp?.id ?? undefined, {
+    enabled: canManage && isHistoryOpen && Boolean(historyIp?.id),
   });
 
   // Lookup map keyed by IpActionType for action execution
@@ -418,8 +430,8 @@ export function IpPreviewContent() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {/* Search Box */}
           <div className="relative flex-1">
-            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <input
+            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={(e) => {
@@ -427,7 +439,7 @@ export function IpPreviewContent() {
                 setPage(1);
               }}
               placeholder="البحث بالعنوان (مثال: 192.168.1.1) أو بالملاحظات..."
-              className="h-10 w-full rounded-xl border border-input bg-background pr-10 pl-4 text-xs font-medium outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10"
+              className="h-10 rounded-xl pr-10 pl-4 text-xs font-medium"
               data-testid="ip-search-input"
             />
           </div>
@@ -440,100 +452,112 @@ export function IpPreviewContent() {
             </span>
 
             <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setStatusFilter("all");
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   statusFilter === "all"
-                    ? "bg-background text-foreground shadow-xs"
+                    ? "bg-background text-foreground shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-status-all"
               >
                 الكل
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setStatusFilter(IpStatus.FREE);
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   statusFilter === IpStatus.FREE
-                    ? "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs"
+                    ? "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-status-free"
               >
                 المتاح (FREE)
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setStatusFilter(IpStatus.RESERVED);
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   statusFilter === IpStatus.RESERVED
-                    ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs"
+                    ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-status-reserved"
               >
                 المحجوز (RESERVED)
-              </button>
+              </Button>
             </div>
 
             {/* Archival Filter */}
-            <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs mr-2">
-              <button
+            <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs ms-2">
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setArchivedFilter("active");
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   archivedFilter === "active"
-                    ? "bg-background text-teal-700 dark:text-teal-300 shadow-xs"
+                    ? "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-archived-active"
               >
                 النشطة فقط
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setArchivedFilter("archived");
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   archivedFilter === "archived"
-                    ? "bg-background text-slate-700 dark:text-slate-300 shadow-xs"
+                    ? "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-archived-only"
               >
                 المؤرشفة فقط
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setArchivedFilter("all");
                   setPage(1);
                 }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                className={`h-7 px-3 rounded-lg font-medium ${
                   archivedFilter === "all"
-                    ? "bg-background text-foreground shadow-xs"
+                    ? "bg-background text-foreground shadow-xs hover:bg-background"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
                 data-testid="filter-archived-all"
               >
                 الجميع
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -634,8 +658,11 @@ export function IpPreviewContent() {
             setIsHistoryOpen(false);
             setHistoryIp(null);
           }}
-          ipId={historyIp?.id ?? null}
           ipAddress={historyIp?.address}
+          history={historyEntries}
+          isLoading={isHistoryLoading}
+          isError={isHistoryError}
+          error={historyError}
         />
       )}
 

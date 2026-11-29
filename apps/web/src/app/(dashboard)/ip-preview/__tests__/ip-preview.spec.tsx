@@ -18,6 +18,7 @@ vi.mock("@/core/query/use-ip-addresses", async (importOriginal) => {
   return {
     ...actual,
     useIpAddresses: vi.fn(),
+    useIpHistory: vi.fn(),
   };
 });
 
@@ -69,6 +70,14 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
       page: 1,
       pageSize: 15,
       totalPages: 1,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useIpAddressesModule.useIpHistory).mockReturnValue({
+      history: [],
       isLoading: false,
       isError: false,
       error: null,
