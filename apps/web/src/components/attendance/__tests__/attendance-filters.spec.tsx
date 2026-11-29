@@ -9,7 +9,7 @@ import {
 } from "../attendance-filters";
 
 describe("AttendanceFilters", () => {
-  it("renders all filter controls with accessible labels", () => {
+  it("renders all supported filter controls with accessible labels and omits unsupported search", () => {
     const html = renderToStaticMarkup(
       <AttendanceFilters
         value={EMPTY_ATTENDANCE_FILTERS}
@@ -17,7 +17,11 @@ describe("AttendanceFilters", () => {
       />
     );
 
-    expect(html).toContain("البحث عن موظف");
+    // Unsupported search removed per A2 contract
+    expect(html).not.toContain("البحث عن موظف");
+    expect(html).not.toContain('data-testid="attendance-search-input"');
+
+    // Supported filters
     expect(html).toContain("من تاريخ");
     expect(html).toContain("إلى تاريخ");
     expect(html).toContain("القسم");

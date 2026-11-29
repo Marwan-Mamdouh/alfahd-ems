@@ -73,7 +73,7 @@ describe("AttendanceManagement (Unified Component & Quality Assurance)", () => {
     expect(html).not.toContain('data-testid="open-export-dialog-btn"');
   });
 
-  it("renders error banner with retry button in error state", () => {
+  it("renders single error presentation without duplicate table error state", () => {
     const errorState: AttendanceLoadState = {
       kind: "error",
       message: "فشل تحميل البيانات من الخادم (500 Internal Server Error)",
@@ -90,8 +90,50 @@ describe("AttendanceManagement (Unified Component & Quality Assurance)", () => {
       />
     );
 
+    // Exactly one error banner with retry button
     expect(html).toContain("فشل تحميل البيانات من الخادم (500 Internal Server Error)");
     expect(html).toContain("إعادة المحاولة");
     expect(html).toContain('data-testid="attendance-retry-btn"');
+
+    // Duplicate internal table error state is NOT rendered
+    expect(html).not.toContain('data-testid="attendance-table-container"');
+  });
+
+  it("renders employee history using server-provided AttendanceLoadState and authoritative totals", () => {
+    const employeeHistoryState: AttendanceLoadState = {
+      kind: "ready",
+      value: {
+        page: {
+          items: [mockRecord],
+          total: 85, // Server total across all pages
+          page: 1,
+          pageSize: 20,
+        },
+        totals: {
+          total: 85,
+          onTime: 70,
+          late: 15,
+        },
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      <AttendanceManagement
+        data={readyState}
+        employeeHistoryData={employeeHistoryState}
+        filter={{
+          ...EMPTY_ATTENDANCE_FILTERS,
+          employeeId: "emp-99",
+        }}
+        capabilities={{ view: true, override: true, export: true }}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+      />
+    );
+
+    // Should render EmployeeAttendanceHistory with server-provided totals across all pages
+    expect(html).toContain('data-testid="employee-attendance-history"');
+    expect(html).toContain((85).toLocaleString("ar-EG"));
+    expect(html).toContain((70).toLocaleString("ar-EG"));
   });
 });
