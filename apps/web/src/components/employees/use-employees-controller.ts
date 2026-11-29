@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Role, type Department } from "@alfahd/types";
+import { Role } from "@alfahd/types";
 import { useAuthStore } from "@/core/auth/auth.store";
-import { extractErrorMessage, httpStatus } from "@/core/api/errors";
 import {
   useCreateEmployee,
   useEmployee,
@@ -12,11 +11,21 @@ import {
   useUpdateEmployeeStatus,
 } from "@/core/query/use-employees";
 import { useAllWarehouses } from "@/core/query/use-warehouses";
-import { submitEmployeeForm, type EmployeeFormValues } from "./employee-form";
+import {
+  DEFAULT_EMPLOYEE_PAGE_SIZE,
+  applyFilterChange,
+  buildQueryParams,
+  mapEmployeeToRow,
+  sanitizeUpdateEmployeeDto,
+  submitEmployeeFormWithHandlers,
+  toAdminRemote,
+  toMutationState,
+  toRemote,
+  type EmployeeFormSubmit,
+  type WarehouseOption,
+} from "./employee-adapters";
 import type {
   CreateEmployeeDto,
-  EmployeeDto,
-  EmployeeQueryDto,
   UpdateEmployeeDto,
   UpdateEmployeeStatusDto,
 } from "@/core/api/types";
@@ -26,20 +35,9 @@ import type {
   EmployeeFilter,
   EmployeeProps,
   EmployeeRow,
-  Mutation,
   Page,
   Remote,
 } from "@/phase2-handoff/interfaces";
-
-const DEFAULT_PAGE_SIZE = 20;
-
-export type WarehouseOption = { id: string; name: string };
-export type EmployeeFormSubmitResult = { ok: true } | { ok: false; error: string };
-export type EmployeeFormSubmit = (
-  values: EmployeeFormValues,
-  employee: EmployeeRow | null,
-  warehouses: readonly WarehouseOption[]
-) => Promise<EmployeeFormSubmitResult>;
 
 /** Controller-supplied inputs that keep EmployeesPresenter free of transport. */
 export type EmployeeContainerExtras = {
@@ -50,187 +48,8 @@ export type EmployeeContainerExtras = {
   onOpenDetail: (employeeId: string) => void;
   onCloseDetail: () => void;
   onSubmitForm: EmployeeFormSubmit;
+  onClearErrors: () => void;
 };
-
-export function mapEmployeeToRow(
-  employee: EmployeeDto,
-  warehouseNames: ReadonlyMap<string, string>
-): EmployeeRow {
-  return {
-    id: employee.id,
-    name: employee.name,
-    email: employee.email,
-    role: employee.role,
-    department: employee.department,
-    phone: employee.phone,
-    nationalId: employee.nationalId,
-    hireDate: employee.hireDate,
-    status: employee.status,
-    assignedWarehouseId: employee.assignedWarehouseId,
-    createdAt: employee.createdAt,
-    updatedAt: employee.updatedAt,
-    warehouseName: employee.assignedWarehouseId
-      ? warehouseNames.get(employee.assignedWarehouseId) ?? null
-      : null,
-    photoUrl: null,
-  };
-}
-
-/**
- * Picks and normalizes backend-supported editable metadata fields so creation-only /
- * immutable fields (email, role, nationalId, hireDate) or status are never
- * silently submitted, and blank optional fields (`phone`, `assignedWarehouseId`)
- * normalize to `null` for clearing.
- */
-export function sanitizeUpdateEmployeeDto(
-  value: UpdateEmployeeDto & Record<string, unknown>
-): UpdateEmployeeDto {
-  const dto: UpdateEmployeeDto = {};
-  if (value.name !== undefined) {
-    dto.name = typeof value.name === "string" ? value.name.trim() : value.name;
-  }
-  if (value.department !== undefined) dto.department = value.department;
-  if (value.phone !== undefined) {
-    dto.phone = typeof value.phone === "string" ? value.phone.trim() || null : value.phone;
-  }
-  if (value.assignedWarehouseId !== undefined) {
-    dto.assignedWarehouseId =
-      typeof value.assignedWarehouseId === "string"
-        ? value.assignedWarehouseId.trim() || null
-        : value.assignedWarehouseId;
-  }
-  return dto;
-}
-
-export function buildQueryParams(filter: EmployeeFilter): EmployeeQueryDto {
-  const params: EmployeeQueryDto = {
-    page: filter.page ?? 1,
-    pageSize: filter.pageSize ?? DEFAULT_PAGE_SIZE,
-  };
-  if (filter.q?.trim()) params.q = filter.q.trim();
-  if (filter.role) params.role = filter.role;
-  if (filter.department) params.department = filter.department;
-  if (filter.status) params.status = filter.status;
-  if (filter.warehouse_id) params.warehouse_id = filter.warehouse_id;
-  return params;
-}
-
-export function applyFilterChange(
-  prev: EmployeeFilter,
-  nextFilter: EmployeeFilter
-): EmployeeFilter {
-  return {
-    ...nextFilter,
-    page: 1,
-    pageSize: nextFilter.pageSize ?? prev.pageSize ?? DEFAULT_PAGE_SIZE,
-  };
-}
-
-export function toMutationState<T>(
-  isPending: boolean,
-  isError: boolean,
-  error: unknown,
-  fallbackMessage: string
-): Mutation<T> {
-  if (!isError) {
-    return { pending: isPending, error: null, fieldErrors: {}, conflict: null };
-  }
-  const message = extractErrorMessage(error, fallbackMessage);
-  const status = httpStatus(error);
-  return {
-    pending: isPending,
-    error: message,
-    fieldErrors: {},
-    conflict: status === 409 ? message : null,
-  };
-}
-
-function toRemote<T>(
-  isLoading: boolean,
-  isError: boolean,
-  error: string | null,
-  fallbackMessage: string,
-  value: T | null | undefined,
-  retry: () => void
-): Remote<T> {
-  if (isLoading) return { kind: "loading" };
-  if (isError) return { kind: "error", message: error ?? fallbackMessage, retry };
-  if (value === null || value === undefined) return { kind: "empty" };
-  return { kind: "ready", value };
-}
-
-export function adaptFormToCreateDto(values: EmployeeFormValues): CreateEmployeeDto {
-  return {
-    name: values.name,
-    email: values.email,
-    role: values.role as CreateEmployeeDto["role"],
-    ...(values.department ? { department: values.department as Department } : {}),
-    ...(values.phone ? { phone: values.phone } : {}),
-    ...(values.warehouseId ? { assignedWarehouseId: values.warehouseId } : {}),
-  };
-}
-
-export function adaptFormToUpdateDto(values: EmployeeFormValues): UpdateEmployeeDto {
-  return sanitizeUpdateEmployeeDto({
-    name: values.name,
-    ...(values.department ? { department: values.department as Department } : {}),
-    phone: values.phone,
-    assignedWarehouseId: values.warehouseId,
-  });
-}
-
-export function hasMetadataChanged(dto: UpdateEmployeeDto, row: EmployeeRow): boolean {
-  const baseline = sanitizeUpdateEmployeeDto({
-    name: row.name,
-    ...(row.department ? { department: row.department } : {}),
-    phone: row.phone ?? null,
-    assignedWarehouseId: row.assignedWarehouseId ?? null,
-  });
-  return (
-    dto.name !== baseline.name ||
-    dto.department !== baseline.department ||
-    dto.phone !== baseline.phone ||
-    dto.assignedWarehouseId !== baseline.assignedWarehouseId
-  );
-}
-
-/** Pure submit orchestration shared by the controller and its unit tests. */
-export async function submitEmployeeFormWithHandlers(
-  values: EmployeeFormValues,
-  employee: EmployeeRow | null,
-  warehouses: readonly WarehouseOption[],
-  handlers: {
-    onCreate: (dto: CreateEmployeeDto) => Promise<void>;
-    onUpdate: (id: string, dto: UpdateEmployeeDto) => Promise<void>;
-    onStatus: (id: string, dto: UpdateEmployeeStatusDto) => Promise<void>;
-  }
-): Promise<EmployeeFormSubmitResult> {
-  const result = await submitEmployeeForm(values, employee, warehouses, async (cleanedValues) => {
-    if (!employee) {
-      await handlers.onCreate(adaptFormToCreateDto(cleanedValues));
-      return;
-    }
-
-    const statusChanged = cleanedValues.status !== employee.status;
-    const updateDto = adaptFormToUpdateDto(cleanedValues);
-
-    if (statusChanged && hasMetadataChanged(updateDto, employee)) {
-      throw new Error("يرجى حفظ تعديل البيانات أو تغيير الحالة كلٌ على حدة.");
-    }
-
-    if (statusChanged) {
-      await handlers.onStatus(employee.id, {
-        status: cleanedValues.status,
-        reason: cleanedValues.statusReason,
-      });
-      return;
-    }
-
-    await handlers.onUpdate(employee.id, updateDto);
-  });
-
-  return result.ok ? { ok: true } : { ok: false, error: result.error };
-}
 
 export interface UseEmployeesControllerResult extends EmployeeProps, EmployeeContainerExtras {}
 
@@ -276,7 +95,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
 
   const [filter, setFilter] = useState<EmployeeFilter>({
     page: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
+    pageSize: DEFAULT_EMPLOYEE_PAGE_SIZE,
   });
   const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
 
@@ -290,14 +109,11 @@ export function useEmployeesController(): UseEmployeesControllerResult {
   const statusMutation = useUpdateEmployeeStatus();
 
   const data: Remote<Page<EmployeeRow>> = useMemo(() => {
-    if (!isAdmin) {
-      return {
-        kind: "error",
-        message: "غير مصرح بعرض بيانات الموظفين",
-        retry: () => void employeesQuery.refetch(),
-      };
-    }
-    const value = employeesQuery.employees.length
+    const hasContent =
+      employeesQuery.employees.length > 0 ||
+      employeesQuery.total > 0 ||
+      employeesQuery.page > 1;
+    const value = hasContent
       ? {
           items: employeesQuery.employees.map((emp) => mapEmployeeToRow(emp, warehouseNames)),
           total: employeesQuery.total,
@@ -305,14 +121,16 @@ export function useEmployeesController(): UseEmployeesControllerResult {
           pageSize: employeesQuery.pageSize,
         }
       : null;
-    return toRemote(
-      employeesQuery.isLoading,
-      employeesQuery.isError,
-      employeesQuery.error,
-      "تعذر تحميل بيانات الموظفين",
+    return toAdminRemote({
+      isAdmin,
+      unauthorizedMessage: "غير مصرح بعرض بيانات الموظفين",
+      isLoading: employeesQuery.isLoading,
+      isError: employeesQuery.isError,
+      error: employeesQuery.error,
+      fallbackMessage: "تعذر تحميل بيانات الموظفين",
       value,
-      () => void employeesQuery.refetch()
-    );
+      retry: () => void employeesQuery.refetch(),
+    });
   }, [employeesQuery, isAdmin, warehouseNames]);
 
   const capabilities: EmployeeCapabilities = useMemo(
@@ -358,8 +176,8 @@ export function useEmployeesController(): UseEmployeesControllerResult {
   );
 
   const onSubmitForm = useCallback<EmployeeFormSubmit>(
-    (values, employee, warehouseOptions) =>
-      submitEmployeeFormWithHandlers(values, employee, warehouseOptions, {
+    (cleanedValues, employee) =>
+      submitEmployeeFormWithHandlers(cleanedValues, employee, {
         onCreate,
         onUpdate,
         onStatus,
@@ -373,6 +191,11 @@ export function useEmployeesController(): UseEmployeesControllerResult {
 
   const openDetail = useCallback((employeeId: string) => setDetailEmployeeId(employeeId), []);
   const closeDetail = useCallback(() => setDetailEmployeeId(null), []);
+  const onClearErrors = useCallback(() => {
+    createMutation.reset();
+    updateMutation.reset();
+    statusMutation.reset();
+  }, [createMutation, statusMutation, updateMutation]);
 
   const photoAction: ActionState = { pending: false, error: null, conflict: null };
 
@@ -415,6 +238,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     onOpenDetail: openDetail,
     onCloseDetail: closeDetail,
     onSubmitForm,
+    onClearErrors,
   };
 }
 
@@ -432,23 +256,18 @@ export function useEmployeeDetailController(
   const detailQuery = useEmployee(employeeId, { enabled: isAdmin && Boolean(employeeId) });
 
   return useMemo(() => {
-    if (!isAdmin) {
-      return {
-        kind: "error",
-        message: "غير مصرح بعرض بيانات الموظف",
-        retry: () => void detailQuery.refetch(),
-      };
-    }
     const value = detailQuery.employee
       ? mapEmployeeToRow(detailQuery.employee, warehouseNames)
       : null;
-    return toRemote(
-      detailQuery.isLoading,
-      detailQuery.isError,
-      detailQuery.error,
-      "تعذر تحميل بيانات الموظف",
+    return toAdminRemote({
+      isAdmin,
+      unauthorizedMessage: "غير مصرح بعرض بيانات الموظف",
+      isLoading: detailQuery.isLoading,
+      isError: detailQuery.isError,
+      error: detailQuery.error,
+      fallbackMessage: "تعذر تحميل بيانات الموظف",
       value,
-      () => void detailQuery.refetch()
-    );
+      retry: () => void detailQuery.refetch(),
+    });
   }, [detailQuery, isAdmin, warehouseNames]);
 }
