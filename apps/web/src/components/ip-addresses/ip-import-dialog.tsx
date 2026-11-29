@@ -165,6 +165,11 @@ export function IpImportDialog({
                 requiredHeaders={["address"]}
                 disabled={isBusy}
                 helperText="ملف CSV بترميز UTF-8، حد أقصى 5 ميجابايت و5,000 سطر بيانات غير فارغ (الترويسات المعتمدة: address, notes)"
+                promptText="انقر لاختيار ملف CSV أو اسحبه وأفلته هنا"
+                requiredColumnsLabel="الأعمدة المطلوبة:"
+                uploadAriaLabel="رفع ملف CSV"
+                removeAriaLabel="إزالة الملف المحدد"
+                defaultErrorText="ملف CSV غير صالح"
               />
 
               {/* Approved Headers, Limits, Sample CSV, and Parser Limitations */}

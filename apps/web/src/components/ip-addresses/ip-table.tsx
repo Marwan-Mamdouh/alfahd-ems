@@ -13,6 +13,7 @@ import {
   Clock,
 } from "lucide-react";
 import { IpStatus } from "@alfahd/types";
+import { Button } from "@/components/ui/button";
 import {
   IpOperationalStatusBadge,
   IpArchivedStatusBadge,
@@ -161,39 +162,45 @@ export function IpTable({
                       <div className="inline-flex items-center gap-1">
                         {/* Reserve Action (when FREE and !isArchived) */}
                         {isFree && !isArchived && (
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="xs"
                             onClick={() => onReserve?.(row)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                            className="gap-1 border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 hover:text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
                             title="حجز العنوان"
                             data-testid={`reserve-btn-${row.id}`}
                           >
                             <Lock className="size-3.5" />
                             حجز
-                          </button>
+                          </Button>
                         )}
 
                         {/* Release Action (when RESERVED) */}
                         {isReserved && (
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="xs"
                             onClick={() => onRelease?.(row)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-colors dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+                            className="gap-1 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
                             title="تحرير العنوان"
                             data-testid={`release-btn-${row.id}`}
                           >
                             <Unlock className="size-3.5" />
                             تحرير
-                          </button>
+                          </Button>
                         )}
 
                         {/* Archive Action (when !isArchived) */}
                         {!isArchived && (
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="xs"
                             onClick={() => onArchive?.(row)}
                             disabled={isReserved}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                            className="gap-1 border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                             title={
                               isReserved
                                 ? "لا يمكن أرشفة عنوان محجوز. حرره أولاً."
@@ -203,44 +210,52 @@ export function IpTable({
                           >
                             <Archive className="size-3.5" />
                             أرشفة
-                          </button>
+                          </Button>
                         )}
 
                         {/* Unarchive Action (when isArchived) */}
                         {isArchived && (
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="xs"
                             onClick={() => onUnarchive?.(row)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300 dark:hover:bg-teal-900/40"
+                            className="gap-1 border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 hover:text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300 dark:hover:bg-teal-900/40"
                             title="إلغاء الأرشفة"
                             data-testid={`unarchive-btn-${row.id}`}
                           >
                             <RotateCcw className="size-3.5" />
                             إلغاء الأرشفة
-                          </button>
+                          </Button>
                         )}
 
                         {/* Edit Notes */}
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="icon-xs"
                           onClick={() => onEditNotes?.(row)}
-                          className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                          className="size-7 text-muted-foreground hover:text-foreground"
                           title="تعديل الملاحظات"
+                          aria-label="تعديل الملاحظات"
                           data-testid={`edit-notes-btn-${row.id}`}
                         >
                           <FileEdit className="size-3.5" />
-                        </button>
+                        </Button>
 
                         {/* View History */}
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="icon-xs"
                           onClick={() => onViewHistory?.(row)}
-                          className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                          className="size-7 text-muted-foreground hover:text-foreground"
                           title="عرض سجل العمليات"
+                          aria-label="عرض سجل العمليات"
                           data-testid={`history-btn-${row.id}`}
                         >
                           <History className="size-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     </td>
                   )}

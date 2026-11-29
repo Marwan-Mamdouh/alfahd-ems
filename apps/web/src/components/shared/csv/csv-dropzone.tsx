@@ -17,6 +17,11 @@ export interface CsvDropzoneProps {
   maxSizeBytes?: number;
   disabled?: boolean;
   helperText?: string;
+  promptText?: string;
+  requiredColumnsLabel?: string;
+  uploadAriaLabel?: string;
+  removeAriaLabel?: string;
+  defaultErrorText?: string;
   className?: string;
 }
 
@@ -27,6 +32,11 @@ export function CsvDropzone({
   maxSizeBytes = MAX_CSV_FILE_SIZE,
   disabled = false,
   helperText = "CSV files up to 5MB",
+  promptText = "Click to browse or drag and drop your file here",
+  requiredColumnsLabel = "Required columns:",
+  uploadAriaLabel = "Upload CSV file",
+  removeAriaLabel = "Remove selected file",
+  defaultErrorText = "Invalid CSV file",
   className,
 }: CsvDropzoneProps) {
   const [isDragOver, setIsDragOver] = useState(false);
@@ -39,14 +49,14 @@ export function CsvDropzone({
       const result = await validateCsvFile(file, { requiredHeaders, maxSizeBytes });
 
       if (!result.isValid) {
-        setValidationError(result.error || "Invalid CSV file");
+        setValidationError(result.error || defaultErrorText);
         onFileSelect(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
       } else {
         onFileSelect(file);
       }
     },
-    [requiredHeaders, maxSizeBytes, onFileSelect]
+    [requiredHeaders, maxSizeBytes, onFileSelect, defaultErrorText]
   );
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -121,7 +131,7 @@ export function CsvDropzone({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          aria-label="Upload CSV file"
+          aria-label={uploadAriaLabel}
           className={cn(
             "relative flex flex-col items-center justify-center p-6 text-center border-2 border-dashed rounded-xl cursor-pointer transition-colors duration-150 outline-none",
             "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
@@ -137,13 +147,13 @@ export function CsvDropzone({
           </div>
           <div className="space-y-1">
             <p className="text-sm font-medium text-foreground">
-              Click to browse or drag and drop your file here
+              {promptText}
             </p>
             <p className="text-xs text-muted-foreground">{helperText}</p>
             {requiredHeaders && requiredHeaders.length > 0 && (
               <p className="text-xs text-muted-foreground/80 mt-1">
-                Required columns:{" "}
-                <span className="font-mono text-foreground/80">
+                {requiredColumnsLabel}{" "}
+                <span className="font-mono text-foreground/80 dir-ltr inline-block">
                   {requiredHeaders.join(", ")}
                 </span>
               </p>
@@ -170,7 +180,7 @@ export function CsvDropzone({
               variant="ghost"
               size="icon-sm"
               onClick={handleRemove}
-              aria-label="Remove selected file"
+              aria-label={removeAriaLabel}
               className="text-muted-foreground hover:text-destructive shrink-0"
               data-testid="csv-remove-file-button"
             >

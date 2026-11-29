@@ -217,5 +217,12 @@ describe("IpImportDialog Component & CSV Import Constraints (Issue #87)", () => 
     });
     const headerRes = await validateCsvFile(badHeaderFile, { requiredHeaders: ["address"] });
     expect(headerRes.isValid).toBe(false);
+
+    // Unclosed/multiline quotes rejected
+    const multilineQuoteFile = new File(['address,notes\n10.0.0.1,"unclosed\nline"'], "multiline.csv", {
+      type: "text/csv",
+    });
+    const quoteRes = await validateCsvFile(multilineQuoteFile, { requiredHeaders: ["address"] });
+    expect(quoteRes.isValid).toBe(false);
   });
 });

@@ -11,14 +11,17 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useIpHistory } from "@/core/query/use-ip-addresses";
-import type { IpHistoryAction } from "@alfahd/types";
+import { Button } from "@/components/ui/button";
+import type { IpHistoryAction, IpHistoryDto } from "@alfahd/types";
 
 export interface IpHistoryDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  ipId: string | null;
   ipAddress?: string;
+  history: IpHistoryDto[];
+  isLoading?: boolean;
+  isError?: boolean;
+  error?: string | null;
 }
 
 const ACTION_LABELS: Record<IpHistoryAction, { label: string; badgeClass: string }> = {
@@ -51,13 +54,12 @@ const ACTION_LABELS: Record<IpHistoryAction, { label: string; badgeClass: string
 export function IpHistoryDialog({
   isOpen,
   onClose,
-  ipId,
   ipAddress,
+  history,
+  isLoading = false,
+  isError = false,
+  error = null,
 }: IpHistoryDialogProps) {
-  const { history, isLoading, isError, error } = useIpHistory(ipId ?? undefined, {
-    enabled: isOpen && Boolean(ipId),
-  });
-
   if (!isOpen) return null;
 
   return (
@@ -87,14 +89,16 @@ export function IpHistoryDialog({
             </div>
           </div>
 
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             onClick={onClose}
             aria-label="إغلاق"
-            className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
           >
             <X className="h-5 w-5" />
-          </button>
+          </Button>
         </div>
 
         {/* Content */}
@@ -177,13 +181,15 @@ export function IpHistoryDialog({
 
         {/* Footer */}
         <div className="mt-4 pt-3 border-t border-border flex justify-end shrink-0">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={onClose}
-            className="h-9 px-4 rounded-lg border border-border bg-background text-xs font-medium hover:bg-muted transition-colors"
+            className="h-9 px-4 text-xs"
           >
             إغلاق
-          </button>
+          </Button>
         </div>
       </div>
     </div>

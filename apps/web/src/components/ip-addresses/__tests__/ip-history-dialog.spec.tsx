@@ -1,23 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IpHistoryDialog } from "../ip-history-dialog";
-import * as useIpAddressesModule from "@/core/query/use-ip-addresses";
 import type { IpHistoryDto } from "@alfahd/types";
 
-vi.mock("@/core/query/use-ip-addresses", async (importOriginal) => {
-  const actual = await importOriginal<typeof useIpAddressesModule>();
-  return {
-    ...actual,
-    useIpHistory: vi.fn(),
-  };
-});
-
 describe("IpHistoryDialog Component (Task B6)", () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
-
   const mockHistoryItems: IpHistoryDto[] = [
     {
       id: "hist-1",
@@ -42,40 +29,24 @@ describe("IpHistoryDialog Component (Task B6)", () => {
   ];
 
   it("returns null when isOpen is false", () => {
-    vi.mocked(useIpAddressesModule.useIpHistory).mockReturnValue({
-      history: [],
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-
     const html = renderToStaticMarkup(
       <IpHistoryDialog
         isOpen={false}
         onClose={vi.fn()}
-        ipId="ip-1"
         ipAddress="192.168.1.50"
+        history={[]}
       />
     );
     expect(html).toBe("");
   });
 
   it("renders audit ledger with action badges and transition details", () => {
-    vi.mocked(useIpAddressesModule.useIpHistory).mockReturnValue({
-      history: mockHistoryItems,
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-
     const html = renderToStaticMarkup(
       <IpHistoryDialog
         isOpen={true}
         onClose={vi.fn()}
-        ipId="ip-1"
         ipAddress="192.168.1.50"
+        history={mockHistoryItems}
       />
     );
 
@@ -87,24 +58,32 @@ describe("IpHistoryDialog Component (Task B6)", () => {
   });
 
   it("renders loading state", () => {
-    vi.mocked(useIpAddressesModule.useIpHistory).mockReturnValue({
-      history: [],
-      isLoading: true,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-
     const html = renderToStaticMarkup(
       <IpHistoryDialog
         isOpen={true}
         onClose={vi.fn()}
-        ipId="ip-1"
         ipAddress="192.168.1.50"
+        history={[]}
+        isLoading={true}
       />
     );
 
     expect(html).toContain("ip-history-loading");
     expect(html).toContain("جاري تحميل سجل العمليات...");
+  });
+
+  it("renders error state", () => {
+    const html = renderToStaticMarkup(
+      <IpHistoryDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        ipAddress="192.168.1.50"
+        history={[]}
+        isError={true}
+        error="تعذر جلب السجل"
+      />
+    );
+
+    expect(html).toContain("تعذر جلب السجل");
   });
 });
