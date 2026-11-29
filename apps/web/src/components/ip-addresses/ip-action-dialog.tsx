@@ -9,12 +9,12 @@ import {
   AlertCircle,
   AlertTriangle,
   Loader2,
-  X,
 } from "lucide-react";
 import { IpStatus } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { IpDialogShell } from "./ip-dialog-shell";
 import type { IpAddressRow, IpActionType } from "./types";
 
 export interface IpActionDialogProps {
@@ -132,47 +132,19 @@ export function IpActionDialog({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ip-action-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      dir="rtl"
-      data-testid="ip-action-dialog"
+    <IpDialogShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      titleId="ip-action-title"
+      title={config.title}
+      subtitle={<span className="font-mono dir-ltr inline-block">{ip.address}</span>}
+      icon={<Icon className="h-5 w-5" />}
+      iconContainerClassName={config.iconContainerClass}
+      disableClose={isSubmitting}
+      maxWidthClassName="max-w-md"
+      testId="ip-action-dialog"
+      closeButtonTestId="action-close-btn"
     >
-      <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border bg-card p-6 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b pb-4">
-          <div className="flex items-center gap-3">
-            <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${config.iconContainerClass}`}
-            >
-              <Icon className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 id="ip-action-title" className="text-lg font-bold text-foreground">
-                {config.title}
-              </h2>
-              <p className="text-xs text-muted-foreground font-mono dir-ltr text-right">
-                {ip.address}
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={isSubmitting}
-            onClick={handleClose}
-            aria-label="إغلاق"
-            className="text-muted-foreground hover:text-foreground"
-            data-testid="action-close-btn"
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-action-form">
           {errorMessage && (
             <div
@@ -257,7 +229,6 @@ export function IpActionDialog({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </IpDialogShell>
   );
 }

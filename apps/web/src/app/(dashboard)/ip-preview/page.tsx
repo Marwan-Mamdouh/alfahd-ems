@@ -22,6 +22,7 @@ import { useAuthStore } from "@/core/auth/auth.store";
 import { Role, IpStatus, type IpQueryDto } from "@alfahd/types";
 import {
   useIpAddresses,
+  useIpAddress,
   useIpHistory,
   useCreateIpAddress,
   useUpdateIpAddress,
@@ -37,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { IpTable } from "@/components/ip-addresses/ip-table";
 import { IpForm } from "@/components/ip-addresses/ip-form";
 import { IpHistoryDialog } from "@/components/ip-addresses/ip-history-dialog";
+import { IpDetailDialog } from "@/components/ip-addresses/ip-detail-dialog";
 import { IpImportDialog } from "@/components/ip-addresses/ip-import-dialog";
 import { IpActionDialog } from "@/components/ip-addresses/ip-action-dialog";
 import type {
@@ -45,6 +47,62 @@ import type {
   IpArchivedFilter,
   IpActionType,
 } from "@/components/ip-addresses/types";
+
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{
+  value: IpStatusFilter;
+  label: string;
+  activeClass: string;
+  testId: string;
+}> = [
+  {
+    value: "all",
+    label: "الكل",
+    activeClass: "bg-background text-foreground shadow-xs hover:bg-background",
+    testId: "filter-status-all",
+  },
+  {
+    value: IpStatus.FREE,
+    label: "المتاح (FREE)",
+    activeClass:
+      "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs hover:bg-background",
+    testId: "filter-status-free",
+  },
+  {
+    value: IpStatus.RESERVED,
+    label: "المحجوز (RESERVED)",
+    activeClass:
+      "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background",
+    testId: "filter-status-reserved",
+  },
+];
+
+const ARCHIVED_FILTER_OPTIONS: ReadonlyArray<{
+  value: IpArchivedFilter;
+  label: string;
+  activeClass: string;
+  testId: string;
+}> = [
+  {
+    value: "active",
+    label: "النشطة فقط",
+    activeClass:
+      "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background",
+    testId: "filter-archived-active",
+  },
+  {
+    value: "archived",
+    label: "المؤرشفة فقط",
+    activeClass:
+      "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background",
+    testId: "filter-archived-only",
+  },
+  {
+    value: "all",
+    label: "الجميع",
+    activeClass: "bg-background text-foreground shadow-xs hover:bg-background",
+    testId: "filter-archived-all",
+  },
+];
 
 export function IpPreviewContent() {
   const user = useAuthStore((s) => s.user);
@@ -73,6 +131,9 @@ export function IpPreviewContent() {
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [historyIp, setHistoryIp] = useState<IpAddressRow | null>(null);
+
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [detailIp, setDetailIp] = useState<IpAddressRow | null>(null);
 
   const [isImportOpen, setIsImportOpen] = useState(false);
 
@@ -168,6 +229,16 @@ export function IpPreviewContent() {
     error: historyError,
   } = useIpHistory(historyIp?.id ?? undefined, {
     enabled: canManage && isHistoryOpen && Boolean(historyIp?.id),
+  });
+
+  // IP Detail Query (container-owned; read-only for both ADMIN and TECHNICIAN)
+  const {
+    ipAddress: liveDetailIp,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    error: detailError,
+  } = useIpAddress(detailIp?.id ?? undefined, {
+    enabled: isDetailOpen && Boolean(detailIp?.id),
   });
 
   // Lookup map keyed by IpActionType for action execution
@@ -385,42 +456,44 @@ export function IpPreviewContent() {
             <Layers className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.total}</p>
-          <p className="text-[11px] text-muted-foreground mt-1">في قاعدة البيانات</p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            في قاعدة البيانات (حسب الفلتر)
+          </p>
         </div>
 
         {/* Free Pool */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 text-xs">
-            <span>المتاحة للتوزيع</span>
+            <span>المتاحة في الصفحة الحالية</span>
             <CheckCircle2 className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.freeActive}</p>
           <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
-            في الصفحة المعروضة ({rows.length})
+            من أصل {rows.length} في الصفحة الحالية
           </p>
         </div>
 
         {/* Reserved */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 text-xs">
-            <span>المحجوزة حالياً</span>
+            <span>المحجوزة في الصفحة الحالية</span>
             <Lock className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.reserved}</p>
           <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
-            في الصفحة المعروضة ({rows.length})
+            من أصل {rows.length} في الصفحة الحالية
           </p>
         </div>
 
         {/* Archived */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>المؤرشفة</span>
+            <span>المؤرشفة في الصفحة الحالية</span>
             <Archive className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.archived}</p>
           <p className="text-[11px] text-muted-foreground mt-1">
-            في الصفحة المعروضة ({rows.length})
+            من أصل {rows.length} في الصفحة الحالية
           </p>
         </div>
       </div>
@@ -452,112 +525,50 @@ export function IpPreviewContent() {
             </span>
 
             <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setStatusFilter("all");
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  statusFilter === "all"
-                    ? "bg-background text-foreground shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-all"
-              >
-                الكل
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setStatusFilter(IpStatus.FREE);
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  statusFilter === IpStatus.FREE
-                    ? "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-free"
-              >
-                المتاح (FREE)
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setStatusFilter(IpStatus.RESERVED);
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  statusFilter === IpStatus.RESERVED
-                    ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-reserved"
-              >
-                المحجوز (RESERVED)
-              </Button>
+              {STATUS_FILTER_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setStatusFilter(opt.value);
+                    setPage(1);
+                  }}
+                  className={`h-7 px-3 rounded-lg font-medium ${
+                    statusFilter === opt.value
+                      ? opt.activeClass
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  data-testid={opt.testId}
+                >
+                  {opt.label}
+                </Button>
+              ))}
             </div>
 
             {/* Archival Filter */}
             <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs ms-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setArchivedFilter("active");
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  archivedFilter === "active"
-                    ? "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-active"
-              >
-                النشطة فقط
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setArchivedFilter("archived");
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  archivedFilter === "archived"
-                    ? "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-only"
-              >
-                المؤرشفة فقط
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => {
-                  setArchivedFilter("all");
-                  setPage(1);
-                }}
-                className={`h-7 px-3 rounded-lg font-medium ${
-                  archivedFilter === "all"
-                    ? "bg-background text-foreground shadow-xs hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-all"
-              >
-                الجميع
-              </Button>
+              {ARCHIVED_FILTER_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setArchivedFilter(opt.value);
+                    setPage(1);
+                  }}
+                  className={`h-7 px-3 rounded-lg font-medium ${
+                    archivedFilter === opt.value
+                      ? opt.activeClass
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  data-testid={opt.testId}
+                >
+                  {opt.label}
+                </Button>
+              ))}
             </div>
           </div>
         </div>
@@ -574,6 +585,10 @@ export function IpPreviewContent() {
         onUnarchive={(row) => openActionDialog("unarchive", row)}
         onEditNotes={handleOpenEditNotes}
         onViewHistory={handleViewHistory}
+        onViewDetails={(row) => {
+          setDetailIp(row);
+          setIsDetailOpen(true);
+        }}
       />
 
       {/* Pagination Controls */}
@@ -649,6 +664,19 @@ export function IpPreviewContent() {
           errorMessage={actionDialog.errorMessage}
         />
       )}
+
+      {/* Read-only IP Detail Dialog (ADMIN & TECHNICIAN) */}
+      <IpDetailDialog
+        isOpen={isDetailOpen}
+        onClose={() => {
+          setIsDetailOpen(false);
+          setDetailIp(null);
+        }}
+        ip={liveDetailIp ?? detailIp}
+        isLoading={isDetailLoading}
+        isError={isDetailError}
+        error={detailError}
+      />
 
       {/* Audit History Dialog (Admin Only) */}
       {canManage && (

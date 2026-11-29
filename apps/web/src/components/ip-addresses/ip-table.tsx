@@ -30,18 +30,20 @@ export interface IpTableProps {
   onUnarchive?: (row: IpAddressRow) => void;
   onEditNotes?: (row: IpAddressRow) => void;
   onViewHistory?: (row: IpAddressRow) => void;
+  onViewDetails?: (row: IpAddressRow) => void;
 }
 
 export function IpTable({
   items,
   isLoading = false,
-  canManage = true,
+  canManage = false,
   onReserve,
   onRelease,
   onArchive,
   onUnarchive,
   onEditNotes,
   onViewHistory,
+  onViewDetails,
 }: IpTableProps) {
   if (isLoading) {
     return (
@@ -107,12 +109,26 @@ export function IpTable({
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-2">
                       <Globe className="size-4 text-muted-foreground shrink-0" />
-                      <span
-                        className="font-mono font-medium text-foreground dir-ltr text-left"
-                        data-testid={`ip-address-${row.id}`}
-                      >
-                        {row.address}
-                      </span>
+                      {onViewDetails ? (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="xs"
+                          onClick={() => onViewDetails(row)}
+                          className="h-auto p-0 font-mono font-medium text-foreground dir-ltr text-left hover:text-teal-600"
+                          aria-label={`عرض تفاصيل ${row.address}`}
+                          data-testid={`detail-btn-${row.id}`}
+                        >
+                          <span data-testid={`ip-address-${row.id}`}>{row.address}</span>
+                        </Button>
+                      ) : (
+                        <span
+                          className="font-mono font-medium text-foreground dir-ltr text-left"
+                          data-testid={`ip-address-${row.id}`}
+                        >
+                          {row.address}
+                        </span>
+                      )}
                     </div>
                   </td>
 
@@ -176,8 +192,8 @@ export function IpTable({
                           </Button>
                         )}
 
-                        {/* Release Action (when RESERVED) */}
-                        {isReserved && (
+                        {/* Release Action (when RESERVED and !isArchived) */}
+                        {isReserved && !isArchived && (
                           <Button
                             type="button"
                             variant="outline"
