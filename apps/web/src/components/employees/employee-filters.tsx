@@ -1,6 +1,12 @@
 "use client";
 
-import { DEPARTMENTS, Role, USER_STATUSES } from "@alfahd/types";
+import {
+  DEPARTMENTS,
+  Role,
+  USER_STATUSES,
+  type Department,
+  type UserStatus,
+} from "@alfahd/types";
 import { Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -10,24 +16,38 @@ import { roleLabel } from "@/core/auth/role-labels";
 
 export interface EmployeeFiltersValue {
   search: string;
-  department: string;
-  role: string;
-  status: string;
+  department: Department | "";
+  role: Role | "";
+  status: UserStatus | "";
 }
 
 interface EmployeeFiltersProps {
   value: EmployeeFiltersValue;
   onChange: (value: EmployeeFiltersValue) => void;
+  hasExtraFilters?: boolean;
+  onReset?: () => void;
 }
 
-export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
-  const update = (field: keyof EmployeeFiltersValue, newValue: string) => {
+export function EmployeeFilters({
+  value,
+  onChange,
+  hasExtraFilters = false,
+  onReset,
+}: EmployeeFiltersProps) {
+  const update = <K extends keyof EmployeeFiltersValue>(
+    field: K,
+    newValue: EmployeeFiltersValue[K]
+  ) => {
     onChange({ ...value, [field]: newValue });
   };
 
-  const hasFilters = Object.values(value).some(Boolean);
+  const hasFilters = hasExtraFilters || Object.values(value).some(Boolean);
 
   const reset = () => {
+    if (onReset) {
+      onReset();
+      return;
+    }
     onChange({
       search: "",
       department: "",
@@ -56,7 +76,9 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
 
         <select
           value={value.department}
-          onChange={(event) => update("department", event.target.value)}
+          onChange={(event) =>
+            update("department", event.target.value as EmployeeFiltersValue["department"])
+          }
           aria-label="تصفية حسب القسم"
           className={selectClass}
         >
@@ -70,7 +92,7 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
 
         <select
           value={value.role}
-          onChange={(event) => update("role", event.target.value)}
+          onChange={(event) => update("role", event.target.value as EmployeeFiltersValue["role"])}
           aria-label="تصفية حسب الدور"
           className={selectClass}
         >
@@ -84,7 +106,9 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
 
         <select
           value={value.status}
-          onChange={(event) => update("status", event.target.value)}
+          onChange={(event) =>
+            update("status", event.target.value as EmployeeFiltersValue["status"])
+          }
           aria-label="تصفية حسب الحالة"
           className={selectClass}
         >

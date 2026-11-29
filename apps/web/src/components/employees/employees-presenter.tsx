@@ -2,7 +2,6 @@
 
 import { useMemo, useReducer } from "react";
 import { Plus, Users } from "lucide-react";
-import type { Department, Role, UserStatus } from "@alfahd/types";
 import { TablePagination } from "@/components/shared/data-table/pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,10 +20,8 @@ import {
   type EmployeeFormValues,
 } from "./employee-form";
 import { EmployeeTable, type EmployeeRow as LegacyEmployeeRow } from "./employee-table";
-import type {
-  EmployeeContainerExtras,
-  EmployeeFormSubmitResult,
-} from "./use-employees-controller";
+import type { EmployeeFormSubmitResult } from "./employee-adapters";
+import type { EmployeeContainerExtras } from "./use-employees-controller";
 
 export type EmployeesPresenterProps = EmployeeProps & Partial<EmployeeContainerExtras>;
 
@@ -58,9 +55,9 @@ export function adaptLegacyFiltersToFilter(
   return {
     ...current,
     q: next.search || undefined,
-    department: (next.department as Department) || undefined,
-    role: (next.role as Role) || undefined,
-    status: (next.status as UserStatus) || undefined,
+    department: next.department || undefined,
+    role: next.role || undefined,
+    status: next.status || undefined,
   };
 }
 
@@ -121,6 +118,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
   const isFetching = props.isFetching ?? false;
   const onOpenDetail = props.onOpenDetail ?? (() => {});
   const onCloseDetail = props.onCloseDetail ?? (() => {});
+  const onClearErrors = props.onClearErrors ?? (() => {});
   const onSubmitForm =
     props.onSubmitForm ??
     (async (): Promise<EmployeeFormSubmitResult> => ({
@@ -151,6 +149,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
 
   const closeModal = () => {
     if (modal.kind === "detail") onCloseDetail();
+    onClearErrors();
     dispatchModal({ type: "CLOSE" });
   };
 
@@ -159,12 +158,11 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     dispatchModal({ type: "OPEN_DETAIL", employeeId });
   };
 
-  const handleFormSubmit = async () => {
+  const handleFormSubmit = async (cleanedValues: EmployeeFormValues) => {
     if (modal.kind !== "create" && modal.kind !== "edit") return;
     const result = await onSubmitForm(
-      modal.values,
-      modal.kind === "edit" ? modal.row : null,
-      warehouses
+      cleanedValues,
+      modal.kind === "edit" ? modal.row : null
     );
     dispatchModal(
       result.ok
@@ -204,7 +202,10 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
             {capabilities.create && (
               <Button
                 type="button"
-                onClick={() => dispatchModal({ type: "OPEN_CREATE" })}
+                onClick={() => {
+                  onClearErrors();
+                  dispatchModal({ type: "OPEN_CREATE" });
+                }}
                 className="bg-white text-teal-700 hover:bg-teal-50"
               >
                 <Plus className="h-4 w-4" />
@@ -219,7 +220,9 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
         <div className="space-y-3 border-b border-teal-100/70 px-5 py-4">
           <EmployeeFilters
             value={adaptFiltersToLegacy(filter)}
+            hasExtraFilters={Boolean(filter.warehouse_id)}
             onChange={(next) => onFilterChange(adaptLegacyFiltersToFilter(next, filter))}
+            onReset={() => onFilterChange({ page: 1, pageSize: filter.pageSize })}
           />
 
           {warehouseLookup.kind === "loading" && (
@@ -262,6 +265,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
             onEmployeeClick={(legacyRow) => {
               const row = f1RowsById.get(legacyRow.id);
               if (row && capabilities.edit) {
+                onClearErrors();
                 dispatchModal({ type: "OPEN_EDIT", row });
               } else {
                 openDetail(legacyRow.id);
@@ -297,7 +301,10 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
               employee={modal.kind === "edit" ? adaptRowToLegacy(modal.row) : null}
               warehouses={warehouses}
               values={modal.values}
-              onValuesChange={(values) => dispatchModal({ type: "UPDATE_VALUES", values })}
+              onValuesChange={(values) => {
+                onClearErrors();
+                dispatchModal({ type: "UPDATE_VALUES", values });
+              }}
               onSubmit={handleFormSubmit}
               onCancel={closeModal}
               isSubmitting={
@@ -354,6 +361,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
                 type="button"
                 onClick={() => {
                   onCloseDetail();
+                  onClearErrors();
                   dispatchModal({ type: "OPEN_EDIT", row: detailRow });
                 }}
               >

@@ -40,8 +40,8 @@ import {
   sanitizeUpdateEmployeeDto,
   submitEmployeeFormWithHandlers,
   toMutationState,
-  useEmployeeDetailController,
-} from "../use-employees-controller";
+} from "../employee-adapters";
+import { useEmployeeDetailController } from "../use-employees-controller";
 
 const mockAuthState: { user: UserDto | null } = {
   user: {
@@ -123,8 +123,8 @@ describe("EmployeesContainer & Controller (#70)", () => {
       detail: { kind: "ready", value: row },
       onOpenDetail: vi.fn(),
       onCloseDetail: vi.fn(),
-      onSubmitForm: (values, employee, warehouseOptions) =>
-        submitEmployeeFormWithHandlers(values, employee, warehouseOptions, {
+      onSubmitForm: (values, employee) =>
+        submitEmployeeFormWithHandlers(values, employee, {
           onCreate,
           onUpdate,
           onStatus,
@@ -786,5 +786,69 @@ describe("EmployeesContainer & Controller (#70)", () => {
     );
     expect(onUpdate).not.toHaveBeenCalled();
     expect(onStatus).not.toHaveBeenCalled();
+  });
+
+  it("hides the status select in create mode", () => {
+    renderPresenter(createPresenterProps());
+    fireEvent.click(screen.getByRole("button", { name: "إضافة موظف" }));
+
+    const dialog = within(getOpenDialog());
+    expect(dialog.queryByLabelText(/الحالة/)).toBeNull();
+  });
+
+  it("clears stale mutation errors when opening, editing, or closing the modal", () => {
+    const onClearErrors = vi.fn();
+    renderPresenter(createPresenterProps({ onClearErrors }));
+
+    fireEvent.click(screen.getByRole("button", { name: "إضافة موظف" }));
+    expect(onClearErrors).toHaveBeenCalledTimes(1);
+
+    const dialog = within(getOpenDialog());
+    fireEvent.change(dialog.getByLabelText(/اسم الموظف/), { target: { value: "New" } });
+    expect(onClearErrors).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(dialog.getByRole("button", { name: "إلغاء" }));
+    expect(onClearErrors).toHaveBeenCalledTimes(3);
+  });
+
+  it("clears warehouse_id when resetting filters", () => {
+    const onFilterChange = vi.fn();
+    renderPresenter(
+      createPresenterProps({
+        filter: { page: 1, pageSize: 20, warehouse_id: "wh-1" },
+        onFilterChange,
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "مسح الفلاتر" }));
+    expect(onFilterChange).toHaveBeenCalledWith({ page: 1, pageSize: 20 });
+  });
+
+  it("keeps ready state and total on an empty page > 1", () => {
+    queryClient.setQueryData(queryKeys.employees.list({ page: 1, pageSize: 20 }), {
+      items: [],
+      total: 25,
+      page: 2,
+      pageSize: 20,
+      totalPages: 2,
+    });
+    queryClient.setQueryData(queryKeys.warehouses.allOptions(), []);
+
+    let capturedProps: EmployeeProps | null = null;
+    function MockPresenter(props: EmployeeProps) {
+      capturedProps = props;
+      return null;
+    }
+
+    renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <EmployeesContainer Presenter={MockPresenter} />
+      </QueryClientProvider>
+    );
+    expect(capturedProps!.data.kind).toBe("ready");
+    if (capturedProps!.data.kind === "ready") {
+      expect(capturedProps!.data.value.total).toBe(25);
+      expect(capturedProps!.data.value.page).toBe(2);
+    }
   });
 });

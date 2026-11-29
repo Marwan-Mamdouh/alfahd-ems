@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEPARTMENTS, Role, USER_STATUSES, type UserStatus } from "@alfahd/types";
+import { DEPARTMENTS, Role, USER_STATUSES, type Department, type UserStatus } from "@alfahd/types";
 import { Loader2, Save, X } from "lucide-react";
 
 import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
@@ -12,8 +12,8 @@ export interface EmployeeFormValues {
   name: string;
   email: string;
   phone: string;
-  department: string;
-  role: string;
+  department: Department | "";
+  role: Role | "";
   warehouseId: string;
   status: UserStatus;
   statusReason: string;
@@ -48,8 +48,8 @@ export function getInitialEmployeeFormValues(employee?: EmployeeRow | null): Emp
     name: employee.name,
     email: employee.email,
     phone: employee.phone ?? "",
-    department: employee.department,
-    role: employee.role,
+    department: (employee.department as Department) || "",
+    role: (employee.role as Role) || "",
     warehouseId: employee.warehouseId ?? "",
     status: employee.status,
     statusReason: "",
@@ -229,7 +229,7 @@ export function EmployeeForm({
             id="employee-department"
             required
             value={values.department}
-            onChange={(e) => updateField("department", e.target.value)}
+            onChange={(e) => updateField("department", e.target.value as EmployeeFormValues["department"])}
             className={inputClass}
           >
             <option value="">اختر القسم</option>
@@ -250,7 +250,7 @@ export function EmployeeForm({
             required
             disabled={isEdit}
             value={values.role}
-            onChange={(e) => updateField("role", e.target.value)}
+            onChange={(e) => updateField("role", e.target.value as EmployeeFormValues["role"])}
             className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           >
             <option value="">اختر الدور</option>
@@ -285,23 +285,25 @@ export function EmployeeForm({
           </p>
         </div>
 
-        <div>
-          <label htmlFor="employee-status" className={labelClass}>
-            الحالة
-          </label>
-          <select
-            id="employee-status"
-            value={values.status}
-            onChange={(e) => updateField("status", e.target.value as EmployeeFormValues["status"])}
-            className={inputClass}
-          >
-            {USER_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {statusLabel(status)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {isEdit && (
+          <div>
+            <label htmlFor="employee-status" className={labelClass}>
+              الحالة
+            </label>
+            <select
+              id="employee-status"
+              value={values.status}
+              onChange={(e) => updateField("status", e.target.value as EmployeeFormValues["status"])}
+              className={inputClass}
+            >
+              {USER_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {statusLabel(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {statusChanged && (
