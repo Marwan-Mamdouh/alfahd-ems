@@ -3,6 +3,8 @@
 import React from "react";
 import { ArrowRight, CalendarDays, X, AlertCircle } from "lucide-react";
 import type {
+  AttendanceRow,
+  AttendanceTotals,
   EmployeeAttendanceHistoryFilter,
   EmployeeAttendanceHistoryProps,
 } from "./types";
@@ -11,44 +13,80 @@ import { AttendanceTotalsCards } from "./attendance-totals-cards";
 import { Button } from "@/components/ui/button";
 import { ATTENDANCE_STATUS_OPTIONS } from "./attendance-filters";
 
-export function EmployeeAttendanceHistory({
-  employeeId,
-  employeeName = "الموظف",
-  departmentName,
-  records,
-  totals,
-  filteredTotal,
-  filter,
-  onFilterChange,
-  onBack,
-  isLoading = false,
-  error,
-  isForbidden = false,
-  onRetry,
-  canOverride = false,
-  onOverrideClick,
-  page,
-  pageSize,
-  total,
-  onPageChange,
-}: EmployeeAttendanceHistoryProps) {
+export function EmployeeAttendanceHistory(props: EmployeeAttendanceHistoryProps) {
+  const {
+    data,
+    filter,
+    capabilities,
+    onFilterChange,
+    onPageChange,
+    employeeId: propEmployeeId,
+    employeeName = "الموظف",
+    departmentName,
+    onBack,
+    canOverride = false,
+    onOverrideClick,
+  } = props;
+
+  const isDataReady = data?.kind === "ready";
+  const isDataLoading = data?.kind === "loading";
+  const isDataError = data?.kind === "error";
+  const isDataForbidden = data?.kind === "forbidden";
+
+  const resolvedRecords: AttendanceRow[] = isDataReady
+    ? [...data.value.page.items]
+    : props.records ?? [];
+
+  const resolvedTotals: AttendanceTotals | null = isDataReady
+    ? data.value.totals
+    : props.totals ?? null;
+
+  const resolvedTotal = isDataReady
+    ? data.value.page.total
+    : props.filteredTotal ?? props.total ?? resolvedRecords.length;
+
+  const resolvedPage = isDataReady ? data.value.page.page : props.page ?? 1;
+  const resolvedPageSize = isDataReady ? data.value.page.pageSize : props.pageSize ?? 20;
+
+  const resolvedLoading = data ? isDataLoading : (props.isLoading ?? false);
+  const resolvedError = isDataError
+    ? new Error(data.message)
+    : props.error instanceof Error
+    ? props.error
+    : props.error
+    ? new Error(props.error.message)
+    : null;
+  const resolvedRetry = isDataError ? data.retry : props.onRetry;
+  const resolvedForbidden = data ? isDataForbidden : (props.isForbidden ?? false);
+  const resolvedCanOverride = capabilities?.override ?? canOverride;
+
+  const employeeId = propEmployeeId ?? (resolvedRecords[0]?.userId || resolvedRecords[0]?.employeeId || "");
+
+  const fromVal = filter.from ?? filter.dateFrom ?? "";
+  const toVal = filter.to ?? filter.dateTo ?? "";
+
   const updateFilter = (field: keyof EmployeeAttendanceHistoryFilter, val: string) => {
-    onFilterChange({
+    const updated: EmployeeAttendanceHistoryFilter = {
       ...filter,
       [field]: val,
-    });
+    };
+    if (field === "from") updated.dateFrom = val;
+    if (field === "to") updated.dateTo = val;
+    if (field === "dateFrom") updated.from = val;
+    if (field === "dateTo") updated.to = val;
+    onFilterChange(updated);
   };
 
-  const hasActiveFilters = Boolean(filter.dateFrom || filter.dateTo || filter.status);
-  const hasInvalidDateRange = Boolean(
-    filter.dateFrom && filter.dateTo && filter.dateFrom > filter.dateTo
-  );
+  const hasActiveFilters = Boolean(fromVal || toVal || filter.status);
+  const hasInvalidDateRange = Boolean(fromVal && toVal && fromVal > toVal);
 
   const clearFilters = () => {
     onFilterChange({
+      from: "",
+      to: "",
+      status: "",
       dateFrom: "",
       dateTo: "",
-      status: "",
     });
   };
 
@@ -88,9 +126,9 @@ export function EmployeeAttendanceHistory({
         {/* Server Totals for Employee */}
         <div className="mt-6">
           <AttendanceTotalsCards
-            totals={totals}
-            filteredTotal={filteredTotal ?? total}
-            isLoading={isLoading}
+            totals={resolvedTotals}
+            filteredTotal={resolvedTotal}
+            isLoading={resolvedLoading}
           />
         </div>
       </div>
@@ -120,9 +158,9 @@ export function EmployeeAttendanceHistory({
             <input
               id="history-date-from"
               type="date"
-              value={filter.dateFrom}
-              max={filter.dateTo || undefined}
-              onChange={(e) => updateFilter("dateFrom", e.target.value)}
+              value={fromVal}
+              max={toVal || undefined}
+              onChange={(e) => updateFilter("from", e.target.value)}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="history-date-from"
             />
@@ -138,9 +176,9 @@ export function EmployeeAttendanceHistory({
             <input
               id="history-date-to"
               type="date"
-              value={filter.dateTo}
-              min={filter.dateFrom || undefined}
-              onChange={(e) => updateFilter("dateTo", e.target.value)}
+              value={toVal}
+              min={fromVal || undefined}
+              onChange={(e) => updateFilter("to", e.target.value)}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="history-date-to"
             />
@@ -155,7 +193,7 @@ export function EmployeeAttendanceHistory({
             </label>
             <select
               id="history-status"
-              value={filter.status}
+              value={filter.status ?? ""}
               onChange={(e) => updateFilter("status", e.target.value)}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs focus-visible:ring-2 focus-visible:ring-ring"
               data-testid="history-status-select"
@@ -199,16 +237,16 @@ export function EmployeeAttendanceHistory({
 
         {/* History Table */}
         <AttendanceTable
-          records={records}
-          isLoading={isLoading}
-          error={error}
-          isForbidden={isForbidden}
-          onRetry={onRetry}
-          canOverride={canOverride}
+          records={resolvedRecords}
+          isLoading={resolvedLoading}
+          error={resolvedError}
+          isForbidden={resolvedForbidden}
+          onRetry={resolvedRetry}
+          canOverride={resolvedCanOverride}
           onOverrideClick={onOverrideClick}
-          page={page}
-          pageSize={pageSize}
-          total={total}
+          page={resolvedPage}
+          pageSize={resolvedPageSize}
+          total={resolvedTotal}
           onPageChange={onPageChange}
         />
       </div>

@@ -35,6 +35,7 @@ export function formatDate(value?: string | null): string {
       year: "numeric",
       month: "short",
       day: "numeric",
+      timeZone: "Africa/Cairo",
     }).format(date);
   } catch {
     return "—";

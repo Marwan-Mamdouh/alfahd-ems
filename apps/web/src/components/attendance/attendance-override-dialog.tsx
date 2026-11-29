@@ -17,7 +17,13 @@ export interface AttendanceOverrideDialogProps {
   onSubmit: (id: string, payload: OverrideAttendanceDto) => Promise<void> | void;
 }
 
-function toLocalDatetimeString(isoString?: string | null, fallbackDate?: string): string {
+/**
+ * Converts an ISO date string (or fallback date) to a Cairo local datetime-local string (YYYY-MM-DDTHH:mm).
+ */
+export function isoToCairoDatetimeString(
+  isoString?: string | null,
+  fallbackDate?: string
+): string {
   if (!isoString) {
     if (fallbackDate) {
       return `${fallbackDate}T08:00`;
@@ -27,16 +33,82 @@ function toLocalDatetimeString(isoString?: string | null, fallbackDate?: string)
   try {
     const d = new Date(isoString);
     if (Number.isNaN(d.getTime())) return "";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const yyyy = d.getFullYear();
-    const mm = pad(d.getMonth() + 1);
-    const dd = pad(d.getDate());
-    const hh = pad(d.getHours());
-    const min = pad(d.getMinutes());
-    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+    const f = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    const parts: Record<string, string> = {};
+    for (const p of f.formatToParts(d)) {
+      parts[p.type] = p.value;
+    }
+    const hr = parts.hour === "24" ? "00" : parts.hour;
+    return `${parts.year}-${parts.month}-${parts.day}T${hr}:${parts.minute}`;
   } catch {
     return "";
   }
+}
+
+/**
+ * Converts a Cairo wall-clock datetime-local string (YYYY-MM-DDTHH:mm) to a UTC ISO string.
+ * Accurate across standard time (UTC+2) and daylight saving time (UTC+3) without relying on host timezone.
+ */
+export function cairoToUtcIso(cairoStr?: string | null): string | undefined {
+  if (!cairoStr) return undefined;
+  const [datePart, timePart] = cairoStr.split("T");
+  if (!datePart || !timePart) return undefined;
+  const [y, m, d] = datePart.split("-").map(Number);
+  const [hr, min] = timePart.split(":").map(Number);
+
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d) || Number.isNaN(hr) || Number.isNaN(min)) {
+    return undefined;
+  }
+
+  // Initial estimate treating local as UTC
+  let guess = Date.UTC(y, m - 1, d, hr, min, 0);
+
+  const getCairoParts = (timestamp: number) => {
+    const f = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+      hour12: false,
+    });
+    const parts: Record<string, string> = {};
+    for (const p of f.formatToParts(new Date(timestamp))) {
+      parts[p.type] = p.value;
+    }
+    const cairoHr = parseInt(parts.hour, 10) === 24 ? 0 : parseInt(parts.hour, 10);
+    return {
+      y: parseInt(parts.year, 10),
+      m: parseInt(parts.month, 10),
+      d: parseInt(parts.day, 10),
+      hr: cairoHr,
+      min: parseInt(parts.minute, 10),
+    };
+  };
+
+  // Iteratively converge offset to handle DST transitions accurately
+  for (let i = 0; i < 3; i++) {
+    const cairo = getCairoParts(guess);
+    const cairoAsUtc = Date.UTC(cairo.y, cairo.m - 1, cairo.d, cairo.hr, cairo.min, 0);
+    const targetAsUtc = Date.UTC(y, m - 1, d, hr, min, 0);
+    const diff = targetAsUtc - cairoAsUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+
+  const result = new Date(guess);
+  if (Number.isNaN(result.getTime())) return undefined;
+  return result.toISOString();
 }
 
 export function AttendanceOverrideDialog({
@@ -50,25 +122,33 @@ export function AttendanceOverrideDialog({
   const [status, setStatus] = useState<AttendanceStatus>(() => record?.status ?? "ON_TIME");
   const [checkInDatetime, setCheckInDatetime] = useState(() => {
     const workDate = record?.workDate || record?.date;
-    return toLocalDatetimeString(record?.checkInAt || record?.checkIn, workDate);
+    return isoToCairoDatetimeString(record?.checkInAt || record?.checkIn, workDate);
   });
   const [checkOutDatetime, setCheckOutDatetime] = useState(() =>
-    toLocalDatetimeString(record?.checkOutAt || record?.checkOut)
+    isoToCairoDatetimeString(record?.checkOutAt || record?.checkOut)
   );
   const [overrideReason, setOverrideReason] = useState(() => record?.overrideReason ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
+
+  // Track both isOpen and record.id to cleanly reset state on fresh interaction or record change
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [prevRecordId, setPrevRecordId] = useState<string | null>(record?.id ?? null);
 
-  // Synchronize state during render when record changes (React recommended pattern)
-  if (record && record.id !== prevRecordId) {
-    setPrevRecordId(record.id);
-    setStatus(record.status ?? "ON_TIME");
-    const workDate = record.workDate || record.date;
-    setCheckInDatetime(toLocalDatetimeString(record.checkInAt || record.checkIn, workDate));
-    setCheckOutDatetime(toLocalDatetimeString(record.checkOutAt || record.checkOut));
-    setOverrideReason(record.overrideReason ?? "");
+  const shouldReset =
+    isOpen && (!prevIsOpen || (record && record.id !== prevRecordId));
+
+  if (shouldReset) {
+    setPrevIsOpen(isOpen);
+    setPrevRecordId(record?.id ?? null);
+    setStatus(record?.status ?? "ON_TIME");
+    const workDate = record?.workDate || record?.date;
+    setCheckInDatetime(isoToCairoDatetimeString(record?.checkInAt || record?.checkIn, workDate));
+    setCheckOutDatetime(isoToCairoDatetimeString(record?.checkOutAt || record?.checkOut));
+    setOverrideReason(record?.overrideReason ?? "");
     setValidationError(null);
+  } else if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
   }
 
   if (!isOpen || !record) return null;
@@ -85,9 +165,12 @@ export function AttendanceOverrideDialog({
       return;
     }
 
-    if (checkInDatetime && checkOutDatetime) {
-      const inTime = new Date(checkInDatetime).getTime();
-      const outTime = new Date(checkOutDatetime).getTime();
+    const checkInIso = cairoToUtcIso(checkInDatetime);
+    const checkOutIso = cairoToUtcIso(checkOutDatetime);
+
+    if (checkInIso && checkOutIso) {
+      const inTime = new Date(checkInIso).getTime();
+      const outTime = new Date(checkOutIso).getTime();
       if (!Number.isNaN(inTime) && !Number.isNaN(outTime) && outTime < inTime) {
         setValidationError("وقت الانصراف لا يمكن أن يكون قبل وقت الحضور.");
         return;
@@ -97,8 +180,8 @@ export function AttendanceOverrideDialog({
     const payload: OverrideAttendanceDto = {
       overrideReason: trimmedReason,
       status,
-      checkInAt: checkInDatetime ? new Date(checkInDatetime).toISOString() : undefined,
-      checkOutAt: checkOutDatetime ? new Date(checkOutDatetime).toISOString() : undefined,
+      checkInAt: checkInIso,
+      checkOutAt: checkOutIso,
     };
 
     try {

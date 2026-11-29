@@ -8,10 +8,9 @@ import type {
 
 /**
  * Attendance record model for frontend presentation.
- * Aligned with the authoritative backend AttendanceListItemDto,
- * with optional aliases for backward compatibility.
+ * Authoritative backend AttendanceListItemDto, with optional legacy aliases for compatibility.
  */
-export interface AttendanceRow extends AttendanceListItemDto {
+export type AttendanceRow = AttendanceListItemDto & {
   /** Optional legacy alias for userId */
   employeeId?: string;
   /** Optional legacy alias for workDate */
@@ -22,27 +21,27 @@ export interface AttendanceRow extends AttendanceListItemDto {
   checkOut?: string | null;
   /** Optional legacy alias for minutes worked */
   workingMinutes?: number | null;
-}
+};
 
 /**
  * Filter values for querying the attendance list.
+ * Aligned with AttendanceListQueryDto and A2 handoff contract.
  */
-export interface AttendanceFiltersValue {
-  search: string;
-  dateFrom: string;
-  dateTo: string;
-  department: string;
-  status: string;
-}
-
-export type AttendanceFilter = {
+export interface AttendanceFilter {
   from?: string;
   to?: string;
   employeeId?: string;
+  employee_id?: string;
   department?: Department | "";
   status?: AttendanceStatus | "";
-  search?: string;
-};
+  /** Legacy alias for from */
+  dateFrom?: string;
+  /** Legacy alias for to */
+  dateTo?: string;
+}
+
+/** Backward compatibility alias for AttendanceFilter */
+export type AttendanceFiltersValue = AttendanceFilter;
 
 /**
  * Accurate server-provided attendance totals across all matching records,
@@ -117,49 +116,62 @@ export interface ReportExportFormData {
 }
 
 /**
- * Props for the unified Attendance management presentational component.
- */
-export interface AttendanceProps {
-  data: AttendanceLoadState;
-  filter: AttendanceFiltersValue;
-  capabilities: AttendanceCapabilities;
-  onFilterChange: (filter: AttendanceFiltersValue) => void;
-  onPageChange: (page: number) => void;
-  job?: Job;
-  onOverride?: (id: string, value: OverrideAttendanceDto) => Promise<void>;
-  onExportRequest?: (params: ReportExportFormData) => Promise<void>;
-  onDownload?: (jobId: string, url: string) => void;
-}
-
-/**
  * Filter for employee-specific history (department is fixed to the employee).
  */
 export type EmployeeAttendanceHistoryFilter = Pick<
-  AttendanceFiltersValue,
-  "dateFrom" | "dateTo" | "status"
->;
+  AttendanceFilter,
+  "from" | "to" | "status"
+> & {
+  dateFrom?: string;
+  dateTo?: string;
+};
 
 /**
  * Props for Employee Attendance History component.
+ * Aligned with phase2-handoff EmployeeAttendanceHistoryProps.
  */
 export interface EmployeeAttendanceHistoryProps {
-  employeeId: string;
+  data?: AttendanceLoadState;
+  filter: EmployeeAttendanceHistoryFilter;
+  capabilities?: Pick<AttendanceCapabilities, "view" | "override">;
+  onFilterChange: (filter: EmployeeAttendanceHistoryFilter) => void;
+  onPageChange?: (page: number) => void;
+  onOverride?: (id: string, value: OverrideAttendanceDto) => Promise<void>;
+  employeeId?: string;
   employeeName?: string;
   departmentName?: string;
-  records: AttendanceRow[];
+  onBack?: () => void;
+  canOverride?: boolean;
+  onOverrideClick?: (record: AttendanceRow) => void;
+  // Flat props for backward compatibility
+  records?: AttendanceRow[];
   totals?: AttendanceTotals | null;
   filteredTotal?: number | null;
-  filter: EmployeeAttendanceHistoryFilter;
-  onFilterChange: (filter: EmployeeAttendanceHistoryFilter) => void;
-  onBack: () => void;
   isLoading?: boolean;
   error?: Error | { message: string } | null;
   isForbidden?: boolean;
   onRetry?: () => void;
-  canOverride?: boolean;
-  onOverrideClick?: (record: AttendanceRow) => void;
   page?: number;
   pageSize?: number;
   total?: number;
-  onPageChange?: (page: number) => void;
+}
+
+/**
+ * Props for the unified Attendance management presentational component.
+ */
+export interface AttendanceProps {
+  data: AttendanceLoadState;
+  filter: AttendanceFilter;
+  capabilities: AttendanceCapabilities;
+  onFilterChange: (filter: AttendanceFilter) => void;
+  onPageChange: (page: number) => void;
+  job?: Job;
+  onOverride?: (id: string, value: OverrideAttendanceDto) => Promise<void>;
+  onExport?: () => Promise<void>;
+  onExportRequest?: (params: ReportExportFormData) => Promise<void>;
+  onDownload?: (jobId: string, url: string) => void;
+  onReset?: () => void;
+  employeeHistoryData?: AttendanceLoadState;
+  onEmployeeHistoryFilterChange?: (filter: EmployeeAttendanceHistoryFilter) => void;
+  onEmployeeHistoryPageChange?: (page: number) => void;
 }

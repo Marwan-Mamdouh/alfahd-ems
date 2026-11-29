@@ -135,17 +135,19 @@ function AttendancePreviewContent() {
   const [stateMode, setStateMode] = useState<"ready" | "loading" | "error" | "forbidden">("ready");
   const [job, setJob] = useState<Job>({ kind: "idle" });
 
-  // Filtered matching records
+  // Filtered matching records based on supported A2 contracts (no unsupported search)
   const allMatchingRecords = useMemo(() => {
-    const search = filters.search.trim().toLowerCase();
+    const from = filters.from || filters.dateFrom;
+    const to = filters.to || filters.dateTo;
+    const empId = filters.employeeId || filters.employee_id;
     return records
       .filter((rec) => {
-        const matchesSearch = !search || rec.employeeName.toLowerCase().includes(search);
-        const matchesDateFrom = !filters.dateFrom || (rec.workDate && rec.workDate >= filters.dateFrom);
-        const matchesDateTo = !filters.dateTo || (rec.workDate && rec.workDate <= filters.dateTo);
+        const matchesEmployee = !empId || rec.userId === empId;
+        const matchesDateFrom = !from || (rec.workDate && rec.workDate >= from);
+        const matchesDateTo = !to || (rec.workDate && rec.workDate <= to);
         const matchesDept = !filters.department || rec.department === filters.department;
         const matchesStatus = !filters.status || rec.status === filters.status;
-        return matchesSearch && matchesDateFrom && matchesDateTo && matchesDept && matchesStatus;
+        return matchesEmployee && matchesDateFrom && matchesDateTo && matchesDept && matchesStatus;
       })
       .sort((a, b) => (b.workDate || "").localeCompare(a.workDate || "") || a.employeeName.localeCompare(b.employeeName));
   }, [records, filters]);
@@ -303,6 +305,12 @@ function AttendancePreviewContent() {
         job={job}
         onOverride={handleOverride}
         onExportRequest={handleExportRequest}
+        onReset={() => setJob({ kind: "idle" })}
+        onDownload={(_jobId, url) => {
+          if (typeof window !== "undefined" && url) {
+            window.open(url, "_blank", "noopener,noreferrer");
+          }
+        }}
       />
     </div>
   );

@@ -87,12 +87,8 @@ export function AttendanceExportDialog({
   };
 
   const handleDownload = () => {
-    if (job.kind === "complete" && job.job.downloadUrl) {
-      if (onDownload) {
-        onDownload(job.job.id, job.job.downloadUrl);
-      } else {
-        window.open(job.job.downloadUrl, "_blank", "noopener,noreferrer");
-      }
+    if (job.kind === "complete" && job.job.downloadUrl && onDownload) {
+      onDownload(job.job.id, job.job.downloadUrl);
     }
   };
 
@@ -275,15 +271,24 @@ export function AttendanceExportDialog({
               </div>
 
               {job.job.downloadUrl ? (
-                <Button
-                  type="button"
-                  onClick={handleDownload}
-                  className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white w-full sm:w-auto"
-                  data-testid="export-download-btn"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>تحميل التقرير (.xlsx)</span>
-                </Button>
+                onDownload ? (
+                  <Button
+                    type="button"
+                    onClick={handleDownload}
+                    className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white w-full sm:w-auto"
+                    data-testid="export-download-btn"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>تحميل التقرير (.xlsx)</span>
+                  </Button>
+                ) : (
+                  <p
+                    className="text-xs text-muted-foreground border p-2 rounded-lg bg-muted/40"
+                    data-testid="export-download-unauthorized-msg"
+                  >
+                    لا يتوفر معالج تحميل مصرح به لهذا التقرير في السياق الحالي.
+                  </p>
+                )
               ) : (
                 <p className="text-xs text-muted-foreground border p-2 rounded-lg bg-muted/40">
                   التقرير اكتمل ولكن لم يُرفق رابط تنزيل مباشر من الخادم.
@@ -319,14 +324,16 @@ export function AttendanceExportDialog({
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleResetForm}
-                  data-testid="export-retry-btn"
-                >
-                  المحاولة مجدداً
-                </Button>
+                {onReset && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleResetForm}
+                    data-testid="export-retry-btn"
+                  >
+                    المحاولة مجدداً
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"

@@ -1,21 +1,20 @@
 "use client";
 
 import React from "react";
-import { Search, X, AlertCircle } from "lucide-react";
-import type { AttendanceFiltersValue } from "./types";
-import { Input } from "@/components/ui/input";
+import { X, AlertCircle } from "lucide-react";
+import type { Department, AttendanceStatus } from "@alfahd/types";
+import type { AttendanceFilter } from "./types";
 import { Button } from "@/components/ui/button";
 
 export interface AttendanceFiltersProps {
-  value: AttendanceFiltersValue;
-  onChange: (value: AttendanceFiltersValue) => void;
+  value: AttendanceFilter;
+  onChange: (value: AttendanceFilter) => void;
   disabled?: boolean;
 }
 
-export const EMPTY_ATTENDANCE_FILTERS: AttendanceFiltersValue = {
-  search: "",
-  dateFrom: "",
-  dateTo: "",
+export const EMPTY_ATTENDANCE_FILTERS: AttendanceFilter = {
+  from: "",
+  to: "",
   department: "",
   status: "",
 };
@@ -40,47 +39,48 @@ export function AttendanceFilters({
   onChange,
   disabled = false,
 }: AttendanceFiltersProps) {
-  function update(field: keyof AttendanceFiltersValue, newValue: string) {
-    onChange({
+  const fromVal = value.from || value.dateFrom || "";
+  const toVal = value.to || value.dateTo || "";
+
+  function update(field: keyof AttendanceFilter, newValue: string) {
+    const updated: AttendanceFilter = {
       ...value,
       [field]: newValue,
-    });
+    };
+    if (field === "from") updated.dateFrom = newValue;
+    if (field === "to") updated.dateTo = newValue;
+    if (field === "dateFrom") updated.from = newValue;
+    if (field === "dateTo") updated.to = newValue;
+    onChange(updated);
   }
 
-  const hasActiveFilters = Object.values(value).some(Boolean);
-
-  const hasInvalidDateRange = Boolean(
-    value.dateFrom && value.dateTo && value.dateFrom > value.dateTo
+  const hasActiveFilters = Boolean(
+    fromVal ||
+      toVal ||
+      value.department ||
+      value.status ||
+      value.employeeId ||
+      value.employee_id
   );
 
+  const hasInvalidDateRange = Boolean(fromVal && toVal && fromVal > toVal);
+
   function clearFilters() {
-    onChange({ ...EMPTY_ATTENDANCE_FILTERS });
+    onChange({
+      from: "",
+      to: "",
+      department: "",
+      status: "",
+      dateFrom: "",
+      dateTo: "",
+      employeeId: undefined,
+      employee_id: undefined,
+    });
   }
 
   return (
     <div className="space-y-4" dir="rtl" data-testid="attendance-filters">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {/* Search */}
-        <div className="space-y-1">
-          <label htmlFor="attendance-search" className="block text-xs font-medium text-muted-foreground">
-            البحث عن موظف
-          </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
-            <Input
-              id="attendance-search"
-              type="search"
-              value={value.search}
-              onChange={(e) => update("search", e.target.value)}
-              placeholder="اسم الموظف..."
-              aria-label="البحث عن موظف"
-              disabled={disabled}
-              className="pr-9"
-              data-testid="attendance-search-input"
-            />
-          </div>
-        </div>
-
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {/* Date from */}
         <div className="space-y-1">
           <label
@@ -92,9 +92,9 @@ export function AttendanceFilters({
           <input
             id="attendance-date-from"
             type="date"
-            value={value.dateFrom}
-            max={value.dateTo || undefined}
-            onChange={(e) => update("dateFrom", e.target.value)}
+            value={fromVal}
+            max={toVal || undefined}
+            onChange={(e) => update("from", e.target.value)}
             disabled={disabled}
             className={fieldClass}
             data-testid="attendance-date-from"
@@ -112,9 +112,9 @@ export function AttendanceFilters({
           <input
             id="attendance-date-to"
             type="date"
-            value={value.dateTo}
-            min={value.dateFrom || undefined}
-            onChange={(e) => update("dateTo", e.target.value)}
+            value={toVal}
+            min={fromVal || undefined}
+            onChange={(e) => update("to", e.target.value)}
             disabled={disabled}
             className={fieldClass}
             data-testid="attendance-date-to"
@@ -131,8 +131,8 @@ export function AttendanceFilters({
           </label>
           <select
             id="attendance-department"
-            value={value.department}
-            onChange={(e) => update("department", e.target.value)}
+            value={value.department ?? ""}
+            onChange={(e) => update("department", e.target.value as Department | "")}
             disabled={disabled}
             className={fieldClass}
             data-testid="attendance-department-select"
@@ -156,8 +156,8 @@ export function AttendanceFilters({
           </label>
           <select
             id="attendance-status"
-            value={value.status}
-            onChange={(e) => update("status", e.target.value)}
+            value={value.status ?? ""}
+            onChange={(e) => update("status", e.target.value as AttendanceStatus | "")}
             disabled={disabled}
             className={fieldClass}
             data-testid="attendance-status-select"
