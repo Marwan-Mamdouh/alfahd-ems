@@ -12,11 +12,12 @@ import {
   Clock,
   Hourglass,
   Download,
-  X,
 } from "lucide-react";
 import type { IpImportResultDto, JobStatusResponseDto } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import { CsvDropzone } from "@/components/shared/csv/csv-dropzone";
+import { ImportSummary } from "@/components/shared/csv/import-summary";
+import { IpDialogShell } from "./ip-dialog-shell";
 
 export const IP_CSV_SAMPLE = `address,notes
 192.0.2.1,Example address
@@ -116,47 +117,19 @@ export function IpImportDialog({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ip-import-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      dir="rtl"
-      data-testid="ip-import-dialog"
+    <IpDialogShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      titleId="ip-import-title"
+      title="استيراد عناوين IP من ملف CSV"
+      subtitle="رفع ملف CSV يحتوي على قائمة عناوين IPv4 لإضافتها جماعياً إلى السجل المركزي."
+      icon={<UploadCloud className="h-5 w-5" />}
+      disableClose={isBusy && !isTimedOut}
+      maxWidthClassName="max-w-[580px]"
+      scrollBody
+      testId="ip-import-dialog"
+      closeButtonTestId="ip-import-close-btn"
     >
-      <div className="relative max-h-[90vh] w-full max-w-[580px] overflow-hidden flex flex-col rounded-2xl border bg-card p-6 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b pb-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
-              <UploadCloud className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 id="ip-import-title" className="text-lg font-bold text-foreground">
-                استيراد عناوين IP من ملف CSV
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                رفع ملف CSV يحتوي على قائمة عناوين IPv4 لإضافتها جماعياً إلى السجل المركزي.
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={isBusy && !isTimedOut}
-            onClick={handleClose}
-            aria-label="إغلاق"
-            className="text-muted-foreground hover:text-foreground"
-            data-testid="ip-import-close-btn"
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-
-        {/* Content */}
-        <div className="mt-4 flex-1 overflow-y-auto space-y-4">
           {!isCompleted && !isFailed && (
             <>
               <CsvDropzone
@@ -339,106 +312,37 @@ export function IpImportDialog({
               </div>
 
               {/* RTL-friendly Result Summary */}
-              <div className="space-y-3" data-testid="ip-import-results">
-                <div className="grid grid-cols-3 gap-2.5 text-center">
-                  {/* Inserted */}
-                  <div
-                    className="flex flex-col items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-400"
-                    data-testid="ip-import-stat-inserted"
-                  >
-                    <div className="flex items-center gap-1 text-xs font-medium">
-                      <CheckCircle2 className="size-3.5" />
-                      <span>تمت إضافتها</span>
-                    </div>
-                    <span className="mt-1 text-xl font-bold">{safeInserted}</span>
-                  </div>
-
-                  {/* Skipped */}
-                  <div
-                    className="flex flex-col items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-400"
-                    data-testid="ip-import-stat-skipped"
-                  >
-                    <div className="flex items-center gap-1 text-xs font-medium">
-                      <AlertTriangle className="size-3.5" />
-                      <span>تم تخطيها</span>
-                    </div>
-                    <span className="mt-1 text-xl font-bold">{safeSkipped}</span>
-                  </div>
-
-                  {/* Errors */}
-                  <div
-                    className={`flex flex-col items-center justify-center rounded-xl border p-3 ${
-                      safeErrors.length > 0
-                        ? "border-destructive/20 bg-destructive/10 text-destructive"
-                        : "border-border bg-muted/40 text-muted-foreground"
-                    }`}
-                    data-testid="ip-import-stat-errors"
-                  >
-                    <div className="flex items-center gap-1 text-xs font-medium">
-                      <XCircle className="size-3.5" />
-                      <span>أخطاء</span>
-                    </div>
-                    <span className="mt-1 text-xl font-bold">{safeErrors.length}</span>
-                  </div>
-                </div>
-
-                {hasExplicitTotal && (
-                  <p
-                    className="text-xs text-muted-foreground text-center"
-                    data-testid="ip-import-total-count"
-                  >
-                    إجمالي صفوف البيانات غير الفارغة (total):{" "}
-                    <span className="font-semibold text-foreground">{result?.total}</span>
-                  </p>
-                )}
-
-                {/* Row-level errors with physical CSV line numbers */}
-                {safeErrors.length > 0 && (
-                  <div
-                    className="overflow-hidden rounded-xl border border-border text-xs"
-                    data-testid="ip-import-errors-container"
-                  >
-                    <div className="bg-muted/40 px-3 py-2 font-semibold text-destructive text-right border-b border-border">
-                      تفاصيل أخطاء الصفوف ({safeErrors.length})
-                    </div>
-                    <div className="max-h-56 overflow-y-auto">
-                      <table
-                        className="w-full text-right border-collapse"
-                        data-testid="ip-import-errors-table"
-                      >
-                        <thead className="bg-muted/50 text-muted-foreground font-medium sticky top-0">
-                          <tr>
-                            <th className="py-2 px-3 w-24 text-right">رقم السطر</th>
-                            <th className="py-2 px-3 text-right">العنوان</th>
-                            <th className="py-2 px-3 text-right">السبب</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {safeErrors.map((err, index) => (
-                            <tr
-                              key={`${err.row ?? "unknown"}-${err.address ?? "empty"}-${index}`}
-                              className="hover:bg-muted/20"
-                            >
-                              <td className="py-1.5 px-3 font-mono text-muted-foreground">
-                                {typeof err.row === "number" ? `#${err.row}` : "—"}
-                              </td>
-                              <td
-                                className="py-1.5 px-3 font-mono font-medium dir-ltr text-right truncate max-w-[150px]"
-                                title={err.address ?? ""}
-                              >
-                                {err.address || "—"}
-                              </td>
-                              <td className="py-1.5 px-3 text-destructive/90">
-                                {err.reason || "خطأ غير محدد"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <ImportSummary
+                inserted={safeInserted}
+                skipped={safeSkipped}
+                errors={safeErrors.map((err) => ({
+                  row: typeof err.row === "number" ? err.row : 0,
+                  address: err.address ?? "",
+                  reason: err.reason || "خطأ غير محدد",
+                }))}
+                total={hasExplicitTotal ? result?.total : undefined}
+                showTotalWhenUndefined={false}
+                dir="rtl"
+                defaultExpanded={true}
+                labels={{
+                  inserted: "تمت إضافتها",
+                  skipped: "تم تخطيها",
+                  failed: "أخطاء",
+                  totalLabel: "إجمالي صفوف البيانات غير الفارغة (total):",
+                  toggleErrors: (count) => `تفاصيل أخطاء الصفوف (${count})`,
+                  rowHeader: "رقم السطر",
+                  valueHeader: "العنوان",
+                  reasonHeader: "السبب",
+                }}
+                testIds={{
+                  root: "ip-import-results",
+                  inserted: "ip-import-stat-inserted",
+                  skipped: "ip-import-stat-skipped",
+                  failed: "ip-import-stat-errors",
+                  total: "ip-import-total-count",
+                  errorsTable: "ip-import-errors-table",
+                }}
+              />
             </div>
           )}
 
@@ -459,7 +363,6 @@ export function IpImportDialog({
               </div>
             </div>
           )}
-        </div>
 
         {/* Footer */}
         <div className="mt-4 pt-3 border-t border-border flex items-center justify-between shrink-0">
@@ -513,7 +416,6 @@ export function IpImportDialog({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </IpDialogShell>
   );
 }

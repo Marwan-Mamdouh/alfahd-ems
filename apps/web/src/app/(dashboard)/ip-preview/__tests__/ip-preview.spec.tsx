@@ -18,6 +18,7 @@ vi.mock("@/core/query/use-ip-addresses", async (importOriginal) => {
   return {
     ...actual,
     useIpAddresses: vi.fn(),
+    useIpAddress: vi.fn(),
     useIpHistory: vi.fn(),
   };
 });
@@ -84,6 +85,14 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
       refetch: vi.fn(),
     });
 
+    vi.mocked(useIpAddressesModule.useIpAddress).mockReturnValue({
+      ipAddress: null,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
     vi.mocked(useReportJobsModule.useIpImport).mockReturnValue({
       jobId: null,
       job: null,
@@ -144,6 +153,7 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
     expect(html).toContain("ip-technician-notice");
     expect(html).toContain("192.168.1.10");
     expect(html).toContain("192.168.1.20");
+    expect(html).toContain("detail-btn-ip-1");
     expect(html).not.toContain("ip-import-open-btn");
     expect(html).not.toContain("ip-create-open-btn");
     expect(html).not.toContain("reserve-btn-ip-1");

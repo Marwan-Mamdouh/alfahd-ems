@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { Globe, Loader2, AlertCircle, X } from "lucide-react";
+import { Globe, Loader2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { IpDialogShell } from "./ip-dialog-shell";
 import type { IpFormValues } from "./types";
 
 export interface IpFormProps {
@@ -123,47 +124,22 @@ export function IpForm({
   const displayError = clientError || errorMessage;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ip-form-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      dir="rtl"
-      data-testid="ip-form-dialog"
+    <IpDialogShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      titleId="ip-form-title"
+      title={isEditMode ? "تعديل ملاحظات عنوان IP" : "تسجيل عنوان IP جديد"}
+      subtitle={
+        isEditMode
+          ? "تعديل الملاحظات الوصفية الخاصة بهذا العنوان في السجل المركزي."
+          : "إضافة عنوان IPv4 فردي جديد إلى مجموعة العناوين المتاحة (FREE)."
+      }
+      icon={<Globe className="h-5 w-5" />}
+      disableClose={submitting}
+      maxWidthClassName="max-w-lg"
+      testId="ip-form-dialog"
+      closeButtonTestId="ip-form-close-btn"
     >
-      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card p-6 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
-              <Globe className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 id="ip-form-title" className="text-lg font-bold text-foreground">
-                {isEditMode ? "تعديل ملاحظات عنوان IP" : "تسجيل عنوان IP جديد"}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {isEditMode
-                  ? "تعديل الملاحظات الوصفية الخاصة بهذا العنوان في السجل المركزي."
-                  : "إضافة عنوان IPv4 فردي جديد إلى مجموعة العناوين المتاحة (FREE)."}
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={submitting}
-            onClick={handleClose}
-            aria-label="إغلاق"
-            className="text-muted-foreground hover:text-foreground"
-            data-testid="ip-form-close-btn"
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
-
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-form">
           {displayError && (
             <div
@@ -250,7 +226,6 @@ export function IpForm({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </IpDialogShell>
   );
 }
