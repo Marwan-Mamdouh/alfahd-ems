@@ -11,6 +11,7 @@ import type { OverrideAttendanceDto } from "@alfahd/types";
 import type {
   AttendanceProps,
   AttendanceRow,
+  AttendanceLoadState,
   EmployeeAttendanceHistoryFilter,
 } from "./types";
 import { AttendanceTotalsCards } from "./attendance-totals-cards";
@@ -29,8 +30,13 @@ export function AttendanceManagement({
   onPageChange,
   job = { kind: "idle" },
   onOverride,
+  onExport,
   onExportRequest,
   onDownload,
+  onReset,
+  employeeHistoryData,
+  onEmployeeHistoryFilterChange,
+  onEmployeeHistoryPageChange,
 }: AttendanceProps) {
   // Modal states
   const [isOverrideOpen, setIsOverrideOpen] = useState(false);
@@ -41,15 +47,33 @@ export function AttendanceManagement({
 
   const [isExportOpen, setIsExportOpen] = useState(false);
 
-  // Selected employee for history drilldown
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
-  const [selectedEmployeeName, setSelectedEmployeeName] = useState<string>("");
-  const [selectedEmployeeDept, setSelectedEmployeeDept] = useState<string>("");
+  // Grouped selected employee for history drilldown
+  const activeEmpId = filter.employeeId ?? filter.employee_id;
+  const [selectedEmployeeState, setSelectedEmployee] = useState<{
+    id: string;
+    name: string;
+    department?: string;
+  } | null>(null);
+
+  const selectedEmployee = React.useMemo(() => {
+    return (
+      selectedEmployeeState ??
+      (activeEmpId
+        ? {
+            id: activeEmpId,
+            name: "سجل الموظف",
+            department: "",
+          }
+        : null)
+    );
+  }, [selectedEmployeeState, activeEmpId]);
 
   const [historyFilter, setHistoryFilter] = useState<EmployeeAttendanceHistoryFilter>({
-    dateFrom: "",
-    dateTo: "",
+    from: filter.from ?? filter.dateFrom ?? "",
+    to: filter.to ?? filter.dateTo ?? "",
     status: "",
+    dateFrom: filter.from ?? filter.dateFrom ?? "",
+    dateTo: filter.to ?? filter.dateTo ?? "",
   });
 
   const isLoading = data.kind === "loading";
@@ -97,41 +121,75 @@ export function AttendanceManagement({
   const handleRecordClick = (record: AttendanceRow) => {
     const empId = record.userId || record.employeeId;
     if (empId) {
-      setSelectedEmployeeId(empId);
-      setSelectedEmployeeName(record.employeeName);
-      setSelectedEmployeeDept(record.department ?? "");
-      setHistoryFilter({
-        dateFrom: filter.dateFrom,
-        dateTo: filter.dateTo,
-        status: "",
+      setSelectedEmployee({
+        id: empId,
+        name: record.employeeName,
+        department: record.department ?? "",
       });
+      const fromVal = filter.from ?? filter.dateFrom ?? "";
+      const toVal = filter.to ?? filter.dateTo ?? "";
+      const initialFilter: EmployeeAttendanceHistoryFilter = {
+        from: fromVal,
+        to: toVal,
+        status: "",
+        dateFrom: fromVal,
+        dateTo: toVal,
+      };
+      setHistoryFilter(initialFilter);
+
+      // Notify parent container of employee filter if no dedicated employeeHistoryData is provided
+      if (!employeeHistoryData) {
+        onFilterChange({
+          ...filter,
+          employeeId: empId,
+          employee_id: empId,
+          from: fromVal,
+          to: toVal,
+          status: "",
+        });
+        onPageChange(1);
+      }
     }
   };
 
   const handleBackFromHistory = () => {
-    setSelectedEmployeeId(null);
+    setSelectedEmployee(null);
+    onFilterChange({
+      ...filter,
+      employeeId: undefined,
+      employee_id: undefined,
+    });
+    onPageChange(1);
   };
 
-  // Filter records for employee history when in drilldown mode
-  const employeeHistoryRecords = selectedEmployeeId
-    ? records.filter((r) => {
-        const matchesEmployee = (r.userId || r.employeeId) === selectedEmployeeId;
-        const recordDate = r.workDate || r.date;
-        const matchesDateFrom = !historyFilter.dateFrom || (recordDate && recordDate >= historyFilter.dateFrom);
-        const matchesDateTo = !historyFilter.dateTo || (recordDate && recordDate <= historyFilter.dateTo);
-        const matchesStatus = !historyFilter.status || r.status === historyFilter.status;
-        return matchesEmployee && matchesDateFrom && matchesDateTo && matchesStatus;
-      })
-    : [];
+  const handleHistoryFilterChange = (newHistoryFilter: EmployeeAttendanceHistoryFilter) => {
+    setHistoryFilter(newHistoryFilter);
+    if (onEmployeeHistoryFilterChange) {
+      onEmployeeHistoryFilterChange(newHistoryFilter);
+    } else if (selectedEmployee) {
+      onFilterChange({
+        ...filter,
+        employeeId: selectedEmployee.id,
+        employee_id: selectedEmployee.id,
+        from: newHistoryFilter.from ?? newHistoryFilter.dateFrom,
+        to: newHistoryFilter.to ?? newHistoryFilter.dateTo,
+        status: newHistoryFilter.status,
+      });
+      onPageChange(1);
+    }
+  };
 
-  // Employee history totals
-  const employeeHistoryTotals = selectedEmployeeId && totals
-    ? {
-        total: employeeHistoryRecords.length,
-        onTime: employeeHistoryRecords.filter((r) => r.status === "ON_TIME").length,
-        late: employeeHistoryRecords.filter((r) => r.status === "LATE").length,
-      }
-    : null;
+  // Resolve authoritative employee history load state (never slicing visible page rows)
+  const resolvedEmployeeHistoryData: AttendanceLoadState = React.useMemo(() => {
+    if (!selectedEmployee) return { kind: "empty" };
+    if (employeeHistoryData) return employeeHistoryData;
+    const activeEmpId = filter.employeeId ?? filter.employee_id;
+    if (activeEmpId === selectedEmployee.id) {
+      return data;
+    }
+    // Explicit loading state while server query catches up
+    return { kind: "loading" };
+  }, [selectedEmployee, employeeHistoryData, filter.employeeId, filter.employee_id, data]);
 
   return (
     <div className="space-y-6" dir="rtl" data-testid="attendance-management">
@@ -169,20 +227,21 @@ export function AttendanceManagement({
       </div>
 
       {/* Main Content: Drilldown view or Main list */}
-      {selectedEmployeeId ? (
+      {selectedEmployee ? (
         <EmployeeAttendanceHistory
-          employeeId={selectedEmployeeId}
-          employeeName={selectedEmployeeName}
-          departmentName={selectedEmployeeDept}
-          records={employeeHistoryRecords}
-          totals={employeeHistoryTotals}
-          filteredTotal={employeeHistoryRecords.length}
+          data={resolvedEmployeeHistoryData}
           filter={historyFilter}
-          onFilterChange={setHistoryFilter}
+          capabilities={{
+            view: capabilities.view,
+            override: capabilities.override,
+          }}
+          onFilterChange={handleHistoryFilterChange}
+          onPageChange={onEmployeeHistoryPageChange ?? onPageChange}
+          onOverride={onOverride}
+          employeeId={selectedEmployee.id}
+          employeeName={selectedEmployee.name}
+          departmentName={selectedEmployee.department}
           onBack={handleBackFromHistory}
-          isLoading={isLoading}
-          error={isError ? new Error(data.message) : null}
-          isForbidden={isForbidden}
           canOverride={capabilities.override}
           onOverrideClick={handleOpenOverride}
         />
@@ -215,8 +274,8 @@ export function AttendanceManagement({
               disabled={isLoading || isForbidden}
             />
 
-            {/* Error Banner if error state */}
-            {isError && (
+            {/* Exactly ONE accessible error presentation on list-loading failure */}
+            {isError ? (
               <div
                 role="alert"
                 className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300"
@@ -240,30 +299,29 @@ export function AttendanceManagement({
                   </Button>
                 )}
               </div>
+            ) : (
+              /* Table rendered only when not in error to prevent duplicate error UI */
+              <AttendanceTable
+                records={records}
+                isLoading={isLoading}
+                isForbidden={isForbidden}
+                forbiddenMessage={isForbidden ? data.message : undefined}
+                onRecordClick={handleRecordClick}
+                canOverride={capabilities.override}
+                onOverrideClick={handleOpenOverride}
+                page={currentPage}
+                pageSize={pageSize}
+                total={totalCount}
+                onPageChange={onPageChange}
+              />
             )}
-
-            {/* Table */}
-            <AttendanceTable
-              records={records}
-              isLoading={isLoading}
-              error={isError ? new Error(data.message) : null}
-              isForbidden={isForbidden}
-              forbiddenMessage={isForbidden ? data.message : undefined}
-              onRetry={isError ? data.retry : undefined}
-              onRecordClick={handleRecordClick}
-              canOverride={capabilities.override}
-              onOverrideClick={handleOpenOverride}
-              page={currentPage}
-              pageSize={pageSize}
-              total={totalCount}
-              onPageChange={onPageChange}
-            />
           </section>
         </>
       )}
 
       {/* Admin Override Dialog */}
       <AttendanceOverrideDialog
+        key={`${selectedRecordForOverride?.id ?? "none"}-${isOverrideOpen ? "open" : "closed"}`}
         record={selectedRecordForOverride}
         isOpen={isOverrideOpen}
         isSubmitting={isOverriding}
@@ -281,9 +339,12 @@ export function AttendanceManagement({
           onRequestExport={async (params) => {
             if (onExportRequest) {
               await onExportRequest(params);
+            } else if (onExport) {
+              await onExport();
             }
           }}
           onDownload={onDownload}
+          onReset={onReset}
         />
       )}
     </div>

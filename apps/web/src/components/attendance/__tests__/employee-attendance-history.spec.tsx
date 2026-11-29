@@ -104,4 +104,75 @@ describe("EmployeeAttendanceHistory (Employee Drilldown & History)", () => {
     // Department selector is intentionally not present in employee-specific history
     expect(html).not.toContain('data-testid="attendance-department-select"');
   });
+
+  it("renders server-provided AttendanceLoadState with multi-page totals accurately", () => {
+    const multiPageState = {
+      kind: "ready" as const,
+      value: {
+        page: {
+          items: mockEmployeeRecords, // 2 items on current page
+          total: 150, // 150 total records across pages
+          page: 1,
+          pageSize: 20,
+        },
+        totals: {
+          total: 150,
+          onTime: 120,
+          late: 30,
+        },
+      },
+    };
+
+    const html = renderToStaticMarkup(
+      <EmployeeAttendanceHistory
+        employeeId="emp-42"
+        employeeName="طارق زياد"
+        departmentName="القسم الفني"
+        data={multiPageState}
+        filter={{ from: "", to: "", status: "" }}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onBack={vi.fn()}
+      />
+    );
+
+    // Totals card must display server totals across all pages (150), NOT current page count (2)
+    expect(html).toContain((150).toLocaleString("ar-EG"));
+    expect(html).toContain((120).toLocaleString("ar-EG"));
+    expect(html).toContain((30).toLocaleString("ar-EG"));
+
+    // Table pagination should reflect multi-page total
+    expect(html).toContain("150");
+  });
+
+  it("renders loading state when data is loading", () => {
+    const html = renderToStaticMarkup(
+      <EmployeeAttendanceHistory
+        employeeId="emp-42"
+        data={{ kind: "loading" }}
+        filter={{ from: "", to: "", status: "" }}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+      />
+    );
+
+    expect(html).toContain("جارٍ التحميل...");
+    expect(html).toContain("animate-pulse");
+  });
+
+  it("renders error state with retry when data load fails", () => {
+    const onRetry = vi.fn();
+    const html = renderToStaticMarkup(
+      <EmployeeAttendanceHistory
+        employeeId="emp-42"
+        data={{ kind: "error", message: "فشل تحميل سجل الموظف", retry: onRetry }}
+        filter={{ from: "", to: "", status: "" }}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+      />
+    );
+
+    expect(html).toContain("فشل تحميل سجل الموظف");
+    expect(html).toContain("إعادة المحاولة");
+  });
 });
