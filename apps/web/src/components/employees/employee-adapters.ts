@@ -7,6 +7,7 @@ import type {
   UpdateEmployeeStatusDto,
 } from "@/core/api/types";
 import type {
+  ActionState,
   EmployeeFilter,
   EmployeeRow,
   Mutation,
@@ -15,9 +16,27 @@ import type {
 import type { EmployeeFormValues } from "./employee-form";
 
 export const DEFAULT_EMPLOYEE_PAGE_SIZE = 20;
+export const MAX_EMPLOYEE_PHOTO_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES = ["image/jpeg", "image/png"] as const;
+
+export function validateEmployeePhotoFile(file: File): string | null {
+  if (
+    !ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES.includes(
+      file.type as (typeof ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES)[number]
+    )
+  ) {
+    return "صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة JPEG أو PNG.";
+  }
+  if (file.size > MAX_EMPLOYEE_PHOTO_BYTES) {
+    return "حجم الصورة يتجاوز الحد الأقصى المسموح به (5 ميجابايت).";
+  }
+  return null;
+}
 
 export type WarehouseOption = { id: string; name: string };
-export type EmployeeFormSubmitResult = { ok: true } | { ok: false; error: string };
+export type EmployeeFormSubmitResult =
+  | { ok: true }
+  | { ok: false; error: string; createdEmployeeId?: string; updatedRow?: EmployeeRow };
 export type EmployeeFormSubmit = (
   values: EmployeeFormValues,
   employee: EmployeeRow | null
@@ -43,7 +62,7 @@ export function mapEmployeeToRow(
     warehouseName: employee.assignedWarehouseId
       ? warehouseNames.get(employee.assignedWarehouseId) ?? null
       : null,
-    photoUrl: null,
+    photoUrl: employee.photoUrl ?? null,
   };
 }
 
@@ -103,15 +122,30 @@ export function toMutationState<T>(
   error: unknown,
   fallbackMessage: string
 ): Mutation<T> {
+  return {
+    ...toActionState(isPending, isError, error, fallbackMessage),
+    fieldErrors: {},
+  };
+}
+
+export function toActionState(
+  isPending: boolean,
+  isError: boolean,
+  error: unknown,
+  fallbackMessage: string,
+  validationError?: string | null
+): ActionState {
+  if (validationError) {
+    return { pending: false, error: validationError, conflict: null };
+  }
   if (!isError) {
-    return { pending: isPending, error: null, fieldErrors: {}, conflict: null };
+    return { pending: isPending, error: null, conflict: null };
   }
   const message = extractErrorMessage(error, fallbackMessage);
   const status = httpStatus(error);
   return {
     pending: isPending,
     error: message,
-    fieldErrors: {},
     conflict: status === 409 ? message : null,
   };
 }
@@ -196,38 +230,76 @@ export async function submitEmployeeFormWithHandlers(
   cleanedValues: EmployeeFormValues,
   employee: EmployeeRow | null,
   handlers: {
-    onCreate: (dto: CreateEmployeeDto) => Promise<void>;
+    onCreate: (dto: CreateEmployeeDto) => Promise<EmployeeDto | void>;
     onUpdate: (id: string, dto: UpdateEmployeeDto) => Promise<void>;
     onStatus: (id: string, dto: UpdateEmployeeStatusDto) => Promise<void>;
+    onPhoto?: (id: string, file: File) => Promise<void>;
   }
 ): Promise<EmployeeFormSubmitResult> {
+  if (cleanedValues.photoFile) {
+    const photoError = validateEmployeePhotoFile(cleanedValues.photoFile);
+    if (photoError) {
+      return { ok: false, error: photoError };
+    }
+  }
+
   try {
     if (!employee) {
-      await handlers.onCreate(adaptFormToCreateDto(cleanedValues));
+      const created = await handlers.onCreate(adaptFormToCreateDto(cleanedValues));
+      if (cleanedValues.photoFile && created && typeof created === "object" && "id" in created && handlers.onPhoto) {
+        try {
+          await handlers.onPhoto(created.id, cleanedValues.photoFile);
+        } catch (photoError) {
+          return {
+            ok: false,
+            error: extractErrorMessage(
+              photoError,
+              "تم إنشاء الموظف بنجاح، ولكن تعذر رفع الصورة الشخصية. يمكنك إعادة المحاولة دون إعادة إنشاء الموظف."
+            ),
+            createdEmployeeId: created.id,
+          };
+        }
+      }
       return { ok: true };
     }
 
     const statusChanged = cleanedValues.status !== employee.status;
     const updateDto = adaptFormToUpdateDto(cleanedValues);
+    const metadataChanged = hasMetadataChanged(updateDto, employee);
 
-    if (statusChanged && hasMetadataChanged(updateDto, employee)) {
+    if (statusChanged && metadataChanged) {
       return { ok: false, error: "يرجى حفظ تعديل البيانات أو تغيير الحالة كلٌ على حدة." };
     }
 
+    let currentRow = employee;
     if (statusChanged) {
       await handlers.onStatus(employee.id, {
         status: cleanedValues.status,
         reason: cleanedValues.statusReason,
       });
-      return { ok: true };
+      currentRow = { ...employee, status: cleanedValues.status };
+    } else if (metadataChanged || !cleanedValues.photoFile) {
+      await handlers.onUpdate(employee.id, updateDto);
+      currentRow = { ...employee, ...updateDto };
     }
 
-    await handlers.onUpdate(employee.id, updateDto);
+    if (cleanedValues.photoFile && handlers.onPhoto) {
+      try {
+        await handlers.onPhoto(employee.id, cleanedValues.photoFile);
+      } catch (photoError) {
+        return {
+          ok: false,
+          error: extractErrorMessage(photoError, "حدث خطأ أثناء تنفيذ العملية."),
+          updatedRow: currentRow,
+        };
+      }
+    }
+
     return { ok: true };
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : "حدث خطأ أثناء تنفيذ العملية.",
+      error: extractErrorMessage(error, "حدث خطأ أثناء تنفيذ العملية."),
     };
   }
 }

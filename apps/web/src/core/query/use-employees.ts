@@ -8,6 +8,7 @@ import {
   fetchEmployees,
   updateEmployee,
   updateEmployeeStatus,
+  uploadEmployeePhoto,
 } from "@/core/api/employees";
 import type {
   CreateEmployeeDto,
@@ -110,6 +111,20 @@ export function useUpdateEmployeeStatus() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateEmployeeStatusDto }) =>
       updateEmployeeStatus(id, dto),
+    onSuccess: () => invalidateEmployeeQueries(queryClient),
+  });
+}
+
+/**
+ * Mutation hook to upload an employee profile photo (ADMIN only).
+ * Invalidates employee lists and detail queries so resolved `photoUrl` refreshes.
+ */
+export function useUploadEmployeePhoto() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) =>
+      uploadEmployeePhoto(id, file),
     onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }

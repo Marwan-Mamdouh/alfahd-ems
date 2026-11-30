@@ -5,6 +5,7 @@ import type {
   EmployeeLookupDto,
   EmployeeLookupQueryDto,
   EmployeeDto,
+  EmployeePhotoUploadResponseDto,
   EmployeeQueryDto,
   CreateEmployeeDto,
   UpdateEmployeeDto,
@@ -84,6 +85,22 @@ export async function updateEmployeeStatus(
   const response = await api.patch<{ data: EmployeeDto }>(
     ENDPOINTS.employees.updateStatus(id),
     dto
+  );
+  return unwrap(response);
+}
+
+/**
+ * Upload an employee profile photo as multipart form-data (`POST /employees/:id/photo`, ADMIN only).
+ */
+export async function uploadEmployeePhoto(
+  id: string,
+  file: File
+): Promise<EmployeePhotoUploadResponseDto> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await api.post<{ data: EmployeePhotoUploadResponseDto }>(
+    ENDPOINTS.employees.uploadPhoto(id),
+    formData
   );
   return unwrap(response);
 }

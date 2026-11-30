@@ -9,6 +9,7 @@ import {
   useEmployees,
   useUpdateEmployee,
   useUpdateEmployeeStatus,
+  useUploadEmployeePhoto,
 } from "@/core/query/use-employees";
 import { useAllWarehouses } from "@/core/query/use-warehouses";
 import {
@@ -18,9 +19,11 @@ import {
   mapEmployeeToRow,
   sanitizeUpdateEmployeeDto,
   submitEmployeeFormWithHandlers,
+  toActionState,
   toAdminRemote,
   toMutationState,
   toRemote,
+  validateEmployeePhotoFile,
   type EmployeeFormSubmit,
   type WarehouseOption,
 } from "./employee-adapters";
@@ -31,6 +34,7 @@ import type {
 } from "@/core/api/types";
 import type {
   ActionState,
+  CreatedEmployeePhotoRetry,
   EmployeeCapabilities,
   EmployeeFilter,
   EmployeeProps,
@@ -49,6 +53,7 @@ export type EmployeeContainerExtras = {
   onCloseDetail: () => void;
   onSubmitForm: EmployeeFormSubmit;
   onClearErrors: () => void;
+  onDismissCreatedPhotoRetry: () => void;
 };
 
 export interface UseEmployeesControllerResult extends EmployeeProps, EmployeeContainerExtras {}
@@ -107,6 +112,9 @@ export function useEmployeesController(): UseEmployeesControllerResult {
   const createMutation = useCreateEmployee();
   const updateMutation = useUpdateEmployee();
   const statusMutation = useUpdateEmployeeStatus();
+  const photoMutation = useUploadEmployeePhoto();
+  const [photoValidationError, setPhotoValidationError] = useState<string | null>(null);
+  const [createdRetryEmployeeId, setCreatedRetryEmployeeId] = useState<string | null>(null);
 
   const data: Remote<Page<EmployeeRow>> = useMemo(() => {
     const hasContent =
@@ -138,7 +146,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
       create: isAdmin,
       edit: isAdmin,
       changeStatus: isAdmin,
-      uploadPhoto: false,
+      uploadPhoto: isAdmin,
     }),
     [isAdmin]
   );
@@ -175,19 +183,35 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     [statusMutation]
   );
 
-  const onSubmitForm = useCallback<EmployeeFormSubmit>(
-    (cleanedValues, employee) =>
-      submitEmployeeFormWithHandlers(cleanedValues, employee, {
-        onCreate,
-        onUpdate,
-        onStatus,
-      }),
-    [onCreate, onStatus, onUpdate]
+  const onPhoto = useCallback(
+    async (id: string, file: File) => {
+      const validationErr = validateEmployeePhotoFile(file);
+      if (validationErr) {
+        setPhotoValidationError(validationErr);
+        throw new Error(validationErr);
+      }
+      setPhotoValidationError(null);
+      await photoMutation.mutateAsync({ id, file });
+      setCreatedRetryEmployeeId((prev) => (prev === id ? null : prev));
+    },
+    [photoMutation]
   );
 
-  const onPhoto = useCallback(async (_id: string, _file: File) => {
-    // Photo upload integration is owned by #73 (A8).
-  }, []);
+  const onSubmitForm = useCallback<EmployeeFormSubmit>(
+    async (cleanedValues, employee) => {
+      const result = await submitEmployeeFormWithHandlers(cleanedValues, employee, {
+        onCreate: (dto) => createMutation.mutateAsync(dto),
+        onUpdate,
+        onStatus,
+        onPhoto,
+      });
+      if (!result.ok && result.createdEmployeeId) {
+        setCreatedRetryEmployeeId(result.createdEmployeeId);
+      }
+      return result;
+    },
+    [createMutation, onPhoto, onStatus, onUpdate]
+  );
 
   const openDetail = useCallback((employeeId: string) => setDetailEmployeeId(employeeId), []);
   const closeDetail = useCallback(() => setDetailEmployeeId(null), []);
@@ -195,9 +219,36 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     createMutation.reset();
     updateMutation.reset();
     statusMutation.reset();
-  }, [createMutation, statusMutation, updateMutation]);
+    photoMutation.reset();
+    setPhotoValidationError(null);
+  }, [createMutation, photoMutation, statusMutation, updateMutation]);
+  const onDismissCreatedPhotoRetry = useCallback(() => {
+    setCreatedRetryEmployeeId(null);
+  }, []);
 
-  const photoAction: ActionState = { pending: false, error: null, conflict: null };
+  const photoAction: ActionState = useMemo(
+    () =>
+      toActionState(
+        photoMutation.isPending,
+        photoMutation.isError,
+        photoMutation.error,
+        "تعذر رفع الصورة الشخصية",
+        photoValidationError
+      ),
+    [photoMutation.isPending, photoMutation.isError, photoMutation.error, photoValidationError]
+  );
+
+  const createdPhotoRetry: CreatedEmployeePhotoRetry | null = useMemo(
+    () =>
+      createdRetryEmployeeId
+        ? {
+            employeeId: createdRetryEmployeeId,
+            action: photoAction,
+            onRetryUpload: onPhoto,
+          }
+        : null,
+    [createdRetryEmployeeId, onPhoto, photoAction]
+  );
 
   return {
     data,
@@ -226,7 +277,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
       ),
       photo: photoAction,
     },
-    createdPhotoRetry: null,
+    createdPhotoRetry,
     onCreate,
     onUpdate,
     onStatus,
@@ -239,6 +290,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     onCloseDetail: closeDetail,
     onSubmitForm,
     onClearErrors,
+    onDismissCreatedPhotoRetry,
   };
 }
 

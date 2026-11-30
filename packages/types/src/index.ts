@@ -238,8 +238,14 @@ export interface EmployeeDto {
   status: UserStatus;
   assignedWarehouseId?: string | null;
   profilePhotoKey?: string | null;
+  photoUrl?: string | null;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface EmployeePhotoUploadResponseDto {
+  profilePhotoKey: string;
+  url: string;
 }
 
 export interface CreateEmployeeDto {

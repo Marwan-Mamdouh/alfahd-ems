@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useReducer } from "react";
-import { Plus, Users } from "lucide-react";
+import { useMemo, useReducer, useRef, useState, type ChangeEvent } from "react";
+import { Plus, Upload, Users } from "lucide-react";
 import { TablePagination } from "@/components/shared/data-table/pagination";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,8 +19,15 @@ import {
   getInitialEmployeeFormValues,
   type EmployeeFormValues,
 } from "./employee-form";
-import { EmployeeTable, type EmployeeRow as LegacyEmployeeRow } from "./employee-table";
-import type { EmployeeFormSubmitResult } from "./employee-adapters";
+import {
+  EmployeeAvatar,
+  EmployeeTable,
+  type EmployeeRow as LegacyEmployeeRow,
+} from "./employee-table";
+import {
+  validateEmployeePhotoFile,
+  type EmployeeFormSubmitResult,
+} from "./employee-adapters";
 import type { EmployeeContainerExtras } from "./use-employees-controller";
 
 export type EmployeesPresenterProps = EmployeeProps & Partial<EmployeeContainerExtras>;
@@ -35,6 +42,7 @@ export function adaptRowToLegacy(row: EmployeeRow): LegacyEmployeeRow {
     role: row.role,
     warehouseId: row.assignedWarehouseId ?? null,
     warehouseName: row.warehouseName,
+    photoUrl: row.photoUrl,
     status: row.status,
   };
 }
@@ -72,7 +80,7 @@ export type PresenterModalAction =
   | { type: "OPEN_EDIT"; row: EmployeeRow }
   | { type: "OPEN_DETAIL"; employeeId: string }
   | { type: "UPDATE_VALUES"; values: EmployeeFormValues }
-  | { type: "SUBMIT_ERROR"; message: string }
+  | { type: "SUBMIT_ERROR"; message: string; updatedRow?: EmployeeRow }
   | { type: "CLOSE" };
 
 export function presenterModalReducer(
@@ -95,6 +103,17 @@ export function presenterModalReducer(
       if (state.kind !== "create" && state.kind !== "edit") return state;
       return { ...state, values: action.values, submitError: null };
     case "SUBMIT_ERROR":
+      if (state.kind === "edit" && action.updatedRow) {
+        return {
+          ...state,
+          row: action.updatedRow,
+          values:
+            action.updatedRow.status !== state.row.status
+              ? { ...state.values, statusReason: "" }
+              : state.values,
+          submitError: action.message,
+        };
+      }
       if (state.kind !== "create" && state.kind !== "edit") return state;
       return { ...state, submitError: action.message };
     case "CLOSE":
@@ -108,8 +127,10 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     filter,
     capabilities,
     actions,
+    createdPhotoRetry,
     onFilterChange,
     onPageChange,
+    onPhoto,
   } = props;
 
   const warehouses = props.warehouses ?? [];
@@ -119,6 +140,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
   const onOpenDetail = props.onOpenDetail ?? (() => {});
   const onCloseDetail = props.onCloseDetail ?? (() => {});
   const onClearErrors = props.onClearErrors ?? (() => {});
+  const onDismissCreatedPhotoRetry = props.onDismissCreatedPhotoRetry ?? (() => {});
   const onSubmitForm =
     props.onSubmitForm ??
     (async (): Promise<EmployeeFormSubmitResult> => ({
@@ -127,6 +149,8 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     }));
 
   const [modal, dispatchModal] = useReducer(presenterModalReducer, { kind: "closed" });
+  const [detailPhotoError, setDetailPhotoError] = useState<string | null>(null);
+  const detailFileInputRef = useRef<HTMLInputElement>(null);
 
   const pageData = data.kind === "ready" ? data.value : null;
   const f1RowsById = useMemo(() => {
@@ -149,13 +173,40 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
 
   const closeModal = () => {
     if (modal.kind === "detail") onCloseDetail();
+    onDismissCreatedPhotoRetry();
     onClearErrors();
+    setDetailPhotoError(null);
     dispatchModal({ type: "CLOSE" });
   };
 
   const openDetail = (employeeId: string) => {
+    setDetailPhotoError(null);
     onOpenDetail(employeeId);
     dispatchModal({ type: "OPEN_DETAIL", employeeId });
+  };
+
+  const handleDetailPhotoChange = async (
+    employeeId: string,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const validationError = validateEmployeePhotoFile(file);
+    if (validationError) {
+      setDetailPhotoError(validationError);
+      return;
+    }
+
+    setDetailPhotoError(null);
+    try {
+      await onPhoto(employeeId, file);
+    } catch (error) {
+      setDetailPhotoError(
+        error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية."
+      );
+    }
   };
 
   const handleFormSubmit = async (cleanedValues: EmployeeFormValues) => {
@@ -167,17 +218,34 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     dispatchModal(
       result.ok
         ? { type: "CLOSE" }
-        : { type: "SUBMIT_ERROR", message: result.error }
+        : {
+            type: "SUBMIT_ERROR",
+            message: result.error,
+            updatedRow: result.updatedRow,
+          }
     );
   };
 
   const activeError = useMemo(() => {
-    if (modal.kind === "create") return modal.submitError ?? actions.create.error;
+    if (modal.kind === "create") {
+      return modal.submitError ?? actions.create.error ?? actions.photo.error;
+    }
     if (modal.kind === "edit") {
-      return modal.submitError ?? actions.update.error ?? actions.status.error;
+      return (
+        modal.submitError ??
+        actions.update.error ??
+        actions.status.error ??
+        actions.photo.error
+      );
     }
     return null;
-  }, [modal, actions.create.error, actions.update.error, actions.status.error]);
+  }, [
+    modal,
+    actions.create.error,
+    actions.update.error,
+    actions.status.error,
+    actions.photo.error,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -203,6 +271,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
               <Button
                 type="button"
                 onClick={() => {
+                  onDismissCreatedPhotoRetry();
                   onClearErrors();
                   dispatchModal({ type: "OPEN_CREATE" });
                 }}
@@ -308,9 +377,20 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
               onSubmit={handleFormSubmit}
               onCancel={closeModal}
               isSubmitting={
-                actions.create.pending || actions.update.pending || actions.status.pending
+                actions.create.pending ||
+                actions.update.pending ||
+                actions.status.pending ||
+                actions.photo.pending
               }
               externalError={activeError}
+              canUploadPhoto={capabilities.uploadPhoto}
+              currentPhotoUrl={modal.kind === "edit" ? modal.row.photoUrl : null}
+              createdPhotoRetry={modal.kind === "create" ? createdPhotoRetry : null}
+              onRetrySuccess={() => {
+                onDismissCreatedPhotoRetry();
+                onClearErrors();
+                dispatchModal({ type: "CLOSE" });
+              }}
             />
           )}
         </DialogContent>
@@ -336,11 +416,53 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
             <p className="py-4 text-sm text-muted-foreground">لم يتم العثور على الموظف.</p>
           )}
           {detail.kind === "ready" && (
-            <div className="space-y-2 text-sm">
-              <p className="text-lg font-semibold">{detail.value.name}</p>
-              <p dir="ltr" className="text-muted-foreground">
-                {detail.value.email}
-              </p>
+            <div className="space-y-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <EmployeeAvatar
+                    photoUrl={detail.value.photoUrl}
+                    name={detail.value.name}
+                    size="lg"
+                  />
+                  <div>
+                    <p className="text-lg font-semibold">{detail.value.name}</p>
+                    <p dir="ltr" className="text-muted-foreground">
+                      {detail.value.email}
+                    </p>
+                  </div>
+                </div>
+                {capabilities.uploadPhoto && (
+                  <div>
+                    <input
+                      ref={detailFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      aria-label="تحديث الصورة الشخصية"
+                      disabled={actions.photo.pending}
+                      onChange={(event) => void handleDetailPhotoChange(detail.value.id, event)}
+                      className="hidden"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={actions.photo.pending}
+                      onClick={() => detailFileInputRef.current?.click()}
+                    >
+                      <Upload className="h-4 w-4" />
+                      {actions.photo.pending ? "جاري الرفع..." : "تحديث الصورة"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {(detailPhotoError || actions.photo.error) && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+                >
+                  {detailPhotoError ?? actions.photo.error}
+                </div>
+              )}
               <dl className="grid grid-cols-2 gap-2 pt-2">
                 <dt className="text-muted-foreground">القسم</dt>
                 <dd>{departmentLabel(detail.value.department)}</dd>

@@ -35,7 +35,7 @@ test('attendance list metadata and employee photo boundary remain curated correc
   for (const name of ['checkOutAt', 'overriddenAt']) assert.equal(item.properties[name].nullable, true);
   assert.deepEqual(item.properties.checkOutAt, { type: 'string', format: 'date-time', nullable: true });
   assert.ok('profilePhotoKey' in snapshot.components.schemas.Employee.properties);
-  assert.ok(!('photoUrl' in snapshot.components.schemas.Employee.properties));
+  assert.deepEqual(snapshot.components.schemas.Employee.properties.photoUrl, { type: 'string', nullable: true });
   assert.deepEqual(snapshot.components.schemas.PhotoUpload.required, ['profilePhotoKey', 'url']);
 });
 

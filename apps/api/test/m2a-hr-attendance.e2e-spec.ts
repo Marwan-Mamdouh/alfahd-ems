@@ -341,7 +341,9 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
             const limitFn = vi.fn(async (count?: number) => {
               const conditions = extractConditions(whereClause);
               const store = getTargetStore(table);
-              const rows = store.filter((item) => matchesRow(item, conditions));
+              const rows = store
+                .filter((item) => matchesRow(item, conditions))
+                .map((item) => ({ ...item }));
               return count !== undefined ? rows.slice(0, count) : rows;
             });
             return {
@@ -400,8 +402,8 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       })),
       update: vi.fn((table: unknown) => ({
         set: vi.fn((vals: Record<string, unknown>) => ({
-          where: vi.fn((whereClause: unknown) => ({
-            returning: vi.fn(async () => {
+          where: vi.fn((whereClause: unknown) => {
+            const applyUpdate = () => {
               const conditions = extractConditions(whereClause);
               const t = table as { _?: { name?: string } } | undefined;
               if (
@@ -421,8 +423,12 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
                 usersStore[usersStore.length - 1];
               if (target) Object.assign(target, vals);
               return [target];
-            }),
-          })),
+            };
+            return {
+              returning: vi.fn(async () => applyUpdate()),
+              then: (resolve: (r: unknown[]) => void) => resolve(applyUpdate()),
+            };
+          }),
         })),
       })),
     };
@@ -577,6 +583,76 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
 
       expect(res.body.data).toHaveProperty('profilePhotoKey');
       expect(res.body.data).toHaveProperty('url');
+    });
+
+    it('resolves nullable photoUrl across list/detail reads, replacement, and self-read while enforcing ADMIN-only upload', async () => {
+      // Before upload, photoUrl is null on list and detail
+      const initialList = await request(app.getHttpServer())
+        .get('/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const initialTech = initialList.body.data.find((e: { id: string }) => e.id === TECH_ID);
+      expect(initialTech.photoUrl).toBeNull();
+
+      const initialDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(200);
+      expect(initialDetail.body.data.photoUrl).toBeNull();
+
+      // Unauthenticated (401) and non-ADMIN (403) cannot upload
+      const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .attach('file', validPng, 'photo.png')
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .attach('file', validPng, 'photo.png')
+        .expect(403);
+
+      // ADMIN uploads PNG -> list & detail (including self-read) resolve photoUrl
+      const firstUpload = await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', validPng, 'photo.png')
+        .expect(200);
+      const firstKey = firstUpload.body.data.profilePhotoKey as string;
+      expect(fakeStorage.hasFile(firstKey)).toBe(true);
+
+      const afterFirstDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(200);
+      expect(afterFirstDetail.body.data.profilePhotoKey).toBe(firstKey);
+      expect(afterFirstDetail.body.data.photoUrl).toBe(fakeStorage.getOptimizedUrl(firstKey));
+
+      const afterFirstList = await request(app.getHttpServer())
+        .get('/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const listedTech = afterFirstList.body.data.find((e: { id: string }) => e.id === TECH_ID);
+      expect(listedTech.photoUrl).toBe(fakeStorage.getOptimizedUrl(firstKey));
+
+      // Replacement upload updates photoUrl and deletes previous asset
+      const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+      const secondUpload = await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', validJpeg, 'replacement.jpg')
+        .expect(200);
+      const secondKey = secondUpload.body.data.profilePhotoKey as string;
+      expect(secondKey).not.toBe(firstKey);
+      expect(fakeStorage.hasFile(firstKey)).toBe(false);
+      expect(fakeStorage.hasFile(secondKey)).toBe(true);
+
+      const afterSecondDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(afterSecondDetail.body.data.photoUrl).toBe(fakeStorage.getOptimizedUrl(secondKey));
     });
 
     it('revokes refresh tokens when status is changed to INACTIVE', async () => {

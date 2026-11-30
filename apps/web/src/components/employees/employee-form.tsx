@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { DEPARTMENTS, Role, USER_STATUSES, type Department, type UserStatus } from "@alfahd/types";
-import { Loader2, Save, X } from "lucide-react";
+import { Loader2, RotateCw, Save, Upload, X } from "lucide-react";
 
 import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
 import { roleLabel } from "@/core/auth/role-labels";
-import type { EmployeeRow } from "./employee-table";
+import type { CreatedEmployeePhotoRetry } from "@/phase2-handoff/interfaces";
+import { validateEmployeePhotoFile } from "./employee-adapters";
+import { EmployeeAvatar, type EmployeeRow } from "./employee-table";
 
 export interface EmployeeFormValues {
   name: string;
@@ -17,6 +19,7 @@ export interface EmployeeFormValues {
   warehouseId: string;
   status: UserStatus;
   statusReason: string;
+  photoFile?: File | null;
 }
 
 interface EmployeeFormProps {
@@ -28,6 +31,10 @@ interface EmployeeFormProps {
   externalError?: string | null;
   values?: EmployeeFormValues;
   onValuesChange?: (values: EmployeeFormValues) => void;
+  canUploadPhoto?: boolean;
+  currentPhotoUrl?: string | null;
+  createdPhotoRetry?: CreatedEmployeePhotoRetry | null;
+  onRetrySuccess?: () => void;
 }
 
 const EMPTY_VALUES: EmployeeFormValues = {
@@ -39,6 +46,7 @@ const EMPTY_VALUES: EmployeeFormValues = {
   warehouseId: "",
   status: "ACTIVE",
   statusReason: "",
+  photoFile: null,
 };
 
 export function getInitialEmployeeFormValues(employee?: EmployeeRow | null): EmployeeFormValues {
@@ -53,6 +61,7 @@ export function getInitialEmployeeFormValues(employee?: EmployeeRow | null): Emp
     warehouseId: employee.warehouseId ?? "",
     status: employee.status,
     statusReason: "",
+    photoFile: null,
   };
 }
 
@@ -116,6 +125,10 @@ export function EmployeeForm({
   externalError = null,
   values: controlledValues,
   onValuesChange,
+  canUploadPhoto = false,
+  currentPhotoUrl = null,
+  createdPhotoRetry = null,
+  onRetrySuccess,
 }: EmployeeFormProps) {
   const isEdit = Boolean(employee);
 
@@ -125,9 +138,12 @@ export function EmployeeForm({
   const values = controlledValues ?? internalValues;
 
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [photoValidationError, setPhotoValidationError] = useState<string | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const loading = isSubmitting || localSubmitting;
+  const loading = isSubmitting || localSubmitting || Boolean(createdPhotoRetry?.action.pending);
   const statusChanged = Boolean(employee && values.status !== employee.status);
 
   function updateField<K extends keyof EmployeeFormValues>(field: K, value: EmployeeFormValues[K]) {
@@ -140,10 +156,71 @@ export function EmployeeForm({
     setSubmitError(null);
   }
 
+  function clearSelectedPhoto() {
+    if (photoPreviewUrl && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoPreviewUrl(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+    updateField("photoFile", null);
+  }
+
+  function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validationError = validateEmployeePhotoFile(file);
+    if (validationError) {
+      clearSelectedPhoto();
+      setPhotoValidationError(validationError);
+      return;
+    }
+
+    setPhotoValidationError(null);
+    if (photoPreviewUrl && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    const preview =
+      typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+    setPhotoPreviewUrl(preview);
+    updateField("photoFile", file);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (loading) return;
+
+    if (createdPhotoRetry) {
+      if (!values.photoFile) {
+        setSubmitError("يرجى اختيار صورة بصيغة JPEG أو PNG لإعادة المحاولة.");
+        return;
+      }
+      const validationError = validateEmployeePhotoFile(values.photoFile);
+      if (validationError) {
+        setPhotoValidationError(validationError);
+        return;
+      }
+      try {
+        setLocalSubmitting(true);
+        setSubmitError(null);
+        await createdPhotoRetry.onRetryUpload(createdPhotoRetry.employeeId, values.photoFile);
+        if (onRetrySuccess) {
+          onRetrySuccess();
+        } else {
+          onCancel?.();
+        }
+      } catch (error) {
+        setSubmitError(
+          error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية."
+        );
+      } finally {
+        setLocalSubmitting(false);
+      }
+      return;
+    }
 
     try {
       setLocalSubmitting(true);
@@ -169,6 +246,15 @@ export function EmployeeForm({
         </p>
       </div>
 
+      {createdPhotoRetry && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          تم إنشاء حساب الموظف بنجاح، ولكن تعذر رفع الصورة الشخصية. يمكنك إعادة محاولة رفع الصورة دون إعادة إنشاء الموظف.
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <div>
           <label htmlFor="employee-name" className={labelClass}>
@@ -178,12 +264,13 @@ export function EmployeeForm({
             id="employee-name"
             type="text"
             required
+            disabled={Boolean(createdPhotoRetry)}
             maxLength={150}
             autoComplete="name"
             value={values.name}
             onChange={(e) => updateField("name", e.target.value)}
             placeholder="الاسم بالكامل"
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           />
         </div>
 
@@ -195,7 +282,7 @@ export function EmployeeForm({
             id="employee-email"
             type="email"
             required
-            disabled={isEdit}
+            disabled={isEdit || Boolean(createdPhotoRetry)}
             autoComplete="email"
             value={values.email}
             onChange={(e) => updateField("email", e.target.value)}
@@ -212,11 +299,12 @@ export function EmployeeForm({
           <input
             id="employee-phone"
             type="tel"
+            disabled={Boolean(createdPhotoRetry)}
             autoComplete="tel"
             value={values.phone}
             onChange={(e) => updateField("phone", e.target.value)}
             placeholder="رقم الهاتف"
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
             dir="ltr"
           />
         </div>
@@ -228,9 +316,10 @@ export function EmployeeForm({
           <select
             id="employee-department"
             required
+            disabled={Boolean(createdPhotoRetry)}
             value={values.department}
             onChange={(e) => updateField("department", e.target.value as EmployeeFormValues["department"])}
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           >
             <option value="">اختر القسم</option>
             {DEPARTMENTS.map((department) => (
@@ -248,7 +337,7 @@ export function EmployeeForm({
           <select
             id="employee-role"
             required
-            disabled={isEdit}
+            disabled={isEdit || Boolean(createdPhotoRetry)}
             value={values.role}
             onChange={(e) => updateField("role", e.target.value as EmployeeFormValues["role"])}
             className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
@@ -269,9 +358,10 @@ export function EmployeeForm({
           <select
             id="employee-warehouse"
             required={values.role === Role.TECHNICIAN}
+            disabled={Boolean(createdPhotoRetry)}
             value={values.warehouseId}
             onChange={(e) => updateField("warehouseId", e.target.value)}
-            className={inputClass}
+            className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           >
             <option value="">اختر المخزن</option>
             {warehouses.map((warehouse) => (
@@ -337,12 +427,54 @@ export function EmployeeForm({
         </section>
       )}
 
-      {(submitError || externalError) && (
+      {(canUploadPhoto || Boolean(createdPhotoRetry)) && (
+        <div className="space-y-2 rounded-xl border border-dashed border-slate-200 p-4">
+          <label htmlFor="employee-photo" className={labelClass}>
+            الصورة الشخصية
+          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <EmployeeAvatar
+              photoUrl={photoPreviewUrl ?? currentPhotoUrl}
+              name={values.name || "موظف"}
+              size="lg"
+            />
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  id="employee-photo"
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  disabled={loading}
+                  onChange={handlePhotoChange}
+                  className="text-sm file:ml-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                />
+                {values.photoFile && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={clearSelectedPhoto}
+                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs text-destructive hover:bg-destructive/10"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    إزالة الصورة
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                الصيغ المدعومة: JPEG أو PNG (الحد الأقصى: 5 ميجابايت).
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(photoValidationError || submitError || externalError || createdPhotoRetry?.action.error) && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
         >
-          {submitError ?? externalError}
+          {photoValidationError ?? submitError ?? createdPhotoRetry?.action.error ?? externalError}
         </div>
       )}
 
@@ -355,7 +487,7 @@ export function EmployeeForm({
             className="inline-flex h-10 items-center gap-2 rounded-lg border px-5 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             <X className="h-4 w-4" />
-            إلغاء
+            {createdPhotoRetry ? "إغلاق" : "إلغاء"}
           </button>
         )}
 
@@ -364,9 +496,21 @@ export function EmployeeForm({
           disabled={loading}
           className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : createdPhotoRetry ? (
+            <RotateCw className="h-4 w-4" />
+          ) : (
+            <Save className="h-4 w-4" />
+          )}
 
-          {loading ? "جاري التنفيذ..." : isEdit ? "حفظ التعديلات" : "إضافة الموظف"}
+          {loading
+            ? "جاري التنفيذ..."
+            : createdPhotoRetry
+              ? "إعادة محاولة رفع الصورة"
+              : isEdit
+                ? "حفظ التعديلات"
+                : "إضافة الموظف"}
         </button>
       </div>
     </form>

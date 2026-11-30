@@ -8,6 +8,7 @@ import {
   createEmployee,
   updateEmployee,
   updateEmployeeStatus,
+  uploadEmployeePhoto,
 } from "../employees";
 import type { EmployeeLookupDto } from "../types";
 import { Role } from "@alfahd/types";
@@ -216,6 +217,46 @@ describe("Employees API Client Functions", () => {
       expect(capturedData).toEqual({
         status: "INACTIVE",
         reason: "Contract ended",
+      });
+    });
+  });
+
+  describe("uploadEmployeePhoto", () => {
+    it("posts multipart FormData with file field to /employees/:id/photo", async () => {
+      let capturedMethod = "";
+      let capturedUrl = "";
+      let capturedFormData: FormData | undefined;
+
+      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+        capturedMethod = config.method ?? "";
+        capturedUrl = config.url ?? "";
+        capturedFormData = config.data as FormData;
+        return {
+          data: {
+            data: {
+              profilePhotoKey: "employees/photos/emp-1-photo",
+              url: "https://cdn.example.com/employees/photos/emp-1-photo.jpg",
+            },
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      };
+
+      const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "avatar.jpg", {
+        type: "image/jpeg",
+      });
+      const result = await uploadEmployeePhoto("emp-1", file);
+
+      expect(capturedMethod.toLowerCase()).toBe("post");
+      expect(capturedUrl).toBe("/employees/emp-1/photo");
+      expect(capturedFormData).toBeInstanceOf(FormData);
+      expect(capturedFormData?.get("file")).toBe(file);
+      expect(result).toEqual({
+        profilePhotoKey: "employees/photos/emp-1-photo",
+        url: "https://cdn.example.com/employees/photos/emp-1-photo.jpg",
       });
     });
   });

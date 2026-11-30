@@ -14,6 +14,7 @@ import {
   useEmployee,
   useUpdateEmployee,
   useUpdateEmployeeStatus,
+  useUploadEmployeePhoto,
 } from "../use-employees";
 import { Role } from "@alfahd/types";
 import { createMockEmployeeDto } from "@/test/factories/employee.factory";
@@ -123,11 +124,13 @@ describe("Employees React Query Integration", () => {
     let createHook: ReturnType<typeof useCreateEmployee> | undefined;
     let updateHook: ReturnType<typeof useUpdateEmployee> | undefined;
     let statusHook: ReturnType<typeof useUpdateEmployeeStatus> | undefined;
+    let photoHook: ReturnType<typeof useUploadEmployeePhoto> | undefined;
 
     function MutationProbe() {
       createHook = useCreateEmployee();
       updateHook = useUpdateEmployee();
       statusHook = useUpdateEmployeeStatus();
+      photoHook = useUploadEmployeePhoto();
       return null;
     }
 
@@ -174,5 +177,13 @@ describe("Employees React Query Integration", () => {
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(lookupKey)?.isInvalidated).toBe(true);
+
+    seedCaches();
+    const photoFile = new File([new Uint8Array([0xff, 0xd8, 0xff])], "photo.jpg", {
+      type: "image/jpeg",
+    });
+    await photoHook!.mutateAsync({ id: "emp-1", file: photoFile });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
   });
 });
