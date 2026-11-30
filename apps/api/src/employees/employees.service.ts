@@ -11,6 +11,7 @@ import type { UpdateEmployeeRequestDto } from './dto/update-employee.dto.js';
 import type { EmployeeQueryRequestDto } from './dto/employee-query.dto.js';
 import type { EmployeeLookupQueryRequestDto } from './dto/employee-lookup-query.dto.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
+import type { User } from '../database/schema/index.js';
 
 @Injectable()
 export class EmployeesService {
@@ -22,9 +23,16 @@ export class EmployeesService {
     private readonly sessionService: SessionService,
   ) {}
 
+  private mapEmployee(user: User): EmployeeDto {
+    const photoUrl = user.profilePhotoKey
+      ? this.storageService.getOptimizedUrl(user.profilePhotoKey)
+      : null;
+    return toEmployeeDto(user, photoUrl);
+  }
+
   async create(dto: CreateEmployeeRequestDto): Promise<EmployeeDto> {
     const user = await this.usersService.createEmployee(dto);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async findAll(query: EmployeeQueryRequestDto): Promise<{
@@ -35,7 +43,7 @@ export class EmployeesService {
     // global ValidationPipe — no service-side clamping.
     const result = await this.usersService.findEmployees(query);
     return {
-      data: result.data.map(toEmployeeDto),
+      data: result.data.map((user) => this.mapEmployee(user)),
       meta: {
         page: query.page,
         pageSize: query.pageSize,
@@ -54,12 +62,12 @@ export class EmployeesService {
       throw new ForbiddenException('Access denied');
     }
     const user = await this.usersService.findEmployeeById(id);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async update(id: string, dto: UpdateEmployeeRequestDto): Promise<EmployeeDto> {
     const user = await this.usersService.updateEmployee(id, dto);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async updateStatus(
@@ -82,7 +90,7 @@ export class EmployeesService {
       await this.sessionService.revokeAllSessions(updatedUser.id);
     }
 
-    return toEmployeeDto(updatedUser);
+    return this.mapEmployee(updatedUser);
   }
 
   async uploadPhoto(

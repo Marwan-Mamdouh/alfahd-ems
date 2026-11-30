@@ -90,7 +90,36 @@ describe('EmployeesService', () => {
       expect(result.id).toBe('user-123');
       expect(result.name).toBe('Ahmed Mostafa');
       expect(result.role).toBe('TECHNICIAN');
+      expect(result.photoUrl).toBe('https://cdn.example.com/old-key');
       expect(usersServiceMock.createEmployee).toHaveBeenCalled();
+    });
+  });
+
+  describe('photoUrl resolution on employee reads and mutations', () => {
+    it('resolves photoUrl via StorageService when profilePhotoKey exists and returns null when absent', async () => {
+      usersServiceMock.findEmployees.mockResolvedValue({
+        data: [mockUser, { ...mockUser, id: 'user-456', profilePhotoKey: null }],
+        total: 2,
+      });
+      usersServiceMock.findEmployeeById.mockResolvedValueOnce(mockUser).mockResolvedValueOnce({
+        ...mockUser,
+        id: 'user-456',
+        profilePhotoKey: null,
+      });
+      usersServiceMock.updateEmployee.mockResolvedValue(mockUser);
+
+      const list = await service.findAll({ page: 1, pageSize: 20 });
+      expect(list.data[0].photoUrl).toBe('https://cdn.example.com/old-key');
+      expect(list.data[1].photoUrl).toBeNull();
+
+      const detailWithPhoto = await service.findOne('user-123');
+      expect(detailWithPhoto.photoUrl).toBe('https://cdn.example.com/old-key');
+
+      const detailWithoutPhoto = await service.findOne('user-456');
+      expect(detailWithoutPhoto.photoUrl).toBeNull();
+
+      const updated = await service.update('user-123', { name: 'Ahmed Updated' });
+      expect(updated.photoUrl).toBe('https://cdn.example.com/old-key');
     });
   });
 
@@ -297,6 +326,7 @@ describe('EmployeesService', () => {
       expect(raw.profilePhotoKey).toBeUndefined();
       expect(raw.salary).toBeUndefined();
       expect(raw.passwordHash).toBeUndefined();
+      expect(raw.photoUrl).toBeUndefined();
 
       expect(usersServiceMock.findEmployeesForLookup).toHaveBeenCalledWith({
         role: Role.TECHNICIAN,

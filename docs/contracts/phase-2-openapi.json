@@ -6045,6 +6045,10 @@
             "type": "string",
             "nullable": true
           },
+          "photoUrl": {
+            "type": "string",
+            "nullable": true
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"

@@ -32,6 +32,7 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
 }));
 import {
+  MAX_EMPLOYEE_PHOTO_BYTES,
   adaptFormToCreateDto,
   adaptFormToUpdateDto,
   applyFilterChange,
@@ -40,6 +41,7 @@ import {
   sanitizeUpdateEmployeeDto,
   submitEmployeeFormWithHandlers,
   toMutationState,
+  validateEmployeePhotoFile,
 } from "../employee-adapters";
 import { useEmployeeDetailController } from "../use-employees-controller";
 
@@ -90,6 +92,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
       onCreate?: EmployeeProps["onCreate"];
       onUpdate?: EmployeeProps["onUpdate"];
       onStatus?: EmployeeProps["onStatus"];
+      onPhoto?: EmployeeProps["onPhoto"];
     } = {}
   ): EmployeesPresenterProps => {
     const row = mapEmployeeToRow(mockEmployee, new Map([["wh-1", "Main Depot"]]));
@@ -97,13 +100,14 @@ describe("EmployeesContainer & Controller (#70)", () => {
     const onCreate = handlers.onCreate ?? vi.fn().mockResolvedValue(undefined);
     const onUpdate = handlers.onUpdate ?? vi.fn().mockResolvedValue(undefined);
     const onStatus = handlers.onStatus ?? vi.fn().mockResolvedValue(undefined);
+    const onPhoto = handlers.onPhoto ?? vi.fn().mockResolvedValue(undefined);
     return {
       data: {
         kind: "ready",
         value: { items: [row], total: 1, page: 1, pageSize: 20 },
       },
       filter: { page: 1, pageSize: 20 },
-      capabilities: { create: true, edit: true, changeStatus: true, uploadPhoto: false },
+      capabilities: { create: true, edit: true, changeStatus: true, uploadPhoto: true },
       onFilterChange: vi.fn(),
       onPageChange: vi.fn(),
       actions: {
@@ -116,7 +120,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
       onCreate,
       onUpdate,
       onStatus,
-      onPhoto: vi.fn().mockResolvedValue(undefined),
+      onPhoto,
       warehouses,
       warehouseLookup: { kind: "ready", value: warehouses },
       isFetching: false,
@@ -128,6 +132,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
           onCreate,
           onUpdate,
           onStatus,
+          onPhoto,
         }),
       ...overrides,
     };
@@ -149,13 +154,19 @@ describe("EmployeesContainer & Controller (#70)", () => {
     return dialog;
   };
 
-  it("maps EmployeeDto to EmployeeRow with resolved warehouseName and null photoUrl", () => {
+  it("maps EmployeeDto to EmployeeRow with resolved warehouseName and API-supplied photoUrl", () => {
     const warehouses = new Map([["wh-1", "Main Depot"]]);
-    const row = mapEmployeeToRow(mockEmployee, warehouses);
+    const rowWithoutUrl = mapEmployeeToRow(mockEmployee, warehouses);
 
-    expect(row.warehouseName).toBe("Main Depot");
-    expect(row.photoUrl).toBeNull();
-    expect("profilePhotoKey" in row).toBe(false);
+    expect(rowWithoutUrl.warehouseName).toBe("Main Depot");
+    expect(rowWithoutUrl.photoUrl).toBeNull();
+    expect("profilePhotoKey" in rowWithoutUrl).toBe(false);
+
+    const rowWithUrl = mapEmployeeToRow(
+      { ...mockEmployee, photoUrl: "https://cdn.example.com/employees/emp-1.jpg" },
+      warehouses
+    );
+    expect(rowWithUrl.photoUrl).toBe("https://cdn.example.com/employees/emp-1.jpg");
   });
 
   it("returns null warehouseName when assignedWarehouseId is absent or unresolved", () => {
@@ -255,7 +266,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
       create: true,
       edit: true,
       changeStatus: true,
-      uploadPhoto: false,
+      uploadPhoto: true,
     });
     expect(capturedProps!.data.kind).toBe("loading");
     expect(capturedProps!.filter).toEqual({ page: 1, pageSize: 20 });
@@ -850,5 +861,284 @@ describe("EmployeesContainer & Controller (#70)", () => {
       expect(capturedProps!.data.value.total).toBe(25);
       expect(capturedProps!.data.value.page).toBe(2);
     }
+  });
+
+  describe("Employee photo upload, validation, retry-after-create, and display (#73)", () => {
+    const jpegFile = () =>
+      new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "avatar.jpg", {
+        type: "image/jpeg",
+      });
+    const pngFile = () =>
+      new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "avatar.png", {
+        type: "image/png",
+      });
+
+    it("validates JPEG/PNG and 5 MiB limits client-side before upload", async () => {
+      const uploadSpy = vi.spyOn(employeesApi, "uploadEmployeePhoto");
+
+      const badType = new File([new Uint8Array([1, 2, 3])], "doc.pdf", {
+        type: "application/pdf",
+      });
+      expect(validateEmployeePhotoFile(badType)).toContain("JPEG أو PNG");
+
+      const tooLarge = new File(
+        [new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)],
+        "huge.jpg",
+        { type: "image/jpeg" }
+      );
+      expect(validateEmployeePhotoFile(tooLarge)).toContain("5 ميجابايت");
+
+      expect(validateEmployeePhotoFile(jpegFile())).toBeNull();
+      expect(validateEmployeePhotoFile(pngFile())).toBeNull();
+
+      queryClient.setQueryData(queryKeys.warehouses.allOptions(), []);
+      queryClient.setQueryData(queryKeys.employees.list({ page: 1, pageSize: 20 }), {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 0,
+      });
+
+      let capturedProps: EmployeeProps | null = null;
+      function MockPresenter(props: EmployeeProps) {
+        capturedProps = props;
+        return null;
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesContainer Presenter={MockPresenter} />
+        </QueryClientProvider>
+      );
+
+      await expect(capturedProps!.onPhoto("emp-1", badType)).rejects.toThrow("JPEG أو PNG");
+      await expect(capturedProps!.onPhoto("emp-1", tooLarge)).rejects.toThrow("5 ميجابايت");
+      expect(uploadSpy).not.toHaveBeenCalled();
+    });
+
+    it("uploads valid photo via onPhoto and refreshes employee query state", async () => {
+      vi.spyOn(warehousesApi, "fetchWarehouses").mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 100,
+        totalPages: 0,
+      });
+      const uploadSpy = vi
+        .spyOn(employeesApi, "uploadEmployeePhoto")
+        .mockResolvedValue({
+          profilePhotoKey: "employees/photos/new-key",
+          url: "https://cdn.example.com/employees/photos/new-key.png",
+        });
+
+      const listKey = queryKeys.employees.list({ page: 1, pageSize: 20 });
+      queryClient.setQueryData(listKey, {
+        items: [mockEmployee],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      });
+
+      let capturedProps: EmployeeProps | null = null;
+      function MockPresenter(props: EmployeeProps) {
+        capturedProps = props;
+        return null;
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesContainer Presenter={MockPresenter} />
+        </QueryClientProvider>
+      );
+
+      const file = pngFile();
+      await capturedProps!.onPhoto("emp-1", file);
+      expect(uploadSpy).toHaveBeenCalledWith("emp-1", file);
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    });
+
+    it("preserves created employee and retries only photo upload when initial upload fails", async () => {
+      queryClient.setQueryData(queryKeys.warehouses.allOptions(), [
+        {
+          id: "wh-1",
+          name: "Main Depot",
+          address: "Cairo",
+          latitude: 30,
+          longitude: 31,
+          geofenceRadiusMeters: 150,
+          managerId: null,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ]);
+      queryClient.setQueryData(queryKeys.employees.list({ page: 1, pageSize: 20 }), {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 0,
+      });
+      vi.spyOn(employeesApi, "fetchEmployees").mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 0,
+      });
+
+      const createdDto = createMockEmployeeDto({ id: "created-emp-99", photoUrl: null });
+      const createSpy = vi
+        .spyOn(employeesApi, "createEmployee")
+        .mockResolvedValueOnce(createdDto);
+      const uploadSpy = vi
+        .spyOn(employeesApi, "uploadEmployeePhoto")
+        .mockRejectedValueOnce(new Error("Storage timeout"))
+        .mockResolvedValueOnce({
+          profilePhotoKey: "employees/photos/retry-key",
+          url: "https://cdn.example.com/employees/photos/retry-key.jpg",
+        });
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesContainer Presenter={EmployeesPresenter} />
+        </QueryClientProvider>
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "إضافة موظف" }));
+      const dialog = within(getOpenDialog());
+      await dialog.findByRole("option", { name: "Main Depot" });
+
+      fireEvent.change(dialog.getByLabelText(/اسم الموظف/), {
+        target: { value: "Tariq Photo" },
+      });
+      fireEvent.change(dialog.getByLabelText(/البريد الإلكتروني/), {
+        target: { value: "tariq.photo@alfahd.local" },
+      });
+      fireEvent.change(dialog.getByLabelText(/القسم/), {
+        target: { value: "TECHNICAL" },
+      });
+      fireEvent.change(dialog.getByLabelText(/الدور/), {
+        target: { value: Role.TECHNICIAN },
+      });
+      fireEvent.change(dialog.getByLabelText(/المخزن التابع له/), {
+        target: { value: "wh-1" },
+      });
+
+      const fileInput = dialog.getByLabelText(/الصورة الشخصية/);
+      fireEvent.change(fileInput, { target: { files: [jpegFile()] } });
+      fireEvent.click(dialog.getByRole("button", { name: "إضافة الموظف" }));
+
+      await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+      expect(uploadSpy).toHaveBeenCalledWith("created-emp-99", expect.any(File));
+
+      const retryDialog = within(getOpenDialog());
+      expect(retryDialog.getByRole("status").textContent).toContain("تم إنشاء حساب الموظف بنجاح");
+      expect(retryDialog.getByRole("alert").textContent).toContain("Storage timeout");
+
+      // Retry uploads ONLY the photo for the already-created employee
+      fireEvent.click(retryDialog.getByRole("button", { name: "إعادة محاولة رفع الصورة" }));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(2));
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(uploadSpy).toHaveBeenLastCalledWith("created-emp-99", expect.any(File));
+      await waitFor(() => expect(document.querySelector('[data-slot="dialog"]')).toBeNull());
+    });
+
+    it("rejects unsupported and oversized files in EmployeeForm without submitting", () => {
+      const onSubmit = vi.fn();
+      renderPresenter(createPresenterProps({}, { onCreate: onSubmit }));
+
+      fireEvent.click(screen.getByRole("button", { name: "إضافة موظف" }));
+      const dialog = within(getOpenDialog());
+      const fileInput = dialog.getByLabelText(/الصورة الشخصية/);
+
+      const invalidFile = new File(["not-img"], "bad.gif", { type: "image/gif" });
+      fireEvent.change(fileInput, { target: { files: [invalidFile] } });
+      expect(dialog.getByRole("alert").textContent).toContain("JPEG أو PNG");
+
+      const oversizedFile = new File(
+        [new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)],
+        "big.png",
+        { type: "image/png" }
+      );
+      fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+      expect(dialog.getByRole("alert").textContent).toContain("5 ميجابايت");
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("renders persistent photoUrl, falls back on null or broken image, and updates when photoUrl changes", () => {
+      const initialRow = mapEmployeeToRow(
+        { ...mockEmployee, photoUrl: "https://cdn.example.com/emp-1-v1.jpg" },
+        new Map([["wh-1", "Main Depot"]])
+      );
+
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesPresenter
+            {...createPresenterProps({
+              data: {
+                kind: "ready",
+                value: { items: [initialRow], total: 1, page: 1, pageSize: 20 },
+              },
+            })}
+            warehouses={[{ id: "wh-1", name: "Main Depot" }]}
+          />
+        </QueryClientProvider>
+      );
+
+      const img = screen.getByRole("img", { name: "Omar Ali" }) as HTMLImageElement;
+      expect(img.getAttribute("src")).toBe("https://cdn.example.com/emp-1-v1.jpg");
+
+      // Broken image falls back honestly to placeholder
+      fireEvent.error(img);
+      expect(screen.queryByRole("img", { name: "Omar Ali" })).toBeNull();
+      expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
+
+      // Replacement photoUrl renders the updated image again
+      const replacedRow = mapEmployeeToRow(
+        { ...mockEmployee, photoUrl: "https://cdn.example.com/emp-1-v2.jpg" },
+        new Map([["wh-1", "Main Depot"]])
+      );
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesPresenter
+            {...createPresenterProps({
+              data: {
+                kind: "ready",
+                value: { items: [replacedRow], total: 1, page: 1, pageSize: 20 },
+              },
+            })}
+            warehouses={[{ id: "wh-1", name: "Main Depot" }]}
+          />
+        </QueryClientProvider>
+      );
+
+      const replacedImg = screen.getByRole("img", { name: "Omar Ali" }) as HTMLImageElement;
+      expect(replacedImg.getAttribute("src")).toBe("https://cdn.example.com/emp-1-v2.jpg");
+
+      // Null photoUrl renders honest fallback
+      const nullPhotoRow = mapEmployeeToRow(
+        { ...mockEmployee, photoUrl: null },
+        new Map([["wh-1", "Main Depot"]])
+      );
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <EmployeesPresenter
+            {...createPresenterProps({
+              data: {
+                kind: "ready",
+                value: { items: [nullPhotoRow], total: 1, page: 1, pageSize: 20 },
+              },
+            })}
+            warehouses={[{ id: "wh-1", name: "Main Depot" }]}
+          />
+        </QueryClientProvider>
+      );
+      expect(screen.queryByRole("img", { name: "Omar Ali" })).toBeNull();
+      expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
+    });
   });
 });
