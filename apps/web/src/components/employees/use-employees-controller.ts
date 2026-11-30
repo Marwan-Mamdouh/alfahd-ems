@@ -13,6 +13,10 @@ import {
 } from "@/core/query/use-employees";
 import { useAllWarehouses } from "@/core/query/use-warehouses";
 import {
+  useEmployeeAttendanceHistoryController,
+  type UseEmployeeAttendanceHistoryControllerResult,
+} from "@/components/attendance/use-attendance-controller";
+import {
   DEFAULT_EMPLOYEE_PAGE_SIZE,
   applyFilterChange,
   buildQueryParams,
@@ -49,6 +53,7 @@ export type EmployeeContainerExtras = {
   warehouseLookup: Remote<readonly WarehouseOption[]>;
   isFetching: boolean;
   detail: Remote<EmployeeRow>;
+  detailAttendance: UseEmployeeAttendanceHistoryControllerResult;
   onOpenDetail: (employeeId: string) => void;
   onCloseDetail: () => void;
   onSubmitForm: EmployeeFormSubmit;
@@ -108,6 +113,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
   const employeesQuery = useEmployees(queryParams, { enabled: isAdmin });
   const { warehouseNames, warehouses, warehouseLookup } = useWarehouseLookupData(isAdmin);
   const detail = useEmployeeDetailController(detailEmployeeId ?? undefined, warehouseNames);
+  const detailAttendance = useEmployeeAttendanceHistoryController(detailEmployeeId ?? undefined);
 
   const createMutation = useCreateEmployee();
   const updateMutation = useUpdateEmployee();
@@ -286,6 +292,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     warehouseLookup,
     isFetching: employeesQuery.isFetching && !employeesQuery.isLoading,
     detail,
+    detailAttendance,
     onOpenDetail: openDetail,
     onCloseDetail: closeDetail,
     onSubmitForm,

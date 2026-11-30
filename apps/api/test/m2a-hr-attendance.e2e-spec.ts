@@ -3,9 +3,11 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import cookieParser from 'cookie-parser';
 import argon2 from 'argon2';
+import ExcelJS from 'exceljs';
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { getQueueToken } from '@nestjs/bullmq';
 import { AppModule } from '../src/app.module.js';
+import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
 import { DRIZZLE } from '../src/database/database.module.js';
@@ -38,6 +40,8 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
   let fakeStorage: FakeStorageService;
   let adminToken: string;
   let techToken: string;
+  let reportsQueueAddSpy: ReturnType<typeof vi.fn>;
+  let workerDbStub: unknown;
 
   const ATT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -327,14 +331,17 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       select: vi.fn((fields?: { value?: unknown }) => ({
         from: vi.fn((table: unknown) => ({
           innerJoin: vi.fn(() => ({
-            where: vi.fn(async (whereClause?: unknown) => {
+            where: vi.fn((whereClause?: unknown) => {
               const conditions = extractConditions(whereClause);
-              return attendanceStore
+              const matched = attendanceStore
                 .filter((att) => matchesRow(att, conditions))
                 .map((att) => ({
                   record: att,
                   user: usersStore.find((u) => u.id === att.userId)!,
                 }));
+              return Object.assign(Promise.resolve(matched), {
+                orderBy: vi.fn(async () => matched),
+              });
             }),
           })),
           where: vi.fn((whereClause: unknown) => {
@@ -454,6 +461,9 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new ResponseInterceptor());
     await app.init();
+
+    reportsQueueAddSpy = reportsQueueStub.add;
+    workerDbStub = dbStub;
 
     // Acquire JWT tokens
     const adminLoginRes = await request(app.getHttpServer())
@@ -1005,6 +1015,40 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       expect(res.body.data.error).toBe('Report generation failed');
       expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
       expect(JSON.stringify(res.body)).not.toContain('attendance_records');
+    });
+
+    it('exports an Excel attendance report whose row agrees with the overridden record', async () => {
+      await request(app.getHttpServer())
+        .patch(`/attendance/${ATT_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          status: 'ON_TIME',
+          overrideReason: 'Biometric scanner maintenance verified',
+        })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .get('/attendance/report')
+        .query({ from: '2026-10-10', to: '2026-10-10' })
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(202);
+
+      const enqueuedPayload = reportsQueueAddSpy.mock.calls.at(-1)?.[1];
+      const worker = new AttendanceReportWorker(workerDbStub as never, fakeStorage);
+      const result = await worker.process({ data: enqueuedPayload } as never);
+
+      const publicId = result.downloadUrl.replace('https://fake-storage.local/', '');
+      const stored = fakeStorage.getFile(publicId);
+      expect(stored).toBeDefined();
+
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(stored!.buffer as unknown as ArrayBuffer);
+      const sheet = wb.getWorksheet('Attendance Report');
+      expect(sheet?.rowCount).toBe(2);
+      const row = sheet?.getRow(2);
+      expect(row?.getCell(1).value).toBe('Technician Ali');
+      expect(row?.getCell(8).value).toBe('ON_TIME');
+      expect(row?.getCell(10).value).toBe('Biometric scanner maintenance verified');
     });
   });
 });
