@@ -42,7 +42,6 @@ export interface WarehouseRow {
 
 export interface WarehouseFilter {
   search?: string;
-  isActive?: boolean | "all";
 }
 
 export interface WarehouseFormValues {
@@ -111,4 +110,5 @@ export interface WarehouseRouterRow {
   model: string;
   status: string;
   physicalCondition: string;
+  blockerReason?: string | null;
 }

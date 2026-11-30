@@ -17,7 +17,6 @@ export function WarehouseFilters({
   disabled = false,
 }: WarehouseFiltersProps) {
   const search = filter.search ?? "";
-  const isActive = filter.isActive ?? "all";
 
   function handleSearchChange(value: string) {
     onFilterChange({
@@ -26,26 +25,13 @@ export function WarehouseFilters({
     });
   }
 
-  function handleStatusChange(value: string) {
-    let nextStatus: boolean | "all" = "all";
-    if (value === "active") nextStatus = true;
-    else if (value === "inactive") nextStatus = false;
-
-    onFilterChange({
-      ...filter,
-      isActive: nextStatus,
-    });
-  }
-
   function handleReset() {
     if (onReset) {
       onReset();
     } else {
-      onFilterChange({ search: "", isActive: "all" });
+      onFilterChange({ search: "" });
     }
   }
-
-  const statusValue = isActive === true ? "active" : isActive === false ? "inactive" : "all";
 
   return (
     <div
@@ -66,25 +52,10 @@ export function WarehouseFilters({
             className="h-10 w-full rounded-lg border bg-background pr-9 pl-3 text-sm outline-none transition-colors focus:border-teal-500 disabled:opacity-50"
           />
         </div>
-
-        {/* Status Filter */}
-        <div className="w-40">
-          <select
-            value={statusValue}
-            disabled={disabled}
-            onChange={(e) => handleStatusChange(e.target.value)}
-            aria-label="تصفية حسب حالة المخزن"
-            className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none transition-colors focus:border-teal-500 disabled:opacity-50"
-          >
-            <option value="all">كافة الحالات</option>
-            <option value="active">المخازن النشطة فقط</option>
-            <option value="inactive">المخازن المعطلة فقط</option>
-          </select>
-        </div>
       </div>
 
       {/* Reset */}
-      {(search || isActive !== "all") && (
+      {Boolean(search) && (
         <button
           type="button"
           disabled={disabled}
