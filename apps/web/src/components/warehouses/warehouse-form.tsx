@@ -46,6 +46,50 @@ function getInitialValues(warehouse?: WarehouseRow | null): WarehouseFormValues 
   };
 }
 
+export function validateWarehouseForm(values: WarehouseFormValues): {
+  isValid: boolean;
+  errors: Partial<Record<keyof WarehouseFormValues, string>>;
+} {
+  const nextErrors: Partial<Record<keyof WarehouseFormValues, string>> = {};
+
+  if (!values.name || !values.name.trim()) {
+    nextErrors.name = "اسم المخزن مطلوب.";
+  } else if (values.name.trim().length > 255) {
+    nextErrors.name = "اسم المخزن يجب ألا يتجاوز 255 حرفًا.";
+  }
+
+  if (!values.address || !values.address.trim()) {
+    nextErrors.address = "عنوان المخزن مطلوب.";
+  }
+
+  const latitude = Number(values.latitude);
+  const longitude = Number(values.longitude);
+
+  if (!values.latitude || !values.latitude.trim()) {
+    nextErrors.latitude = "خط العرض مطلوب.";
+  } else if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    nextErrors.latitude = "خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.";
+  }
+
+  if (!values.longitude || !values.longitude.trim()) {
+    nextErrors.longitude = "خط الطول مطلوب.";
+  } else if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    nextErrors.longitude = "خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.";
+  }
+
+  const geofence = Number(values.geofenceRadiusMeters);
+  if (!values.geofenceRadiusMeters || !values.geofenceRadiusMeters.trim()) {
+    nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي مطلوب.";
+  } else if (!Number.isInteger(geofence) || geofence < 50 || geofence > 2000) {
+    nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر.";
+  }
+
+  return {
+    isValid: Object.keys(nextErrors).length === 0,
+    errors: nextErrors,
+  };
+}
+
 const inputClass =
   "h-11 w-full rounded-lg border border-slate-200 " +
   "bg-background px-3 text-sm outline-none transition-colors " +
@@ -114,42 +158,9 @@ export function WarehouseForm({
   }
 
   function validate(): boolean {
-    const nextErrors: Partial<Record<keyof WarehouseFormValues, string>> = {};
-
-    if (!values.name.trim()) {
-      nextErrors.name = "اسم المخزن مطلوب.";
-    } else if (values.name.trim().length > 255) {
-      nextErrors.name = "اسم المخزن يجب ألا يتجاوز 255 حرفًا.";
-    }
-
-    if (!values.address.trim()) {
-      nextErrors.address = "عنوان المخزن مطلوب.";
-    }
-
-    const latitude = Number(values.latitude);
-    const longitude = Number(values.longitude);
-
-    if (!values.latitude.trim()) {
-      nextErrors.latitude = "خط العرض مطلوب.";
-    } else if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
-      nextErrors.latitude = "خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.";
-    }
-
-    if (!values.longitude.trim()) {
-      nextErrors.longitude = "خط الطول مطلوب.";
-    } else if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      nextErrors.longitude = "خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.";
-    }
-
-    const geofence = Number(values.geofenceRadiusMeters);
-    if (!values.geofenceRadiusMeters.trim()) {
-      nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي مطلوب.";
-    } else if (!Number.isInteger(geofence) || geofence < 50 || geofence > 2000) {
-      nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر.";
-    }
-
+    const { isValid, errors: nextErrors } = validateWarehouseForm(values);
     setClientErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
+    return isValid;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { AlertTriangle, Loader2, PowerOff, ShieldAlert, X } from "lucide-react";
 import type { WarehouseRow } from "./types";
 
@@ -26,10 +26,79 @@ export function WarehouseDeactivateDialog({
   const [localPending, setLocalPending] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  if (!isOpen || !warehouse) return null;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousActiveElementRef = useRef<HTMLElement | null>(null);
 
   const loading = isPending || localPending;
   const activeError = conflict || error || localError;
+
+  // Track opener element and restore focus on close
+  useEffect(() => {
+    if (isOpen) {
+      if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+        previousActiveElementRef.current = document.activeElement;
+      }
+      // Focus cancel button by default for safety
+      const timer = setTimeout(() => {
+        cancelButtonRef.current?.focus();
+      }, 0);
+      return () => clearTimeout(timer);
+    } else {
+      if (previousActiveElementRef.current && typeof previousActiveElementRef.current.focus === "function") {
+        previousActiveElementRef.current.focus();
+        previousActiveElementRef.current = null;
+      }
+    }
+  }, [isOpen]);
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent | KeyboardEvent) => {
+      if (!isOpen) return;
+
+      if (event.key === "Escape") {
+        if (!loading) {
+          event.preventDefault();
+          onClose();
+        }
+        return;
+      }
+
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusableElements = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        const focusable = Array.from(focusableElements);
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (event.shiftKey) {
+          if (document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    },
+    [isOpen, loading, onClose]
+  );
+
+  // Global key listener for Escape and Tab trapping when open
+  useEffect(() => {
+    if (!isOpen) return;
+    const listener = (event: KeyboardEvent) => handleKeyDown(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpen, handleKeyDown]);
+
+  if (!isOpen || !warehouse) return null;
 
   async function handleConfirm() {
     if (!warehouse || loading) return;
@@ -40,6 +109,7 @@ export function WarehouseDeactivateDialog({
       await onConfirm(warehouse.id);
       onClose();
     } catch (err) {
+      // Retain dialog state and surface the conflict/error
       setLocalError(
         err instanceof Error
           ? err.message
@@ -58,8 +128,12 @@ export function WarehouseDeactivateDialog({
       aria-labelledby="deactivate-dialog-title"
       aria-describedby="deactivate-dialog-desc"
       dir="rtl"
+      onKeyDown={handleKeyDown}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-card p-6 shadow-xl dark:border-slate-800">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-card p-6 shadow-xl dark:border-slate-800"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b pb-4">
           <div className="flex items-center gap-3">
@@ -123,6 +197,7 @@ export function WarehouseDeactivateDialog({
           {activeError && (
             <div
               role="alert"
+              data-testid="deactivate-conflict-alert"
               className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
             >
               <div className="flex items-start gap-2.5">
@@ -139,6 +214,7 @@ export function WarehouseDeactivateDialog({
         {/* Actions Footer */}
         <div className="flex items-center justify-end gap-3 border-t pt-4">
           <button
+            ref={cancelButtonRef}
             type="button"
             disabled={loading}
             onClick={onClose}

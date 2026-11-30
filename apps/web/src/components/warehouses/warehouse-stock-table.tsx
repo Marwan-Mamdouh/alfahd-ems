@@ -7,6 +7,8 @@ import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
 import type { WarehouseStockRow } from "./types";
 
+export type { WarehouseStockRow };
+
 interface WarehouseStockTableProps {
   items: WarehouseStockRow[];
   isLoading?: boolean;

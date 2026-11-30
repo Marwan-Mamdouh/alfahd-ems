@@ -13,6 +13,9 @@ import {
   AlertTriangle,
   RefreshCw,
   UserCheck,
+  Router,
+  Loader2,
+  Info,
 } from "lucide-react";
 
 import { WarehouseStockTable } from "./warehouse-stock-table";
@@ -23,6 +26,7 @@ import type {
   WarehouseStockRow,
   WarehouseStaffRow,
   WarehouseMovementRow,
+  WarehouseRouterRow,
   WarehouseCapabilities,
 } from "./types";
 
@@ -32,17 +36,23 @@ export interface WarehouseDetailProps {
   staff?: WarehouseStaffRow[];
   stock?: WarehouseStockRow[];
   movements?: WarehouseMovementRow[];
+  routers?: WarehouseRouterRow[];
   isLoadingStaff?: boolean;
   isLoadingStock?: boolean;
   isLoadingMovements?: boolean;
+  isLoadingRouters?: boolean;
   staffError?: Error | string | null;
   stockError?: Error | string | null;
   movementsError?: Error | string | null;
+  routersError?: Error | string | null;
   isStaffForbidden?: boolean;
   isMovementsForbidden?: boolean;
+  isRoutersForbidden?: boolean;
   onRetryStaff?: () => void;
   onRetryStock?: () => void;
   onRetryMovements?: () => void;
+  onRetryRouters?: () => void;
+  totalRouters?: number;
   onBack: () => void;
   onEdit?: (warehouse: WarehouseRow) => void;
   onDeactivate?: (warehouse: WarehouseRow) => void;
@@ -56,34 +66,47 @@ export function WarehouseDetail({
   staff = [],
   stock = [],
   movements = [],
+  routers,
   isLoadingStaff = false,
   isLoadingStock = false,
   isLoadingMovements = false,
+  isLoadingRouters = false,
   staffError = null,
   stockError = null,
   movementsError = null,
+  routersError = null,
   isStaffForbidden = false,
   isMovementsForbidden = false,
+  isRoutersForbidden = false,
   onRetryStaff,
   onRetryStock,
   onRetryMovements,
+  onRetryRouters,
+  totalRouters,
   onBack,
   onEdit,
   onDeactivate,
-  canManage = false,
+  canManage: _canManage = false,
   capabilities,
 }: WarehouseDetailProps) {
-  const [activeTab, setActiveTab] = useState<"stock" | "staff" | "movements">("stock");
+  const [activeTab, setActiveTab] = useState<"stock" | "staff" | "movements" | "routers">("stock");
 
-  const canEdit = capabilities?.edit ?? canManage;
-  const canDeactivate = capabilities?.deactivate ?? canManage;
+  // Fail-closed write permissions: only allow edit/deactivate when explicitly authorized
+  const canEdit = Boolean(capabilities?.edit);
+  const canDeactivate = Boolean(capabilities?.deactivate);
 
   const resolvedStockError = typeof stockError === "string" ? new Error(stockError) : stockError;
   const resolvedStaffError = typeof staffError === "string" ? new Error(staffError) : staffError;
   const resolvedMovementsError =
     typeof movementsError === "string" ? new Error(movementsError) : movementsError;
+  const resolvedRoutersError =
+    typeof routersError === "string" ? new Error(routersError) : routersError;
 
   const lowStockItems = stock.filter((item) => item.quantity <= item.lowStockThreshold);
+
+  // Authoritative router count only when supplied, otherwise undefined (do not fabricate zero)
+  const authoritativeRouterCount =
+    typeof totalRouters === "number" ? totalRouters : routers !== undefined ? routers.length : undefined;
 
   // Truthful manager label
   const resolvedManagerLabel =
@@ -244,6 +267,20 @@ export function WarehouseDetail({
             <History className="h-4 w-4" />
             حركات المخزون ({movements.length})
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("routers")}
+            className={`inline-flex items-center gap-2 border-b-2 py-3 px-1 transition-colors ${
+              activeTab === "routers"
+                ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400 font-bold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Router className="h-4 w-4" />
+            أجهزة الراوتر بالمخزن
+            {authoritativeRouterCount !== undefined ? ` (${authoritativeRouterCount})` : ""}
+          </button>
         </nav>
       </div>
 
@@ -329,6 +366,146 @@ export function WarehouseDetail({
               onRetry={onRetryMovements}
             />
           )}
+        </section>
+      )}
+
+      {activeTab === "routers" && (
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm" aria-label="أجهزة الراوتر بالمخزن">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold">أجهزة الراوتر المسجلة في المخزن</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                الأجهزة الموجودة فعليًا بعهدة هذا المخزن والتي تؤثر على إمكانية تعطيله.
+              </p>
+            </div>
+            {!isRoutersForbidden && onRetryRouters && (
+              <button
+                type="button"
+                onClick={onRetryRouters}
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <RefreshCw className="h-3 w-3" />
+                تحديث
+              </button>
+            )}
+          </div>
+
+          {/* Loading State */}
+          {isLoadingRouters && (
+            <div className="flex items-center justify-center p-8 text-sm text-muted-foreground gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
+              <span>جاري تحميل بيانات أجهزة الراوتر بالمخزن...</span>
+            </div>
+          )}
+
+          {/* Forbidden State */}
+          {!isLoadingRouters && isRoutersForbidden && (
+            <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+              عرض أجهزة الراوتر بالمخزن مخصص للمستخدمين المصرح لهم فقط.
+            </div>
+          )}
+
+          {/* Error State */}
+          {!isLoadingRouters && !isRoutersForbidden && resolvedRoutersError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+                <span>{resolvedRoutersError.message || "تعذر تحميل أجهزة الراوتر."}</span>
+              </div>
+              {onRetryRouters && (
+                <button
+                  type="button"
+                  onClick={onRetryRouters}
+                  className="font-semibold text-red-800 hover:underline dark:text-red-200"
+                >
+                  إعادة المحاولة
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Honest Unavailable State (when data is completely omitted, never fabricate 0) */}
+          {!isLoadingRouters &&
+            !isRoutersForbidden &&
+            !resolvedRoutersError &&
+            routers === undefined && (
+              <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                <Info className="mx-auto mb-2 h-5 w-5 text-slate-400" />
+                <p>بيانات أجهزة الراوتر غير متاحة حاليًا لهذا المخزن.</p>
+              </div>
+            )}
+
+          {/* Empty State */}
+          {!isLoadingRouters &&
+            !isRoutersForbidden &&
+            !resolvedRoutersError &&
+            routers !== undefined &&
+            routers.length === 0 && (
+              <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                لا توجد أجهزة راوتر مسجلة في هذا المخزن حاليًا.
+              </div>
+            )}
+
+          {/* Routers List & Blockers */}
+          {!isLoadingRouters &&
+            !isRoutersForbidden &&
+            !resolvedRoutersError &&
+            routers !== undefined &&
+            routers.length > 0 && (
+              <div className="space-y-4">
+                {/* Router Blockers Operational Notice */}
+                <div
+                  role="status"
+                  className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+                >
+                  <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div className="text-xs leading-relaxed">
+                    <p className="font-semibold">مانع تشغيلي متعلق بالراوترات:</p>
+                    <p className="mt-1">
+                      يوجد {routers.length} جهاز راوتر مسجل بعهدة هذا المخزن. تشكل الراوترات الموجودة مانعًا
+                      رسميًا لتعطيل المخزن حتى يتم نقلها أو إعادة تعيينها لمخزن آخر.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Table of located routers */}
+                <div className="overflow-x-auto rounded-xl border">
+                  <table className="w-full text-right text-xs" aria-label="أجهزة الراوتر بالمخزن">
+                    <thead className="border-b bg-muted/50 font-semibold text-muted-foreground">
+                      <tr>
+                        <th className="p-3">الرقم التسلسلي</th>
+                        <th className="p-3">الموديل</th>
+                        <th className="p-3">الحالة التشغيلية</th>
+                        <th className="p-3">الحالة المادية</th>
+                        <th className="p-3">ملاحظات المانع</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {routers.map((router) => (
+                        <tr key={router.id} className="hover:bg-muted/40 transition-colors">
+                          <td className="p-3 font-mono font-medium" dir="ltr">
+                            {router.serialNumber}
+                          </td>
+                          <td className="p-3">{router.model}</td>
+                          <td className="p-3">
+                            <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              {router.status}
+                            </span>
+                          </td>
+                          <td className="p-3">{router.physicalCondition}</td>
+                          <td className="p-3 text-muted-foreground">
+                            {router.blockerReason || "راوتر في عهدة المخزن (مانع تعطيل)"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
         </section>
       )}
     </div>

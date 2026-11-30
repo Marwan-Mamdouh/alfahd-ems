@@ -7,9 +7,10 @@ import type {
   WarehouseStockRow,
   WarehouseStaffRow,
   WarehouseMovementRow,
+  WarehouseRouterRow,
 } from "../types";
 
-describe("WarehouseDetail Component (Criterion B Compliance)", () => {
+describe("WarehouseDetail Component (Routers, Permissions & Display)", () => {
   const mockWarehouse: WarehouseRow = {
     id: "wh-mansoura-1",
     name: "مخزن المنصورة المركزي",
@@ -66,6 +67,25 @@ describe("WarehouseDetail Component (Criterion B Compliance)", () => {
       quantity: 50,
       createdAt: "2026-03-01T10:00:00.000Z",
       performedBy: "أمين المخزن",
+    },
+  ];
+
+  const mockRouters: WarehouseRouterRow[] = [
+    {
+      id: "rtr-1",
+      serialNumber: "SN-HW-998811",
+      model: "Huawei EchoLife EG8145V5",
+      status: "IN_STOCK",
+      physicalCondition: "NEW",
+      blockerReason: "راوتر بعهدة المخزن (مانع تشغيلي لتعطيل المخزن)",
+    },
+    {
+      id: "rtr-2",
+      serialNumber: "SN-ZT-554422",
+      model: "ZTE F670L",
+      status: "RETURNED",
+      physicalCondition: "SERVICEABLE",
+      blockerReason: null,
     },
   ];
 
@@ -131,35 +151,87 @@ describe("WarehouseDetail Component (Criterion B Compliance)", () => {
     expect(html).toContain("الأصناف والمخزون (2)");
     expect(html).toContain("الموظفون التابعون (2)");
     expect(html).toContain("حركات المخزون (1)");
-    expect(html).toContain("راوتر فايبر HG8245H5");
+    expect(html).toContain("أجهزة الراوتر بالمخزن");
   });
 
-  it("renders forbidden states for non-authorized roles gracefully", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseDetail
-        warehouse={mockWarehouse}
-        isStaffForbidden={true}
-        isMovementsForbidden={true}
-        onBack={vi.fn()}
-      />
-    );
+  describe("Warehouse Routers & Blockers Section (Review Finding A)", () => {
+    it("renders routers tab count only when authoritative count is provided", () => {
+      // When routers array supplied
+      const htmlWithRouters = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          routers={mockRouters}
+          onBack={vi.fn()}
+        />
+      );
+      expect(htmlWithRouters).toContain("أجهزة الراوتر بالمخزن (2)");
 
-    // Default active tab is stock; check that forbidden props are respected without crashing
-    expect(html).toContain("مخزن المنصورة المركزي");
+      // When authoritative totalRouters provided
+      const htmlWithTotal = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          totalRouters={14}
+          onBack={vi.fn()}
+        />
+      );
+      expect(htmlWithTotal).toContain("أجهزة الراوتر بالمخزن (14)");
+
+      // When router count is unavailable, never fabricate 0
+      const htmlNoRouters = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          onBack={vi.fn()}
+        />
+      );
+      expect(htmlNoRouters).toContain("أجهزة الراوتر بالمخزن");
+      expect(htmlNoRouters).not.toContain("أجهزة الراوتر بالمخزن (0)");
+    });
   });
 
-  it("renders Edit and Deactivate buttons when canManage is true", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseDetail
-        warehouse={mockWarehouse}
-        canManage={true}
-        onBack={vi.fn()}
-        onEdit={vi.fn()}
-        onDeactivate={vi.fn()}
-      />
-    );
+  describe("Fail-closed write capabilities (Review Finding B)", () => {
+    it("hides Edit and Deactivate buttons by default when capabilities are omitted", () => {
+      const html = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          onBack={vi.fn()}
+          onEdit={vi.fn()}
+          onDeactivate={vi.fn()}
+        />
+      );
 
-    expect(html).toContain("تعديل المخزن");
-    expect(html).toContain("تعطيل المخزن");
+      // Default is fail-closed: write actions must not be exposed
+      expect(html).not.toContain("تعديل المخزن");
+      expect(html).not.toContain("تعطيل المخزن");
+    });
+
+    it("displays Edit and Deactivate buttons only when explicit capabilities are granted", () => {
+      const html = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          capabilities={{ create: false, edit: true, deactivate: true }}
+          onBack={vi.fn()}
+          onEdit={vi.fn()}
+          onDeactivate={vi.fn()}
+        />
+      );
+
+      expect(html).toContain("تعديل المخزن");
+      expect(html).toContain("تعطيل المخزن");
+    });
+
+    it("displays Edit button but hides Deactivate button when deactivate capability is false", () => {
+      const html = renderToStaticMarkup(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          capabilities={{ create: false, edit: true, deactivate: false }}
+          onBack={vi.fn()}
+          onEdit={vi.fn()}
+          onDeactivate={vi.fn()}
+        />
+      );
+
+      expect(html).toContain("تعديل المخزن");
+      expect(html).not.toContain("تعطيل المخزن");
+    });
   });
 });
