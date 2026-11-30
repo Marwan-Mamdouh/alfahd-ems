@@ -23,6 +23,7 @@ export interface UseEmployeesOptions {
 
 function invalidateEmployeeQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+  queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
 }
 
 /**

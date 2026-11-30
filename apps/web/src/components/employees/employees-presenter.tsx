@@ -13,6 +13,7 @@ import {
 import type { EmployeeFilter, EmployeeProps, EmployeeRow } from "@/phase2-handoff/interfaces";
 import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
 import { roleLabel } from "@/core/auth/role-labels";
+import { EmployeeAttendanceHistory } from "@/components/attendance/employee-attendance-history";
 import { EmployeeFilters, type EmployeeFiltersValue } from "./employee-filters";
 import {
   EmployeeForm,
@@ -150,6 +151,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
 
   const [modal, dispatchModal] = useReducer(presenterModalReducer, { kind: "closed" });
   const [detailPhotoError, setDetailPhotoError] = useState<string | null>(null);
+  const [showDetailAttendance, setShowDetailAttendance] = useState(false);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
 
   const pageData = data.kind === "ready" ? data.value : null;
@@ -176,11 +178,13 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     onDismissCreatedPhotoRetry();
     onClearErrors();
     setDetailPhotoError(null);
+    setShowDetailAttendance(false);
     dispatchModal({ type: "CLOSE" });
   };
 
   const openDetail = (employeeId: string) => {
     setDetailPhotoError(null);
+    setShowDetailAttendance(false);
     onOpenDetail(employeeId);
     dispatchModal({ type: "OPEN_DETAIL", employeeId });
   };
@@ -475,6 +479,29 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
                 <dt className="text-muted-foreground">تاريخ التوظيف</dt>
                 <dd>{detail.value.hireDate ?? "—"}</dd>
               </dl>
+
+              {props.detailAttendance && props.detailAttendance.capabilities.view && (
+                <div className="space-y-3 border-t pt-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-foreground">سجل الحضور والانصراف</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowDetailAttendance((prev) => !prev)}
+                    >
+                      {showDetailAttendance ? "إخفاء سجل الحضور" : "عرض سجل الحضور"}
+                    </Button>
+                  </div>
+                  {showDetailAttendance && (
+                    <EmployeeAttendanceHistory
+                      {...props.detailAttendance}
+                      employeeName={detail.value.name}
+                      department={detail.value.department}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )}
           {capabilities.edit && detailRow && (
