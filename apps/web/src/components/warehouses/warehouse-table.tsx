@@ -32,15 +32,15 @@ export function WarehouseTable({
   onWarehouseClick,
   onEditClick,
   onDeactivateClick,
-  canManage = false,
+  canManage: _canManage = false,
   capabilities,
   page,
   pageSize = 10,
   total,
   onPageChange,
 }: WarehouseTableProps) {
-  const canEdit = capabilities?.edit ?? canManage;
-  const canDeactivate = capabilities?.deactivate ?? canManage;
+  const canEdit = Boolean(capabilities?.edit);
+  const canDeactivate = Boolean(capabilities?.deactivate);
 
   const resolvedError = typeof error === "string" ? new Error(error) : error;
 

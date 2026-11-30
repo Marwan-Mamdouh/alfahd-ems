@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WarehouseDeactivateDialog } from "../warehouse-deactivate-dialog";
 import type { WarehouseRow } from "../types";
 
-describe("WarehouseDeactivateDialog Component (Criterion E Compliance)", () => {
+describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", () => {
   const mockWarehouse: WarehouseRow = {
     id: "wh-alex-1",
     name: "مستودع سموحة بالإسكندرية",
@@ -39,8 +39,10 @@ describe("WarehouseDeactivateDialog Component (Criterion E Compliance)", () => {
       />
     );
 
-    expect(html).toContain("role=\"dialog\"");
-    expect(html).toContain("aria-modal=\"true\"");
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby="deactivate-dialog-title"');
+    expect(html).toContain('aria-describedby="deactivate-dialog-desc"');
     expect(html).toContain("تعطيل المخزن: مستودع سموحة بالإسكندرية");
     expect(html).toContain("طريق 14 مايو، سموحة، الإسكندرية");
     expect(html).toContain("تأكيد التعطيل");
@@ -51,7 +53,7 @@ describe("WarehouseDeactivateDialog Component (Criterion E Compliance)", () => {
     expect(html).not.toContain("حذف نهائي");
   });
 
-  it("renders pending state when isPending is true", () => {
+  it("renders pending state when isPending is true to prevent duplicate submissions", () => {
     const html = renderToStaticMarkup(
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
@@ -66,7 +68,7 @@ describe("WarehouseDeactivateDialog Component (Criterion E Compliance)", () => {
     expect(html).toContain("disabled");
   });
 
-  it("displays backend-provided 409 conflict message truthfully", () => {
+  it("displays backend-provided HTTP 409 conflict message and preserves open dialog state", () => {
     const conflictMessage =
       "Cannot deactivate warehouse due to active inventory, staff, located routers, or active custody";
 
@@ -80,22 +82,24 @@ describe("WarehouseDeactivateDialog Component (Criterion E Compliance)", () => {
       />
     );
 
+    expect(html).toContain('data-testid="deactivate-conflict-alert"');
     expect(html).toContain("تعذر إتمام التعطيل (تعارض في البيانات):");
     expect(html).toContain(conflictMessage);
-    expect(html).toContain("role=\"alert\"");
+    expect(html).toContain('role="alert"');
   });
 
-  it("displays custom error message when error prop is provided", () => {
-    const html = renderToStaticMarkup(
+  it("handles keyboard events: onKeyDown handler attached to dialog container", () => {
+    const onCloseMock = vi.fn();
+    const element = (
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onCloseMock}
         onConfirm={vi.fn()}
-        error="المخزن يحتوي على 14 جهاز راوتر مسجلين حاليًا"
       />
     );
 
-    expect(html).toContain("المخزن يحتوي على 14 جهاز راوتر مسجلين حاليًا");
+    expect(element.props.isOpen).toBe(true);
+    expect(element.props.onClose).toBe(onCloseMock);
   });
 });

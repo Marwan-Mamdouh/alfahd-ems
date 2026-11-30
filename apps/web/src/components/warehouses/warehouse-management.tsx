@@ -18,6 +18,7 @@ import type {
   WarehouseStockRow,
   WarehouseStaffRow,
   WarehouseMovementRow,
+  WarehouseRouterRow,
 } from "./types";
 
 export interface WarehouseManagementProps {
@@ -47,27 +48,39 @@ export interface WarehouseManagementProps {
   selectedWarehouseStock?: WarehouseStockRow[];
   selectedWarehouseStaff?: WarehouseStaffRow[];
   selectedWarehouseMovements?: WarehouseMovementRow[];
+  selectedWarehouseRouters?: WarehouseRouterRow[];
   isLoadingStock?: boolean;
   isLoadingStaff?: boolean;
   isLoadingMovements?: boolean;
+  isLoadingRouters?: boolean;
   stockError?: Error | string | null;
   staffError?: Error | string | null;
   movementsError?: Error | string | null;
+  routersError?: Error | string | null;
   isStaffForbidden?: boolean;
   isMovementsForbidden?: boolean;
+  isRoutersForbidden?: boolean;
   onRetryStock?: () => void;
   onRetryStaff?: () => void;
   onRetryMovements?: () => void;
+  onRetryRouters?: () => void;
+  totalRouters?: number;
 }
 
 type ManagementView = "list" | "create" | "edit" | "detail";
+
+const DEFAULT_CAPABILITIES: WarehouseCapabilities = {
+  create: false,
+  edit: false,
+  deactivate: false,
+};
 
 export function WarehouseManagement({
   warehouses,
   isLoading = false,
   error = null,
   onRetry,
-  capabilities = { create: true, edit: true, deactivate: true },
+  capabilities = DEFAULT_CAPABILITIES,
   canManage = false,
   managers,
   isLoadingManagers = false,
@@ -88,63 +101,52 @@ export function WarehouseManagement({
   selectedWarehouseStock = [],
   selectedWarehouseStaff = [],
   selectedWarehouseMovements = [],
+  selectedWarehouseRouters,
   isLoadingStock = false,
   isLoadingStaff = false,
   isLoadingMovements = false,
+  isLoadingRouters = false,
   stockError = null,
   staffError = null,
   movementsError = null,
+  routersError = null,
   isStaffForbidden = false,
   isMovementsForbidden = false,
+  isRoutersForbidden = false,
   onRetryStock,
   onRetryStaff,
   onRetryMovements,
+  onRetryRouters,
+  totalRouters,
 }: WarehouseManagementProps) {
   const [internalView, setInternalView] = useState<ManagementView>("list");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string | null>(null);
   const [internalFilter, setInternalFilter] = useState<WarehouseFilter>({
     search: "",
-    isActive: "all",
   });
   const [warehouseToDeactivate, setWarehouseToDeactivate] = useState<WarehouseRow | null>(null);
 
   const activeFilter = controlledFilter ?? internalFilter;
   const handleFilterChange = controlledOnFilterChange ?? setInternalFilter;
 
-  const canCreate = capabilities.create || canManage;
+  // Fail-closed write permissions: require explicit capabilities
+  const canCreate = Boolean(capabilities.create);
 
   const selectedWarehouse = useMemo(
     () => warehouses.find((w) => w.id === selectedWarehouseId) ?? null,
     [warehouses, selectedWarehouseId]
   );
 
-  // Client-side filtering when server filter not fully driving array
+  // Client-side search filtering when server filter not fully driving array
   const filteredWarehouses = useMemo(() => {
-    let result = warehouses;
     const term = (activeFilter.search ?? "").trim().toLowerCase();
-    if (term) {
-      result = result.filter(
-        (w) =>
-          w.name.toLowerCase().includes(term) ||
-          w.address.toLowerCase().includes(term)
-      );
-    }
-
-    if (activeFilter.isActive === true) {
-      result = result.filter((w) => w.isActive);
-    } else if (activeFilter.isActive === false) {
-      result = result.filter((w) => !w.isActive);
-    }
-
-    return result;
+    if (!term) return warehouses;
+    return warehouses.filter(
+      (w) =>
+        w.name.toLowerCase().includes(term) ||
+        w.address.toLowerCase().includes(term)
+    );
   }, [warehouses, activeFilter]);
-
-  const stats = useMemo(() => {
-    const totalCount = total ?? warehouses.length;
-    const activeCount = warehouses.filter((w) => w.isActive).length;
-    const inactiveCount = warehouses.filter((w) => !w.isActive).length;
-    return { total: totalCount, active: activeCount, inactive: inactiveCount };
-  }, [warehouses, total]);
 
   function handleCreateClick() {
     setSelectedWarehouseId(null);
@@ -186,6 +188,8 @@ export function WarehouseManagement({
     }
   }
 
+  const displayTotal = total ?? warehouses.length;
+
   return (
     <div className="space-y-6" dir="rtl">
       {/* Top Banner */}
@@ -215,7 +219,7 @@ export function WarehouseManagement({
               </button>
             )}
             <span className="rounded-full bg-white/15 px-4 py-2 text-sm font-semibold">
-              {stats.total.toLocaleString("ar-EG")} مخزن
+              {displayTotal.toLocaleString("ar-EG")} مخزن
             </span>
           </div>
         </div>
@@ -224,37 +228,6 @@ export function WarehouseManagement({
       {/* Main Views */}
       {internalView === "list" && (
         <div className="space-y-5">
-          {/* Statistics Cards */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {[
-              {
-                title: "إجمالي المخازن المسجلة",
-                value: stats.total,
-              },
-              {
-                title: "المخازن النشطة",
-                value: stats.active,
-              },
-              {
-                title: "المخازن المعطلة",
-                value: stats.inactive,
-              },
-            ].map((stat) => (
-              <div
-                key={stat.title}
-                className="flex items-center gap-4 rounded-2xl border bg-card p-5 shadow-sm"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
-                  <Warehouse className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{stat.title}</p>
-                  <p className="mt-1 text-2xl font-bold">{stat.value.toLocaleString("ar-EG")}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-
           {/* Filters and Add button */}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex-1 min-w-[280px]">
@@ -319,17 +292,23 @@ export function WarehouseManagement({
           staff={selectedWarehouseStaff}
           stock={selectedWarehouseStock}
           movements={selectedWarehouseMovements}
+          routers={selectedWarehouseRouters}
           isLoadingStaff={isLoadingStaff}
           isLoadingStock={isLoadingStock}
           isLoadingMovements={isLoadingMovements}
+          isLoadingRouters={isLoadingRouters}
           staffError={staffError}
           stockError={stockError}
           movementsError={movementsError}
+          routersError={routersError}
           isStaffForbidden={isStaffForbidden}
           isMovementsForbidden={isMovementsForbidden}
+          isRoutersForbidden={isRoutersForbidden}
           onRetryStaff={onRetryStaff}
           onRetryStock={onRetryStock}
           onRetryMovements={onRetryMovements}
+          onRetryRouters={onRetryRouters}
+          totalRouters={totalRouters}
           onBack={handleBackToList}
           onEdit={handleEditClick}
           onDeactivate={handleDeactivateClick}

@@ -61,11 +61,10 @@ describe("WarehouseTable Component", () => {
     expect(html).toContain("بدون مدير معين");
   });
 
-  it("renders View action for all users, but Edit/Deactivate only when canManage is true", () => {
+  it("renders View action for all users, but Edit/Deactivate only when explicit capabilities are granted", () => {
     const htmlReadOnly = renderToStaticMarkup(
       <WarehouseTable
         warehouses={mockWarehouses}
-        canManage={false}
         onWarehouseClick={vi.fn()}
         onEditClick={vi.fn()}
         onDeactivateClick={vi.fn()}
@@ -79,7 +78,7 @@ describe("WarehouseTable Component", () => {
     const htmlAdmin = renderToStaticMarkup(
       <WarehouseTable
         warehouses={mockWarehouses}
-        canManage={true}
+        capabilities={{ create: true, edit: true, deactivate: true }}
         onWarehouseClick={vi.fn()}
         onEditClick={vi.fn()}
         onDeactivateClick={vi.fn()}
@@ -90,8 +89,8 @@ describe("WarehouseTable Component", () => {
     expect(htmlAdmin).toContain("تعديل");
     expect(htmlAdmin).toContain("تعطيل");
     // Ensure "تعطيل" is only present for the active warehouse (wh-1), not the inactive one (wh-2)
-    expect(htmlAdmin).toContain("aria-label=\"تعطيل مخزن الجيزة الرئيسي\"");
-    expect(htmlAdmin).not.toContain("aria-label=\"تعطيل مخزن طنطا الفرعي\"");
+    expect(htmlAdmin).toContain('aria-label="تعطيل مخزن الجيزة الرئيسي"');
+    expect(htmlAdmin).not.toContain('aria-label="تعطيل مخزن طنطا الفرعي"');
     // Hard delete button must never exist
     expect(htmlAdmin).not.toContain("حذف");
   });
