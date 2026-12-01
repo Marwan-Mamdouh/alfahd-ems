@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { InventoryMovementsTable } from "../inventory-movements-table";
 import type { InventoryMovementRow } from "../types";
 
-describe("InventoryMovementsTable Component (Movement Ledger & Labels)", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("InventoryMovementsTable Component (Movement Ledger, Labels & Pagination)", () => {
   const mockMovements: InventoryMovementRow[] = [
     {
       id: "mov-1",
@@ -68,77 +73,64 @@ describe("InventoryMovementsTable Component (Movement Ledger & Labels)", () => {
     },
   ];
 
-  it("renders all five inventory movement types with correct Arabic labels", () => {
-    const html = renderToStaticMarkup(
-      <InventoryMovementsTable
-        movements={mockMovements}
-      />
-    );
+  it("renders all five movement types with Arabic labels and responsive columns", () => {
+    render(<InventoryMovementsTable movements={mockMovements} />);
 
-    // 1. INBOUND_SUPPLIER
-    expect(html).toContain("وارد مورد");
-    // 2. OUTBOUND_TECHNICIAN
-    expect(html).toContain("صرف لفني");
-    // 3. RETURN_TECHNICIAN
-    expect(html).toContain("مرتجع فني");
-    // 4. TRANSFER_WAREHOUSE
-    expect(html).toContain("تحويل مخزني");
-    // 5. ADJUSTMENT
-    expect(html).toContain("تسوية جردية");
+    expect(screen.getByText("وارد مورد")).toBeTruthy();
+    expect(screen.getByText("صرف لفني")).toBeTruthy();
+    expect(screen.getByText("مرتجع فني")).toBeTruthy();
+    expect(screen.getByText("تحويل مخزني")).toBeTruthy();
+    expect(screen.getByText("تسوية جردية")).toBeTruthy();
 
-    expect(html).toContain("راوتر TP-Link C6");
-    expect(html).toContain("مخزن القاهرة");
-    expect(html).toContain("فاتورة توريد رقم 4410");
-    expect(html).toContain("تسوية جردية بعد الجرد السنوي");
+    expect(screen.getByText("راوتر TP-Link C6")).toBeTruthy();
+    expect(screen.getByText("فاتورة توريد رقم 4410")).toBeTruthy();
+
+    const notesHeader = screen.getByRole("columnheader", { name: "ملاحظات" });
+    expect(notesHeader.className).toContain("hidden");
+    expect(notesHeader.className).toContain("md:table-cell");
   });
 
-  it("renders empty state when movements list is empty", () => {
-    const html = renderToStaticMarkup(
-      <InventoryMovementsTable
-        movements={[]}
-      />
-    );
+  it("renders empty, loading, and error/retry states interactively", () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(<InventoryMovementsTable movements={[]} />);
+    expect(screen.getByText("لا توجد حركات مخزون")).toBeTruthy();
 
-    expect(html).toContain("لا توجد حركات مخزون");
-    expect(html).toContain("لم يتم تسجيل أي عمليات وارد أو صادر أو تحويلات بعد");
-  });
+    rerender(<InventoryMovementsTable movements={[]} isLoading={true} />);
+    expect(screen.getByText("جارٍ التحميل...")).toBeTruthy();
 
-  it("renders loading spinner when isLoading is true", () => {
-    const html = renderToStaticMarkup(
-      <InventoryMovementsTable
-        movements={[]}
-        isLoading={true}
-      />
-    );
-
-    expect(html).toContain("animate-spin");
-  });
-
-  it("renders error state when error is present", () => {
-    const html = renderToStaticMarkup(
+    rerender(
       <InventoryMovementsTable
         movements={[]}
         error="تعذر تحميل سجل الحركات المخزنية"
-        onRetry={vi.fn()}
+        onRetry={onRetry}
       />
     );
-
-    expect(html).toContain("تعذر تحميل سجل الحركات المخزنية");
+    expect(screen.getByText("تعذر تحميل سجل الحركات المخزنية")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("renders pagination controls when page and total are provided", () => {
-    const html = renderToStaticMarkup(
+  it("uses shared pagination component and triggers page change callbacks", () => {
+    const onPageChange = vi.fn();
+    render(
       <InventoryMovementsTable
         movements={mockMovements}
         page={1}
         pageSize={10}
         total={45}
-        onPageChange={vi.fn()}
+        onPageChange={onPageChange}
       />
     );
 
-    expect(html).toContain("صفحة 1 من 5 (إجمالي 45 حركة)");
-    expect(html).toContain("السابق");
-    expect(html).toContain("التالي");
+    expect(screen.getByText("صفحة 1 من 5 (إجمالي 45 حركة)")).toBeTruthy();
+    const prevBtn = screen.getByRole("button", { name: "السابق" }) as HTMLButtonElement;
+    const nextBtn = screen.getByRole("button", { name: "التالي" }) as HTMLButtonElement;
+
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    fireEvent.click(nextBtn);
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+    expect(onPageChange).toHaveBeenCalledWith(2);
   });
 });
