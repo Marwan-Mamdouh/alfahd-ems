@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "@/core/auth/auth.store";
 import { Role } from "@alfahd/types";
@@ -20,6 +22,11 @@ describe("use-report-jobs hooks RBAC & enqueue behavior", () => {
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     useAuthStore.getState().clearSession();
+  });
+
+  afterEach(() => {
+    cleanup();
+    queryClient.clear();
   });
 
   describe("useAttendanceReport", () => {
@@ -214,6 +221,57 @@ describe("use-report-jobs hooks RBAC & enqueue behavior", () => {
       const jobId = await hookResult?.importFile(dummyFile);
       expect(jobId).toBe("job-ip-import-1");
       expect(uploadSpy).toHaveBeenCalledWith(dummyFile);
+    });
+
+    it("polls IP import status via fetchIpImportStatus (/ip-addresses/import/:id)", async () => {
+      useAuthStore.setState({
+        user: {
+          id: "admin-1",
+          email: "admin@alfahd.local",
+          role: Role.ADMIN,
+          isActive: true,
+          createdAt: "2026-01-01",
+        },
+      });
+
+      const dummyFile = new File(["address,notes\n192.0.2.1,Edge"], "ips.csv", {
+        type: "text/csv",
+      });
+      vi.spyOn(jobsApi, "uploadIpCsvFile").mockResolvedValue({ jobId: "job-ip-poll-1" });
+      const importStatusSpy = vi.spyOn(jobsApi, "fetchIpImportStatus").mockResolvedValue({
+        id: "job-ip-poll-1",
+        status: "COMPLETED",
+        inserted: 1,
+        skipped: 0,
+        errors: [],
+        result: { total: 1, inserted: 1, skipped: 0, errors: [] },
+      });
+      const genericStatusSpy = vi.spyOn(jobsApi, "fetchJobStatus");
+
+      let hookResult: ReturnType<typeof useIpImport> | undefined;
+      function TestComponent() {
+        hookResult = useIpImport();
+        return null;
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <TestComponent />
+        </QueryClientProvider>
+      );
+
+      await act(async () => {
+        await hookResult!.importFile(dummyFile);
+      });
+
+      await waitFor(() => {
+        expect(importStatusSpy).toHaveBeenCalledWith("job-ip-poll-1");
+      });
+      expect(genericStatusSpy).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(hookResult?.isCompleted).toBe(true);
+      });
+      expect(hookResult?.summary.inserted).toBe(1);
     });
   });
 });

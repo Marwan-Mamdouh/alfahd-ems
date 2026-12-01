@@ -7,8 +7,10 @@ import {
   enqueueAttendanceReport,
   enqueueRouterExport,
   uploadIpCsvFile,
+  fetchIpImportStatus,
   downloadReportFile,
 } from "@/core/api/jobs";
+import { extractErrorMessage } from "@/core/api/errors";
 import { useJobPolling } from "@/core/query/use-job-polling";
 import type {
   AttendanceQueryDto,
@@ -205,6 +207,7 @@ export function useIpImport(options?: {
     useJobPolling({
       jobId,
       enabled: Boolean(jobId),
+      fetchStatusFn: fetchIpImportStatus,
       onSuccess: (completedJob) => {
         options?.onSuccess?.(completedJob);
       },
@@ -230,7 +233,7 @@ export function useIpImport(options?: {
         setJobId(result.jobId);
         return result.jobId;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Failed to upload IP CSV";
+        const msg = extractErrorMessage(err, "Failed to upload IP CSV");
         setSubmitError(msg);
         options?.onError?.(msg);
         throw err;

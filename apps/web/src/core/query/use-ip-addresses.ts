@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { extractErrorMessage } from "@/core/api/errors";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchIpAddresses,
@@ -52,7 +53,9 @@ export function useIpAddresses(
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error instanceof Error ? query.error.message : null,
+    error: query.error
+      ? extractErrorMessage(query.error, "تعذر تحميل قائمة عناوين IP")
+      : null,
     refetch: query.refetch,
   };
 }
@@ -73,7 +76,9 @@ export function useIpAddress(id?: string, options?: UseIpAddressesOptions) {
     ipAddress: query.data ?? null,
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error instanceof Error ? query.error.message : null,
+    error: query.error
+      ? extractErrorMessage(query.error, "تعذر تحميل تفاصيل عنوان IP")
+      : null,
     refetch: query.refetch,
   };
 }
@@ -206,7 +211,9 @@ export function useIpHistory(id?: string, options?: UseIpAddressesOptions) {
     history: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error instanceof Error ? query.error.message : null,
+    error: query.error
+      ? extractErrorMessage(query.error, "تعذر تحميل سجل عمليات عنوان IP")
+      : null,
     refetch: query.refetch,
   };
 }
