@@ -29,6 +29,25 @@ export async function fetchWarehouses(
 }
 
 /**
+ * Fetch every warehouse page for selectors and resolved names. The API caps
+ * `limit` at 100, so callers with an unbounded need must page explicitly.
+ */
+export async function fetchAllWarehouses(): Promise<WarehouseDto[]> {
+  const pageSize = 100;
+  const warehouses: WarehouseDto[] = [];
+  let offset = 0;
+
+  for (;;) {
+    const page = await fetchWarehouses({ limit: pageSize, offset });
+    warehouses.push(...page.items);
+    offset += pageSize;
+    if (page.items.length < pageSize || offset >= page.total) break;
+  }
+
+  return warehouses;
+}
+
+/**
  * Fetch a single warehouse by ID.
  */
 export async function fetchWarehouseById(id: string): Promise<WarehouseDto> {

@@ -19,9 +19,11 @@ import {
 } from "lucide-react";
 import { RoleGuard } from "@/core/auth/guards";
 import { useAuthStore } from "@/core/auth/auth.store";
-import { Role, type IpQueryDto, type IpStatus } from "@alfahd/types";
+import { Role, IpStatus, type IpQueryDto } from "@alfahd/types";
 import {
   useIpAddresses,
+  useIpAddress,
+  useIpHistory,
   useCreateIpAddress,
   useUpdateIpAddress,
   useReserveIpAddress,
@@ -30,17 +32,79 @@ import {
   useUnarchiveIpAddress,
   extractErrorMessage,
 } from "@/core/query/use-ip-addresses";
+import { useIpImport } from "@/core/query/use-report-jobs";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { IpTable } from "@/components/ip-addresses/ip-table";
 import { IpForm } from "@/components/ip-addresses/ip-form";
 import { IpHistoryDialog } from "@/components/ip-addresses/ip-history-dialog";
+import { IpDetailDialog } from "@/components/ip-addresses/ip-detail-dialog";
 import { IpImportDialog } from "@/components/ip-addresses/ip-import-dialog";
+import { IpActionDialog } from "@/components/ip-addresses/ip-action-dialog";
 import type {
   IpAddressRow,
   IpStatusFilter,
   IpArchivedFilter,
+  IpActionType,
 } from "@/components/ip-addresses/types";
 
-function IpPreviewContent() {
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{
+  value: IpStatusFilter;
+  label: string;
+  activeClass: string;
+  testId: string;
+}> = [
+  {
+    value: "all",
+    label: "الكل",
+    activeClass: "bg-background text-foreground shadow-xs hover:bg-background",
+    testId: "filter-status-all",
+  },
+  {
+    value: IpStatus.FREE,
+    label: "المتاح (FREE)",
+    activeClass:
+      "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs hover:bg-background",
+    testId: "filter-status-free",
+  },
+  {
+    value: IpStatus.RESERVED,
+    label: "المحجوز (RESERVED)",
+    activeClass:
+      "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background",
+    testId: "filter-status-reserved",
+  },
+];
+
+const ARCHIVED_FILTER_OPTIONS: ReadonlyArray<{
+  value: IpArchivedFilter;
+  label: string;
+  activeClass: string;
+  testId: string;
+}> = [
+  {
+    value: "active",
+    label: "النشطة فقط",
+    activeClass:
+      "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background",
+    testId: "filter-archived-active",
+  },
+  {
+    value: "archived",
+    label: "المؤرشفة فقط",
+    activeClass:
+      "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background",
+    testId: "filter-archived-only",
+  },
+  {
+    value: "all",
+    label: "الجميع",
+    activeClass: "bg-background text-foreground shadow-xs hover:bg-background",
+    testId: "filter-archived-all",
+  },
+];
+
+export function IpPreviewContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
   const canManage = userRole === Role.ADMIN;
@@ -68,7 +132,23 @@ function IpPreviewContent() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [historyIp, setHistoryIp] = useState<IpAddressRow | null>(null);
 
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+  const [detailIp, setDetailIp] = useState<IpAddressRow | null>(null);
+
   const [isImportOpen, setIsImportOpen] = useState(false);
+
+  // Action Dialog State (Confirmation for Reserve / Release / Archive / Unarchive)
+  const [actionDialog, setActionDialog] = useState<{
+    isOpen: boolean;
+    action: IpActionType | null;
+    ip: IpAddressRow | null;
+    errorMessage: string | null;
+  }>({
+    isOpen: false,
+    action: null,
+    ip: null,
+    errorMessage: null,
+  });
 
   // Query Params
   const queryParams = useMemo<IpQueryDto>(
@@ -76,11 +156,9 @@ function IpPreviewContent() {
       page,
       limit: pageSize,
       search: search.trim() || undefined,
-      status: statusFilter === "all" ? undefined : (statusFilter as IpStatus),
+      status: statusFilter === "all" ? undefined : statusFilter,
       isArchived:
-        archivedFilter === "all"
-          ? undefined
-          : archivedFilter === "archived",
+        archivedFilter === "all" ? undefined : archivedFilter === "archived",
     }),
     [page, pageSize, search, statusFilter, archivedFilter]
   );
@@ -114,9 +192,11 @@ function IpPreviewContent() {
   const stats = useMemo(() => {
     const total = liveTotal;
     const freeActive = liveIpAddresses.filter(
-      (ip) => ip.status === "FREE" && !ip.isArchived
+      (ip) => ip.status === IpStatus.FREE && !ip.isArchived
     ).length;
-    const reserved = liveIpAddresses.filter((ip) => ip.status === "RESERVED").length;
+    const reserved = liveIpAddresses.filter(
+      (ip) => ip.status === IpStatus.RESERVED
+    ).length;
     const archived = liveIpAddresses.filter((ip) => ip.isArchived).length;
 
     return { total, freeActive, reserved, archived };
@@ -129,6 +209,63 @@ function IpPreviewContent() {
   const releaseMutation = useReleaseIpAddress();
   const archiveMutation = useArchiveIpAddress();
   const unarchiveMutation = useUnarchiveIpAddress();
+
+  // CSV Import A9 polling hook (container-owned; dialog remains purely prop-driven)
+  const ipImport = useIpImport({
+    onSuccess: () => {
+      refetch();
+      setNotification({
+        type: "success",
+        message: "تم تحديث قائمة العناوين بعد استيراد ملف CSV بنجاح.",
+      });
+    },
+  });
+
+  // IP History Query (container-owned; dialog remains purely prop-driven)
+  const {
+    history: historyEntries,
+    isLoading: isHistoryLoading,
+    isError: isHistoryError,
+    error: historyError,
+  } = useIpHistory(historyIp?.id ?? undefined, {
+    enabled: canManage && isHistoryOpen && Boolean(historyIp?.id),
+  });
+
+  // IP Detail Query (container-owned; read-only for both ADMIN and TECHNICIAN)
+  const {
+    ipAddress: liveDetailIp,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    error: detailError,
+  } = useIpAddress(detailIp?.id ?? undefined, {
+    enabled: isDetailOpen && Boolean(detailIp?.id),
+  });
+
+  // Lookup map keyed by IpActionType for action execution
+  const actionHandlers: Record<
+    IpActionType,
+    {
+      mutate: (args: { id: string; reason?: string }) => Promise<unknown>;
+      successMessage: (address: string) => string;
+    }
+  > = {
+    reserve: {
+      mutate: (args) => reserveMutation.mutateAsync(args),
+      successMessage: (address) => `تم حجز العنوان بنجاح: ${address}`,
+    },
+    release: {
+      mutate: (args) => releaseMutation.mutateAsync(args),
+      successMessage: (address) => `تم تحرير العنوان وإعادته للمتاح: ${address}`,
+    },
+    archive: {
+      mutate: (args) => archiveMutation.mutateAsync(args),
+      successMessage: (address) => `تم أرشفة العنوان بنجاح: ${address}`,
+    },
+    unarchive: {
+      mutate: (args) => unarchiveMutation.mutateAsync(args),
+      successMessage: (address) => `تم إلغاء أرشفة العنوان واستعادته للمتاح: ${address}`,
+    },
+  };
 
   // Handlers
   const handleOpenCreate = () => {
@@ -174,75 +311,30 @@ function IpPreviewContent() {
     }
   };
 
-  const handleReserve = async (row: IpAddressRow) => {
-    try {
-      await reserveMutation.mutateAsync({
-        id: row.id,
-        reason: "حجز يدوي من لوحة تحكم الإدارة",
-      });
-      setNotification({
-        type: "success",
-        message: `تم حجز العنوان بنجاح: ${row.address}`,
-      });
-    } catch (err) {
-      const msg = extractErrorMessage(err, "فشل حجز عنوان IP");
-      setNotification({ type: "error", message: msg });
-    }
+  const openActionDialog = (action: IpActionType, row: IpAddressRow) => {
+    setActionDialog({
+      isOpen: true,
+      action,
+      ip: row,
+      errorMessage: null,
+    });
   };
 
-  const handleRelease = async (row: IpAddressRow) => {
-    try {
-      await releaseMutation.mutateAsync({
-        id: row.id,
-        reason: "تحرير العنوان وإعادته للمخزون الحر",
-      });
-      setNotification({
-        type: "success",
-        message: `تم تحرير العنوان وإعادته للمتاح: ${row.address}`,
-      });
-    } catch (err) {
-      const msg = extractErrorMessage(err, "فشل تحرير عنوان IP");
-      setNotification({ type: "error", message: msg });
-    }
-  };
-
-  const handleArchive = async (row: IpAddressRow) => {
-    if (row.status === "RESERVED") {
-      setNotification({
-        type: "error",
-        message: "لا يمكن أرشفة عنوان محجوز. يرجى تحريره أولاً.",
-      });
-      return;
-    }
+  const handleConfirmAction = async (reason?: string) => {
+    if (!actionDialog.action || !actionDialog.ip) return;
+    const { action, ip } = actionDialog;
+    const executor = actionHandlers[action];
 
     try {
-      await archiveMutation.mutateAsync({
-        id: row.id,
-        reason: "أرشفة يدوية من لوحة التحكم",
-      });
+      await executor.mutate({ id: ip.id, reason });
       setNotification({
         type: "success",
-        message: `تم أرشفة العنوان بنجاح: ${row.address}`,
+        message: executor.successMessage(ip.address),
       });
+      setActionDialog({ isOpen: false, action: null, ip: null, errorMessage: null });
     } catch (err) {
-      const msg = extractErrorMessage(err, "فشل أرشفة عنوان IP");
-      setNotification({ type: "error", message: msg });
-    }
-  };
-
-  const handleUnarchive = async (row: IpAddressRow) => {
-    try {
-      await unarchiveMutation.mutateAsync({
-        id: row.id,
-        reason: "إلغاء الأرشفة واستعادة العنوان للخدمة",
-      });
-      setNotification({
-        type: "success",
-        message: `تم إلغاء أرشفة العنوان واستعادته للمتاح: ${row.address}`,
-      });
-    } catch (err) {
-      const msg = extractErrorMessage(err, "فشل إلغاء أرشفة عنوان IP");
-      setNotification({ type: "error", message: msg });
+      const msg = extractErrorMessage(err, "فشل تنفيذ العملية على عنوان IP");
+      setActionDialog((prev) => ({ ...prev, errorMessage: msg }));
     }
   };
 
@@ -252,11 +344,28 @@ function IpPreviewContent() {
     setIsHistoryOpen(true);
   };
 
+  const isImportSubmitting =
+    ipImport.isImporting ||
+    (Boolean(ipImport.jobId) && !ipImport.status && !ipImport.error && !ipImport.isTimedOut);
+
+  const importResult =
+    ipImport.job?.result ??
+    (ipImport.job
+      ? {
+          inserted: ipImport.job.inserted,
+          skipped: ipImport.job.skipped,
+          errors: ipImport.job.errors,
+        }
+      : null);
+
   return (
     <div className="space-y-6" data-testid="ip-preview-page">
       {/* Top Banner / Role Notice */}
       {isTechnician && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-blue-500/20 bg-blue-500/10 p-3.5 text-xs text-blue-800 dark:text-blue-300">
+        <div
+          className="flex items-center gap-2.5 rounded-xl border border-blue-500/20 bg-blue-500/10 p-3.5 text-xs text-blue-800 dark:text-blue-300"
+          data-testid="ip-technician-notice"
+        >
           <ShieldAlert className="size-4 shrink-0" />
           <span>
             أنت مسجل بصلاحية <strong>فني (TECHNICIAN)</strong>: يمكنك استعراض العناوين وحالاتها التشغيلية بصفة قراءة فقط، وتقتصر صلاحيات الحجز والتحرير والأرشفة وسجل التدقيق على الإدارة.
@@ -282,13 +391,15 @@ function IpPreviewContent() {
             )}
             <span className="font-medium">{notification.message}</span>
           </div>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-xs"
             onClick={() => setNotification(null)}
-            className="rounded-lg p-1 hover:bg-black/5 dark:hover:bg-white/5"
+            aria-label="إغلاق التنبيه"
           >
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -312,25 +423,26 @@ function IpPreviewContent() {
 
         {canManage && (
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={() => setIsImportOpen(true)}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-colors shadow-xs"
+              className="h-10 px-4 rounded-xl text-xs font-semibold shadow-xs"
               data-testid="ip-import-open-btn"
             >
               <UploadCloud className="size-4 text-teal-600 dark:text-teal-400" />
               <span>استيراد ملف CSV</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={handleOpenCreate}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-teal-600 text-xs font-semibold text-white hover:bg-teal-700 transition-colors shadow-xs"
+              className="h-10 px-4 rounded-xl bg-teal-600 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs"
               data-testid="ip-create-open-btn"
             >
               <Plus className="size-4" />
               <span>تسجيل عنوان IP جديد</span>
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -344,37 +456,45 @@ function IpPreviewContent() {
             <Layers className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.total}</p>
-          <p className="text-[11px] text-muted-foreground mt-1">في قاعدة البيانات</p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            في قاعدة البيانات (حسب الفلتر)
+          </p>
         </div>
 
         {/* Free Pool */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 text-xs">
-            <span>المتاحة للتوزيع</span>
+            <span>المتاحة في الصفحة الحالية</span>
             <CheckCircle2 className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.freeActive}</p>
-          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">في الصفحة المعروضة ({rows.length})</p>
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
+            من أصل {rows.length} في الصفحة الحالية
+          </p>
         </div>
 
         {/* Reserved */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 text-xs">
-            <span>المحجوزة حالياً</span>
+            <span>المحجوزة في الصفحة الحالية</span>
             <Lock className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.reserved}</p>
-          <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">في الصفحة المعروضة ({rows.length})</p>
+          <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+            من أصل {rows.length} في الصفحة الحالية
+          </p>
         </div>
 
         {/* Archived */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>المؤرشفة</span>
+            <span>المؤرشفة في الصفحة الحالية</span>
             <Archive className="size-4" />
           </div>
           <p className="text-2xl font-bold text-foreground mt-2">{stats.archived}</p>
-          <p className="text-[11px] text-muted-foreground mt-1">في الصفحة المعروضة ({rows.length})</p>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            من أصل {rows.length} في الصفحة الحالية
+          </p>
         </div>
       </div>
 
@@ -383,8 +503,8 @@ function IpPreviewContent() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {/* Search Box */}
           <div className="relative flex-1">
-            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <input
+            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={(e) => {
@@ -392,7 +512,7 @@ function IpPreviewContent() {
                 setPage(1);
               }}
               placeholder="البحث بالعنوان (مثال: 192.168.1.1) أو بالملاحظات..."
-              className="h-10 w-full rounded-xl border border-input bg-background pr-10 pl-4 text-xs font-medium outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10"
+              className="h-10 rounded-xl pr-10 pl-4 text-xs font-medium"
               data-testid="ip-search-input"
             />
           </div>
@@ -405,100 +525,50 @@ function IpPreviewContent() {
             </span>
 
             <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("all");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  statusFilter === "all"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-all"
-              >
-                الكل
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("FREE");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  statusFilter === "FREE"
-                    ? "bg-background text-emerald-700 dark:text-emerald-300 shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-free"
-              >
-                المتاح (FREE)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("RESERVED");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  statusFilter === "RESERVED"
-                    ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-status-reserved"
-              >
-                المحجوز (RESERVED)
-              </button>
+              {STATUS_FILTER_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setStatusFilter(opt.value);
+                    setPage(1);
+                  }}
+                  className={`h-7 px-3 rounded-lg font-medium ${
+                    statusFilter === opt.value
+                      ? opt.activeClass
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  data-testid={opt.testId}
+                >
+                  {opt.label}
+                </Button>
+              ))}
             </div>
 
             {/* Archival Filter */}
-            <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs mr-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setArchivedFilter("active");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  archivedFilter === "active"
-                    ? "bg-background text-teal-700 dark:text-teal-300 shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-active"
-              >
-                النشطة فقط
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setArchivedFilter("archived");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  archivedFilter === "archived"
-                    ? "bg-background text-slate-700 dark:text-slate-300 shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-only"
-              >
-                المؤرشفة فقط
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setArchivedFilter("all");
-                  setPage(1);
-                }}
-                className={`px-3 py-1 rounded-lg font-medium transition-colors ${
-                  archivedFilter === "all"
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid="filter-archived-all"
-              >
-                الجميع
-              </button>
+            <div className="inline-flex rounded-xl border border-border p-1 bg-muted/40 text-xs ms-2">
+              {ARCHIVED_FILTER_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setArchivedFilter(opt.value);
+                    setPage(1);
+                  }}
+                  className={`h-7 px-3 rounded-lg font-medium ${
+                    archivedFilter === opt.value
+                      ? opt.activeClass
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  data-testid={opt.testId}
+                >
+                  {opt.label}
+                </Button>
+              ))}
             </div>
           </div>
         </div>
@@ -509,58 +579,103 @@ function IpPreviewContent() {
         items={rows}
         isLoading={isLoading}
         canManage={canManage}
-        onReserve={handleReserve}
-        onRelease={handleRelease}
-        onArchive={handleArchive}
-        onUnarchive={handleUnarchive}
+        onReserve={(row) => openActionDialog("reserve", row)}
+        onRelease={(row) => openActionDialog("release", row)}
+        onArchive={(row) => openActionDialog("archive", row)}
+        onUnarchive={(row) => openActionDialog("unarchive", row)}
         onEditNotes={handleOpenEditNotes}
         onViewHistory={handleViewHistory}
+        onViewDetails={(row) => {
+          setDetailIp(row);
+          setIsDetailOpen(true);
+        }}
       />
 
       {/* Pagination Controls */}
       {totalCount > pageSize && (
         <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
           <span>
-            عرض الصفحة <strong>{page}</strong> من <strong>{liveTotalPages || 1}</strong> (إجمالي {totalCount} عنوان)
+            عرض الصفحة <strong>{page}</strong> من <strong>{liveTotalPages || 1}</strong> (إجمالي{" "}
+            {totalCount} عنوان)
           </span>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted disabled:opacity-40 transition-colors"
+              className="h-8 px-3 text-xs"
             >
               <ChevronRight className="size-3.5" />
               <span>السابق</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={page >= (liveTotalPages || 1)}
               onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted disabled:opacity-40 transition-colors"
+              className="h-8 px-3 text-xs"
             >
               <span>التالي</span>
               <ChevronLeft className="size-3.5" />
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {/* Create / Edit Notes Dialog */}
-      <IpForm
-        key={`${formMode}-${selectedIp?.id ?? "new"}-${isFormOpen ? "open" : "closed"}`}
-        isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
-        onSubmit={handleFormSubmit}
-        mode={formMode}
-        initialValues={
-          selectedIp
-            ? { address: selectedIp.address, notes: selectedIp.notes ?? "" }
-            : undefined
-        }
-        isSubmitting={createMutation.isPending || updateMutation.isPending}
-        errorMessage={formError}
+      {canManage && (
+        <IpForm
+          key={`${formMode}-${selectedIp?.id ?? "new"}-${isFormOpen ? "open" : "closed"}`}
+          isOpen={isFormOpen}
+          onClose={() => setIsFormOpen(false)}
+          onSubmit={handleFormSubmit}
+          mode={formMode}
+          initialValues={
+            selectedIp
+              ? { address: selectedIp.address, notes: selectedIp.notes ?? "" }
+              : undefined
+          }
+          isSubmitting={createMutation.isPending || updateMutation.isPending}
+          errorMessage={formError}
+        />
+      )}
+
+      {/* Action Confirmation Dialog (Reserve / Release / Archive / Unarchive) */}
+      {canManage && (
+        <IpActionDialog
+          key={`${actionDialog.action ?? "none"}-${actionDialog.ip?.id ?? "none"}-${actionDialog.isOpen ? "open" : "closed"}`}
+          isOpen={actionDialog.isOpen}
+          onClose={() =>
+            setActionDialog({ isOpen: false, action: null, ip: null, errorMessage: null })
+          }
+          onConfirm={handleConfirmAction}
+          action={actionDialog.action}
+          ip={actionDialog.ip}
+          isSubmitting={
+            reserveMutation.isPending ||
+            releaseMutation.isPending ||
+            archiveMutation.isPending ||
+            unarchiveMutation.isPending
+          }
+          errorMessage={actionDialog.errorMessage}
+        />
+      )}
+
+      {/* Read-only IP Detail Dialog (ADMIN & TECHNICIAN) */}
+      <IpDetailDialog
+        isOpen={isDetailOpen}
+        onClose={() => {
+          setIsDetailOpen(false);
+          setDetailIp(null);
+        }}
+        ip={liveDetailIp ?? detailIp}
+        isLoading={isDetailLoading}
+        isError={isDetailError}
+        error={detailError}
       />
 
       {/* Audit History Dialog (Admin Only) */}
@@ -571,8 +686,11 @@ function IpPreviewContent() {
             setIsHistoryOpen(false);
             setHistoryIp(null);
           }}
-          ipId={historyIp?.id ?? null}
           ipAddress={historyIp?.address}
+          history={historyEntries}
+          isLoading={isHistoryLoading}
+          isError={isHistoryError}
+          error={historyError}
         />
       )}
 
@@ -581,13 +699,16 @@ function IpPreviewContent() {
         <IpImportDialog
           isOpen={isImportOpen}
           onClose={() => setIsImportOpen(false)}
-          onSuccess={() => {
-            refetch();
-            setNotification({
-              type: "success",
-              message: "تم تحديث قائمة العناوين بعد استيراد ملف CSV بنجاح.",
-            });
+          onImport={async (file) => {
+            await ipImport.importFile(file);
           }}
+          jobStatus={ipImport.status}
+          isSubmitting={isImportSubmitting}
+          isTimedOut={ipImport.isTimedOut}
+          errorMessage={ipImport.error}
+          result={importResult}
+          onRetryPolling={ipImport.retryPolling}
+          onReset={ipImport.reset}
         />
       )}
     </div>

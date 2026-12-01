@@ -3,9 +3,11 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import cookieParser from 'cookie-parser';
 import argon2 from 'argon2';
+import ExcelJS from 'exceljs';
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { getQueueToken } from '@nestjs/bullmq';
 import { AppModule } from '../src/app.module.js';
+import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
 import { DRIZZLE } from '../src/database/database.module.js';
@@ -22,7 +24,7 @@ import {
   type AttendanceRecord,
 } from '../src/database/schema/index.js';
 
-const ADMIN_ID = '11111111-1111-4111-8111-111111111111';
+const ADMIN_ID = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
 const TECH_ID = '22222222-2222-4222-8222-222222222222';
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333';
 const PASSWORD = 'securePassword123';
@@ -38,6 +40,8 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
   let fakeStorage: FakeStorageService;
   let adminToken: string;
   let techToken: string;
+  let reportsQueueAddSpy: ReturnType<typeof vi.fn>;
+  let workerDbStub: unknown;
 
   const ATT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -178,7 +182,19 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
     };
 
     const redisStub = {
-      eval: vi.fn(async () => 0),
+      eval: vi.fn(async (script: string, _numKeys: number, key: string, userId: string) => {
+        if (!script.includes('local tokenIds')) return 0;
+        const generationKey = `rt:user_generation:${userId}`;
+        redisKeys.set(generationKey, String(Number(redisKeys.get(generationKey) ?? 0) + 1));
+        const tokens = [...(redisZsets.get(key)?.keys() ?? [])];
+        for (const token of tokens) {
+          redisKeys.delete(`rt:token:${token}`);
+          redisKeys.delete(`rt:token_generation:${token}`);
+          redisKeys.set(`rv:${token}`, userId);
+        }
+        redisZsets.delete(key);
+        return tokens.length;
+      }),
       set: vi.fn(async (key: string, value: string) => {
         redisKeys.set(key, value);
         return 'OK';
@@ -261,6 +277,7 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       ping: vi.fn(async () => 'PONG'),
     };
 
+    Object.assign(redisStub, { multi: redisStub.pipeline });
     const fixedNow = new Date('2026-10-11T05:30:00.000Z'); // 08:30 Cairo DST time (UTC+3)
     const clockStub = {
       now: vi.fn(() => fixedNow),
@@ -314,21 +331,26 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       select: vi.fn((fields?: { value?: unknown }) => ({
         from: vi.fn((table: unknown) => ({
           innerJoin: vi.fn(() => ({
-            where: vi.fn(async (whereClause?: unknown) => {
+            where: vi.fn((whereClause?: unknown) => {
               const conditions = extractConditions(whereClause);
-              return attendanceStore
+              const matched = attendanceStore
                 .filter((att) => matchesRow(att, conditions))
                 .map((att) => ({
                   record: att,
                   user: usersStore.find((u) => u.id === att.userId)!,
                 }));
+              return Object.assign(Promise.resolve(matched), {
+                orderBy: vi.fn(async () => matched),
+              });
             }),
           })),
           where: vi.fn((whereClause: unknown) => {
             const limitFn = vi.fn(async (count?: number) => {
               const conditions = extractConditions(whereClause);
               const store = getTargetStore(table);
-              const rows = store.filter((item) => matchesRow(item, conditions));
+              const rows = store
+                .filter((item) => matchesRow(item, conditions))
+                .map((item) => ({ ...item }));
               return count !== undefined ? rows.slice(0, count) : rows;
             });
             return {
@@ -387,8 +409,8 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       })),
       update: vi.fn((table: unknown) => ({
         set: vi.fn((vals: Record<string, unknown>) => ({
-          where: vi.fn((whereClause: unknown) => ({
-            returning: vi.fn(async () => {
+          where: vi.fn((whereClause: unknown) => {
+            const applyUpdate = () => {
               const conditions = extractConditions(whereClause);
               const t = table as { _?: { name?: string } } | undefined;
               if (
@@ -408,8 +430,12 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
                 usersStore[usersStore.length - 1];
               if (target) Object.assign(target, vals);
               return [target];
-            }),
-          })),
+            };
+            return {
+              returning: vi.fn(async () => applyUpdate()),
+              then: (resolve: (r: unknown[]) => void) => resolve(applyUpdate()),
+            };
+          }),
         })),
       })),
     };
@@ -435,6 +461,9 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new ResponseInterceptor());
     await app.init();
+
+    reportsQueueAddSpy = reportsQueueStub.add;
+    workerDbStub = dbStub;
 
     // Acquire JWT tokens
     const adminLoginRes = await request(app.getHttpServer())
@@ -566,6 +595,76 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       expect(res.body.data).toHaveProperty('url');
     });
 
+    it('resolves nullable photoUrl across list/detail reads, replacement, and self-read while enforcing ADMIN-only upload', async () => {
+      // Before upload, photoUrl is null on list and detail
+      const initialList = await request(app.getHttpServer())
+        .get('/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const initialTech = initialList.body.data.find((e: { id: string }) => e.id === TECH_ID);
+      expect(initialTech.photoUrl).toBeNull();
+
+      const initialDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(200);
+      expect(initialDetail.body.data.photoUrl).toBeNull();
+
+      // Unauthenticated (401) and non-ADMIN (403) cannot upload
+      const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+      await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .attach('file', validPng, 'photo.png')
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .attach('file', validPng, 'photo.png')
+        .expect(403);
+
+      // ADMIN uploads PNG -> list & detail (including self-read) resolve photoUrl
+      const firstUpload = await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', validPng, 'photo.png')
+        .expect(200);
+      const firstKey = firstUpload.body.data.profilePhotoKey as string;
+      expect(fakeStorage.hasFile(firstKey)).toBe(true);
+
+      const afterFirstDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(200);
+      expect(afterFirstDetail.body.data.profilePhotoKey).toBe(firstKey);
+      expect(afterFirstDetail.body.data.photoUrl).toBe(fakeStorage.getOptimizedUrl(firstKey));
+
+      const afterFirstList = await request(app.getHttpServer())
+        .get('/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const listedTech = afterFirstList.body.data.find((e: { id: string }) => e.id === TECH_ID);
+      expect(listedTech.photoUrl).toBe(fakeStorage.getOptimizedUrl(firstKey));
+
+      // Replacement upload updates photoUrl and deletes previous asset
+      const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+      const secondUpload = await request(app.getHttpServer())
+        .post(`/employees/${TECH_ID}/photo`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', validJpeg, 'replacement.jpg')
+        .expect(200);
+      const secondKey = secondUpload.body.data.profilePhotoKey as string;
+      expect(secondKey).not.toBe(firstKey);
+      expect(fakeStorage.hasFile(firstKey)).toBe(false);
+      expect(fakeStorage.hasFile(secondKey)).toBe(true);
+
+      const afterSecondDetail = await request(app.getHttpServer())
+        .get(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(afterSecondDetail.body.data.photoUrl).toBe(fakeStorage.getOptimizedUrl(secondKey));
+    });
+
     it('revokes refresh tokens when status is changed to INACTIVE', async () => {
       // Seed a refresh session in Redis (O(1) layout: token key + user index
       // sorted set, scored by expiry)
@@ -644,6 +743,47 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
         .expect(400);
 
       expect(res.body.statusCode).toBe(400);
+    });
+
+    it.each(['2026-02-30', '2026-W08-3'])('rejects invalid hire date %s', async (hireDate) => {
+      await request(app.getHttpServer())
+        .post('/employees')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          name: 'Invalid date',
+          email: 'date@example.test',
+          role: 'CS',
+          hireDate,
+        })
+        .expect(400);
+    });
+
+    it('ignores hireDate on employee update so hireDate remains immutable', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/employees/${TECH_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Tech Name Updated', hireDate: '2026-02-28' })
+        .expect(200);
+      expect(response.body.data.name).toBe('Tech Name Updated');
+      expect(response.body.data.hireDate).toBe('2026-01-01');
+    });
+
+    it('accepts and persists null clears for phone and assignedWarehouseId on non-technician update', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/employees/${ADMIN_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ phone: null, assignedWarehouseId: null })
+        .expect(200);
+      expect(response.body.data.phone).toBeNull();
+      expect(response.body.data.assignedWarehouseId).toBeNull();
+    });
+
+    it('rejects self-deactivation with an uppercase employee UUID', async () => {
+      await request(app.getHttpServer())
+        .patch(`/employees/${ADMIN_ID.toUpperCase()}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'INACTIVE', reason: 'Test' })
+        .expect(400);
     });
 
     it('rejects a phone number longer than varchar(30) with 400 (SEC-07)', async () => {
@@ -790,6 +930,25 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       expect(res.body.error.code).toBe('CHECK_OUT_BEFORE_CHECK_IN');
     });
 
+    it.each(['checkInAt', 'checkOutAt'])('rejects a calendar-invalid %s', async (field) => {
+      await request(app.getHttpServer())
+        .patch(`/attendance/${ATT_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ [field]: '2026-02-30T12:00:00Z', overrideReason: 'Correction' })
+        .expect(400);
+    });
+
+    it.each(['checkInAt', 'checkOutAt'])(
+      'rejects an unparseable ISO week date in %s',
+      async (field) => {
+        await request(app.getHttpServer())
+          .patch(`/attendance/${ATT_ID}`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ [field]: '2026-W08-3', overrideReason: 'Correction' })
+          .expect(400);
+      },
+    );
+
     it('overrides attendance record with reason under ADMIN role (200)', async () => {
       const res = await request(app.getHttpServer())
         .patch(`/attendance/${ATT_ID}`)
@@ -816,6 +975,17 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       expect(res.body.data).toHaveProperty('jobId');
       expect(res.body.data.jobId).toBe('report-attendance-981247');
     });
+
+    it.each(['2026-02-30', '2026-W08-3'])(
+      'rejects invalid report calendar date %s',
+      async (from) => {
+        await request(app.getHttpServer())
+          .get('/attendance/report')
+          .query({ from, to: '2026-03-01' })
+          .set('Authorization', `Bearer ${adminToken}`)
+          .expect(400);
+      },
+    );
 
     it('queries report job status via GET /jobs/:id (200)', async () => {
       const res = await request(app.getHttpServer())
@@ -845,6 +1015,40 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
       expect(res.body.data.error).toBe('Report generation failed');
       expect(JSON.stringify(res.body)).not.toContain('ECONNREFUSED');
       expect(JSON.stringify(res.body)).not.toContain('attendance_records');
+    });
+
+    it('exports an Excel attendance report whose row agrees with the overridden record', async () => {
+      await request(app.getHttpServer())
+        .patch(`/attendance/${ATT_ID}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          status: 'ON_TIME',
+          overrideReason: 'Biometric scanner maintenance verified',
+        })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .get('/attendance/report')
+        .query({ from: '2026-10-10', to: '2026-10-10' })
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(202);
+
+      const enqueuedPayload = reportsQueueAddSpy.mock.calls.at(-1)?.[1];
+      const worker = new AttendanceReportWorker(workerDbStub as never, fakeStorage);
+      const result = await worker.process({ data: enqueuedPayload } as never);
+
+      const publicId = result.downloadUrl.replace('https://fake-storage.local/', '');
+      const stored = fakeStorage.getFile(publicId);
+      expect(stored).toBeDefined();
+
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(stored!.buffer as unknown as ArrayBuffer);
+      const sheet = wb.getWorksheet('Attendance Report');
+      expect(sheet?.rowCount).toBe(2);
+      const row = sheet?.getRow(2);
+      expect(row?.getCell(1).value).toBe('Technician Ali');
+      expect(row?.getCell(8).value).toBe('ON_TIME');
+      expect(row?.getCell(10).value).toBe('Biometric scanner maintenance verified');
     });
   });
 });

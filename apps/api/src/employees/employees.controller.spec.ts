@@ -101,6 +101,7 @@ describe('EmployeesController', () => {
         expect(raw.department).toBeUndefined();
         expect(raw.salary).toBeUndefined();
         expect(raw.profilePhotoKey).toBeUndefined();
+        expect(raw.photoUrl).toBeUndefined();
       }
     });
   });
