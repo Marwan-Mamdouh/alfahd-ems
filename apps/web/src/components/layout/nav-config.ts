@@ -94,7 +94,6 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/ip-management",
         icon: "Network",
         permission: "ips.view",
-        comingSoon: true,
       },
     ],
   },

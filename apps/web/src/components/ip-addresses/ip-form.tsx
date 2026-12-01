@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { IpDialogShell } from "./ip-dialog-shell";
+import { IPV4_REGEX, validateIpv4Host } from "./ip-adapters";
 import type { IpFormValues } from "./types";
+
+export { IPV4_REGEX, validateIpv4Host };
 
 export interface IpFormProps {
   isOpen: boolean;
@@ -16,26 +19,6 @@ export interface IpFormProps {
   initialValues?: { address?: string; notes?: string };
   isSubmitting?: boolean;
   errorMessage?: string | null;
-}
-
-export const IPV4_REGEX =
-  /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
-
-export function validateIpv4Host(address: string): string | null {
-  const trimmed = address.trim();
-  if (!trimmed) {
-    return "عنوان IP مطلوب";
-  }
-  if (trimmed.includes("/")) {
-    return "لا يُسمح بنطاقات CIDR، أدخل عنوان IPv4 فردي فقط (بدون /)";
-  }
-  if (trimmed.includes(":")) {
-    return "لا يُسمح بعناوين IPv6، أدخل عنوان IPv4 صالح فقط";
-  }
-  if (!IPV4_REGEX.test(trimmed)) {
-    return "يجب إدخال عنوان IPv4 صالح (مثال: 192.168.1.50) بحيث لا تتجاوز أي خانة 255";
-  }
-  return null;
 }
 
 export function IpForm({

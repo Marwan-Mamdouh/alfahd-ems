@@ -11,6 +11,7 @@ export interface UseJobPollingOptions {
   enabled?: boolean;
   pollIntervalMs?: number;
   timeoutMs?: number;
+  fetchStatusFn?: (jobId: string) => Promise<JobStatusResponseDto>;
   onSuccess?: (job: JobStatusResponseDto) => void;
   onError?: (error: string) => void;
 }
@@ -33,6 +34,7 @@ export function useJobPolling({
   enabled = true,
   pollIntervalMs = 2_000,
   timeoutMs = 120_000,
+  fetchStatusFn = fetchJobStatus,
   onSuccess,
   onError,
 }: UseJobPollingOptions): UseJobPollingResult {
@@ -40,6 +42,16 @@ export function useJobPolling({
   const startTimeRef = useRef<number | null>(null);
   const completedHandledRef = useRef<string | null>(null);
   const failedHandledRef = useRef<string | null>(null);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  }, [onSuccess]);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   // Derived timeout state tied strictly to current jobId
   const isTimedOut = Boolean(jobId && timedOutJobId === jobId);
@@ -55,7 +67,7 @@ export function useJobPolling({
 
   const query = useQuery({
     queryKey: queryKeys.jobs.status(jobId ?? ""),
-    queryFn: () => fetchJobStatus(jobId!),
+    queryFn: () => fetchStatusFn(jobId!),
     enabled: isEnabled,
     refetchInterval: (q) => {
       if (!isEnabled || isTimedOut) return false;
@@ -81,23 +93,28 @@ export function useJobPolling({
   const status = job?.status ?? null;
   const isCompleted = status === "COMPLETED";
   const isFailed = status === "FAILED";
-  const isPolling = isEnabled && !isTimedOut && (status === "QUEUED" || status === "RUNNING");
+  const isPolling =
+    isEnabled &&
+    !isTimedOut &&
+    !isCompleted &&
+    !isFailed &&
+    (status === "QUEUED" || status === "RUNNING" || (status === null && !query.error));
 
   // Handle completion callback once per jobId
   useEffect(() => {
     if (isCompleted && job && completedHandledRef.current !== job.id) {
       completedHandledRef.current = job.id;
-      onSuccess?.(job);
+      onSuccessRef.current?.(job);
     }
-  }, [isCompleted, job, onSuccess]);
+  }, [isCompleted, job]);
 
   // Handle failure callback once per jobId
   useEffect(() => {
     if (isFailed && job && failedHandledRef.current !== job.id) {
       failedHandledRef.current = job.id;
-      onError?.(job.error || "Job failed");
+      onErrorRef.current?.(job.error || "Job failed");
     }
-  }, [isFailed, job, onError]);
+  }, [isFailed, job]);
 
   // Handle polling timeout error
   useEffect(() => {
@@ -107,11 +124,13 @@ export function useJobPolling({
       if (jobId) {
         setTimedOutJobId(jobId);
       }
-      onError?.("استغرقت معالجة الطلب وقتاً أطول من المتوقع (120 ثانية). يمكنك إعادة التحقق من الحالة.");
+      onErrorRef.current?.(
+        "استغرقت معالجة الطلب وقتاً أطول من المتوقع (120 ثانية). يمكنك إعادة التحقق من الحالة."
+      );
     }, timeoutMs);
 
     return () => clearTimeout(timer);
-  }, [isEnabled, isCompleted, isFailed, isTimedOut, timeoutMs, jobId, onError]);
+  }, [isEnabled, isCompleted, isFailed, isTimedOut, timeoutMs, jobId]);
 
   const retryPolling = useCallback(() => {
     startTimeRef.current = Date.now();
