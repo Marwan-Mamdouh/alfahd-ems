@@ -125,6 +125,7 @@ Updates profile metadata.
   "name": "Ahmed Mostafa Updated",
   "department": "TECHNICAL",
   "phone": "+201099999999",
+  "hireDate": "2026-01-15",
   "assignedWarehouseId": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
 }
 ```
@@ -300,7 +301,7 @@ Enqueues background Excel generation job.
 ```json
 {
   "data": {
-    "jobId": "report-attendance-981247"
+    "jobId": "550e8400-e29b-41d4-a716-446655440000"
   }
 }
 ```
@@ -315,7 +316,7 @@ Queries asynchronous job status.
 ```json
 {
   "data": {
-    "id": "report-attendance-981247",
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "status": "COMPLETED",
     "downloadUrl": "https://res.cloudinary.com/.../reports/attendance_20261011.xlsx",
     "error": null

@@ -151,6 +151,19 @@ describe('UsersService', () => {
 
       expect(sessionServiceMock.revokeAllSessions).not.toHaveBeenCalled();
     });
+
+    it('rejects self-deactivation with differently cased identifiers', async () => {
+      await expect(service.update('USER-1', { isActive: false }, 'user-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.deactivate('USER-1', 'user-1')).rejects.toThrow(BadRequestException);
+      expect(sessionServiceMock.revokeAllSessions).not.toHaveBeenCalled();
+    });
+
+    it('revokes sessions for the persisted ID even when request casing differs', async () => {
+      await service.update('USER-1', { isActive: false }, 'admin-9');
+      expect(sessionServiceMock.revokeAllSessions).toHaveBeenCalledWith('user-1');
+    });
   });
 
   describe('employee warehouse assignment validation', () => {
@@ -198,6 +211,64 @@ describe('UsersService', () => {
           assignedWarehouseId: 'wh-inactive',
         }),
       ).rejects.toThrow('Cannot assign employee to a deactivated warehouse');
+    });
+  });
+
+  describe('updateEmployee — null clears and hireDate immutability', () => {
+    it('persists phone: null when clearing phone', async () => {
+      const techUser: User = { ...baseUser, assignedWarehouseId: 'warehouse-123' };
+      dbMock.select = vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([techUser]),
+          })),
+        })),
+      }));
+
+      await service.updateEmployee('user-1', { phone: null });
+
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ phone: null }));
+    });
+
+    it('persists assignedWarehouseId: null for non-technician employees', async () => {
+      const csUser: User = { ...baseUser, role: Role.CS, department: 'CUSTOMER_SERVICE' };
+      dbMock.select = vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([csUser]),
+          })),
+        })),
+      }));
+
+      await service.updateEmployee('user-1', { assignedWarehouseId: null });
+
+      expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ assignedWarehouseId: null }));
+    });
+
+    it('rejects assignedWarehouseId: null for TECHNICIAN employees', async () => {
+      await expect(service.updateEmployee('user-1', { assignedWarehouseId: null })).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('never writes hireDate even if supplied on updateEmployee at runtime', async () => {
+      const techUser: User = { ...baseUser, assignedWarehouseId: 'warehouse-123' };
+      dbMock.select = vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn().mockResolvedValue([techUser]),
+          })),
+        })),
+      }));
+
+      await service.updateEmployee('user-1', {
+        name: 'Updated Name',
+        hireDate: '2026-05-01',
+      } as Parameters<typeof service.updateEmployee>[1]);
+
+      const persistedUpdates = setSpy.mock.calls[0][0] as Record<string, unknown>;
+      expect(persistedUpdates.name).toBe('Updated Name');
+      expect('hireDate' in persistedUpdates).toBe(false);
     });
   });
 });

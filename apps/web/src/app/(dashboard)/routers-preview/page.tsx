@@ -6,8 +6,6 @@ import {
   ArrowRight,
   Boxes,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   PackageCheck,
   Plus,
   Router as RouterIcon,
@@ -48,7 +46,6 @@ import type {
   RouterAssignmentFormValues,
   RouterTransitionFormValues,
   RouterConditionFormValues,
-  RouterReportJobState,
 } from "@/components/routers/types";
 
 const STATUS_OPTIONS: {
@@ -73,6 +70,7 @@ const inputClass =
 function RouterPreviewContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
+  const isAdmin = userRole === Role.ADMIN;
   const isAuthorizedToManage = userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
 
   // Filter & Pagination State
@@ -111,7 +109,6 @@ function RouterPreviewContent() {
   const {
     routers: liveRouters,
     total: totalRoutersCount,
-    totalPages,
     isLoading: isRoutersLoading,
     error: routersError,
     refetch: refetchRouters,
@@ -171,30 +168,6 @@ function RouterPreviewContent() {
   const [selectedRouterId, setSelectedRouterId] = useState<string | null>(null);
 
   const [notification, setNotification] = useState<string | null>(null);
-  const [reportJob, setReportJob] = useState<RouterReportJobState | null>(null);
-  const [isExporting, setIsExporting] = useState(false);
-
-  const handleExportReport = async () => {
-    setIsExporting(true);
-    setReportJob({ status: "QUEUED" });
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      setReportJob({ status: "RUNNING", progress: 60 });
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      setReportJob({
-        status: "COMPLETED",
-        progress: 100,
-        downloadUrl: "/api/routers/export/download",
-      });
-    } catch {
-      setReportJob({
-        status: "FAILED",
-        error: "فشل طلب تصدير تقرير أجهزة الراوتر.",
-      });
-    } finally {
-      setIsExporting(false);
-    }
-  };
 
   const selectedRouter = useMemo(
     () => routers.find((router) => router.id === selectedRouterId) ?? null,
@@ -500,15 +473,9 @@ function RouterPreviewContent() {
             </select>
           </div>
 
-          {/* Export Report Control */}
+          {/* Export Report Control (ADMIN only; container wires POST /routers/export + GET /jobs/:id + authenticated download) */}
           <div className="rounded-xl border bg-muted/20 p-4">
-            <RouterReportControl
-              job={reportJob}
-              canExport={isAuthorizedToManage}
-              isExporting={isExporting}
-              onExport={handleExportReport}
-              onReset={() => setReportJob(null)}
-            />
+            <RouterReportControl canExport={isAdmin} />
           </div>
 
           <p className="text-sm text-muted-foreground">
@@ -521,38 +488,11 @@ function RouterPreviewContent() {
             error={routersError ? new Error(routersError) : null}
             onRetry={refetchRouters}
             onRouterClick={openDetails}
+            page={currentPage}
+            pageSize={20}
+            total={totalRoutersCount}
+            onPageChange={setCurrentPage}
           />
-
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-4">
-              <span className="text-xs text-muted-foreground">
-                صفحة {currentPage} من {Math.max(totalPages, 1)} (إجمالي {totalRoutersCount} جهاز)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                  disabled={currentPage <= 1 || isRoutersLoading}
-                  className="inline-flex items-center gap-1 rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                  aria-label="الصفحة السابقة"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                  السابق
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-                  disabled={currentPage >= totalPages || isRoutersLoading}
-                  className="inline-flex items-center gap-1 rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                  aria-label="الصفحة التالية"
-                >
-                  التالي
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          )}
         </section>
       )}
 
@@ -607,7 +547,16 @@ function RouterPreviewContent() {
         <div className="space-y-6">
           <RouterDetail
             router={selectedRouter}
-            canManage={isAuthorizedToManage}
+            capabilities={{
+              assign: isAuthorizedToManage,
+              transition: isAuthorizedToManage,
+              updateCondition: isAuthorizedToManage,
+              export: isAdmin,
+              viewHistory: isAuthorizedToManage,
+            }}
+            assignments={{ items: [] }}
+            conditionHistory={{ items: [] }}
+            statusHistory={{ items: [] }}
             onBack={backToList}
             onAssign={() => openAssign(selectedRouter.id)}
             onTransition={() => setIsTransitionOpen(true)}

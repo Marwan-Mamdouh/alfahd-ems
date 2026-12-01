@@ -4,54 +4,65 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowRightLeft,
-  Building2,
   CheckCircle2,
   MapPin,
-  UserRound,
   UserRoundPlus,
   Wrench,
 } from "lucide-react";
 
-import { STATUS_CONFIG, CONDITION_CONFIG } from "./router-table";
+import {
+  ROUTER_CONDITION_CONFIG,
+  ROUTER_STATUS_CONFIG,
+  RouterCustodyDisplay,
+  formatRouterDate,
+  formatRouterLocation,
+} from "./router-display";
 import { RouterTripleAudit } from "./router-triple-audit";
-import type { RouterRow } from "./types";
+import type {
+  RouterAssignmentItem,
+  RouterAuditFeedState,
+  RouterCapabilities,
+  RouterConditionHistoryItem,
+  RouterRow,
+  RouterStatusHistoryItem,
+} from "./types";
 
 export interface RouterDetailProps {
   router: RouterRow;
-  canManage?: boolean;
+  capabilities?: Partial<RouterCapabilities>;
+  assignments?: RouterAuditFeedState<RouterAssignmentItem>;
+  conditionHistory?: RouterAuditFeedState<RouterConditionHistoryItem>;
+  statusHistory?: RouterAuditFeedState<RouterStatusHistoryItem>;
   onAssign?: () => void;
   onTransition?: () => void;
   onUpdateCondition?: () => void;
   onBack?: () => void;
 }
 
-function formatDate(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return new Intl.DateTimeFormat("ar-EG", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "Africa/Cairo",
-  }).format(date);
-}
-
 export function RouterDetail({
   router,
-  canManage = true,
+  capabilities,
+  assignments,
+  conditionHistory,
+  statusHistory,
   onAssign,
   onTransition,
   onUpdateCondition,
   onBack,
 }: RouterDetailProps) {
-  const statusConfig = STATUS_CONFIG[router.status] ?? {
+  const canAssign = capabilities?.assign === true;
+  const canTransition = capabilities?.transition === true;
+  const canUpdateCondition = capabilities?.updateCondition === true;
+  const canViewHistory = capabilities?.viewHistory !== false;
+
+  const statusConfig = ROUTER_STATUS_CONFIG[router.status] ?? {
     label: router.status,
     className: "border-gray-200 bg-gray-50 text-gray-700",
   };
 
-  const conditionConfig = CONDITION_CONFIG[router.physicalCondition] ?? {
+  const conditionConfig = ROUTER_CONDITION_CONFIG[router.physicalCondition] ?? {
     label: router.physicalCondition,
+    auditLabel: router.physicalCondition,
     icon: CheckCircle2,
     className: "text-gray-700 bg-gray-50 border-gray-200",
   };
@@ -80,7 +91,7 @@ export function RouterDetail({
           )}
 
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h1 className="font-mono text-2xl font-bold tracking-tight text-foreground" dir="ltr">
                 {router.serialNumber}
               </h1>
@@ -92,7 +103,7 @@ export function RouterDetail({
               <span
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-medium ${conditionConfig.className}`}
               >
-                <ConditionIcon className="h-3.5 w-3.5" />
+                <ConditionIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 {conditionConfig.label}
               </span>
             </div>
@@ -104,47 +115,44 @@ export function RouterDetail({
         </div>
 
         {/* Action Buttons */}
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Assign button only enabled if eligible */}
-            {isEligibleForAssignment && onAssign && (
-              <button
-                type="button"
-                onClick={onAssign}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 transition-colors"
-              >
-                <UserRoundPlus className="h-4 w-4" />
-                صرف وتخصيص للفني
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canAssign && isEligibleForAssignment && onAssign && (
+            <button
+              type="button"
+              onClick={onAssign}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-700"
+            >
+              <UserRoundPlus className="h-4 w-4" aria-hidden="true" />
+              صرف وتخصيص للفني
+            </button>
+          )}
 
-            {!isTerminal && (
-              <>
-                {onTransition && (
-                  <button
-                    type="button"
-                    onClick={onTransition}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium hover:bg-muted transition-colors"
-                  >
-                    <ArrowRightLeft className="h-4 w-4" />
-                    تغيير حالة الدورة
-                  </button>
-                )}
+          {!isTerminal && (
+            <>
+              {canTransition && onTransition && (
+                <button
+                  type="button"
+                  onClick={onTransition}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted"
+                >
+                  <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                  تغيير حالة الدورة
+                </button>
+              )}
 
-                {onUpdateCondition && (
-                  <button
-                    type="button"
-                    onClick={onUpdateCondition}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium hover:bg-muted transition-colors"
-                  >
-                    <Wrench className="h-4 w-4" />
-                    تعديل الحالة والموقع
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
+              {canUpdateCondition && onUpdateCondition && (
+                <button
+                  type="button"
+                  onClick={onUpdateCondition}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted"
+                >
+                  <Wrench className="h-4 w-4" aria-hidden="true" />
+                  تعديل الحالة والموقع
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Terminal State Warning Banner */}
@@ -153,7 +161,7 @@ export function RouterDetail({
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
             <div>
-              <p className="font-semibold text-sm">حالة نهائية غير قابلة للتغيير</p>
+              <p className="text-sm font-semibold">حالة نهائية غير قابلة للتغيير</p>
               <p className="mt-1 text-xs leading-relaxed">
                 هذا الجهاز مسجل في حالة نهائية ({statusConfig.label}). بموجب قواعد الحوكمة والرقابة المعتمدة، لا يمكن نقل عهدته أو تغيير حالته أو تعديل موقعه.
               </p>
@@ -168,7 +176,7 @@ export function RouterDetail({
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
-              <p className="font-semibold text-sm">الجهاز غير مؤهل للصرف الميداني</p>
+              <p className="text-sm font-semibold">الجهاز غير مؤهل للصرف الميداني</p>
               <p className="mt-1 text-xs leading-relaxed">
                 {router.physicalCondition !== "SERVICEABLE"
                   ? `الحالة الفيزيائية الحالية للجهاز (${conditionConfig.label}) تمنع صرفه للفني. يجب صيانة الجهاز والتأكد من سلامته أولاً.`
@@ -200,7 +208,7 @@ export function RouterDetail({
             <span
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${conditionConfig.className}`}
             >
-              <ConditionIcon className="h-3.5 w-3.5" />
+              <ConditionIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {conditionConfig.label}
             </span>
           </div>
@@ -210,8 +218,14 @@ export function RouterDetail({
         <div className="rounded-xl border bg-card p-4">
           <span className="text-xs text-muted-foreground">3. الموقع الفيزيائي (Location)</span>
           <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <MapPin className="h-4 w-4 text-muted-foreground" />
-            {router.warehouseName || router.externalLocation || "غير محدد"}
+            <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>
+              {formatRouterLocation({
+                warehouseName: router.warehouseName,
+                warehouseId: router.warehouseId,
+                externalLocation: router.externalLocation,
+              })}
+            </span>
           </div>
         </div>
 
@@ -219,24 +233,13 @@ export function RouterDetail({
         <div className="rounded-xl border bg-card p-4">
           <span className="text-xs text-muted-foreground">4. العهدة الحالية (Custody)</span>
           <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            {!router.currentHolderType ? (
-              <span className="text-muted-foreground font-normal">بدون عهدة</span>
-            ) : router.currentHolderType === "WAREHOUSE" ? (
-              <>
-                <Building2 className="h-4 w-4 text-teal-600" />
-                عهدة المخزن ({router.warehouseName ?? "المخزن"})
-              </>
-            ) : router.currentHolderType === "TECHNICIAN" ? (
-              <>
-                <UserRound className="h-4 w-4 text-blue-600" />
-                {router.currentHolderName ?? `فني (${router.currentHolderId?.slice(0, 8)})`}
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4 text-purple-600" />
-                مركب لدى عميل
-              </>
-            )}
+            <RouterCustodyDisplay
+              holderType={router.currentHolderType}
+              holderId={router.currentHolderId}
+              holderName={router.currentHolderName}
+              warehouseName={router.warehouseName}
+              warehouseId={router.warehouseId}
+            />
           </div>
         </div>
       </div>
@@ -244,10 +247,12 @@ export function RouterDetail({
       {/* Additional Details & Notes */}
       <div className="rounded-xl border bg-card p-5">
         <h3 className="text-sm font-bold text-foreground">بيانات إضافية</h3>
-        <dl className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3 text-xs">
+        <dl className="mt-3 grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
           <div>
             <dt className="text-muted-foreground">تاريخ التسجيل بالنظام:</dt>
-            <dd className="mt-1 font-semibold text-foreground">{formatDate(router.createdAt)}</dd>
+            <dd className="mt-1 font-semibold text-foreground">
+              {formatRouterDate(router.createdAt, { month: "long" })}
+            </dd>
           </div>
           <div>
             <dt className="text-muted-foreground">كتالوج الصنف:</dt>
@@ -255,7 +260,7 @@ export function RouterDetail({
           </div>
           <div>
             <dt className="text-muted-foreground">ملاحظات تشغيلية:</dt>
-            <dd className="mt-1 text-foreground leading-relaxed">
+            <dd className="mt-1 leading-relaxed text-foreground">
               {router.notes || "لا توجد ملاحظات مسجلة."}
             </dd>
           </div>
@@ -271,7 +276,13 @@ export function RouterDetail({
           </p>
         </div>
 
-        <RouterTripleAudit routerId={router.id} />
+        <RouterTripleAudit
+          key={router.id}
+          assignments={assignments}
+          conditionHistory={conditionHistory}
+          statusHistory={statusHistory}
+          canView={canViewHistory}
+        />
       </div>
     </div>
   );

@@ -1,7 +1,8 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-
+import { DEPARTMENTS, type AttendanceStatus, type Department } from "@alfahd/types";
+import { DEPARTMENT_LABELS } from "@/core/auth/employee-labels";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -11,11 +12,23 @@ export interface AttendanceFiltersValue {
   dateTo: string;
   department: string;
   status: string;
+  employeeId?: string;
+}
+
+export interface AttendanceEmployeeOption {
+  id: string;
+  name: string;
 }
 
 interface AttendanceFiltersProps {
   value: AttendanceFiltersValue;
   onChange: (value: AttendanceFiltersValue) => void;
+  /** Hide free-text search in production where `GET /attendance` filters by `employee_id`. */
+  hideSearch?: boolean;
+  /** Optional employee selector options (`employee_id` filter). */
+  employees?: readonly AttendanceEmployeeOption[];
+  /** Optional callback to reset filters cleanly. */
+  onReset?: () => void;
 }
 
 export const EMPTY_ATTENDANCE_FILTERS: AttendanceFiltersValue = {
@@ -24,18 +37,17 @@ export const EMPTY_ATTENDANCE_FILTERS: AttendanceFiltersValue = {
   dateTo: "",
   department: "",
   status: "",
+  employeeId: "",
 };
 
-// Temporary department values until confirmed
-// with the backend and client.
-const DEPARTMENTS = [
-  { value: "WAREHOUSE", label: "المخازن" },
-  { value: "TECHNICAL", label: "القسم الفني" },
-  { value: "CUSTOMER_SERVICE", label: "خدمة العملاء" },
-  { value: "MANAGEMENT", label: "الإدارة" },
-];
+const DEPARTMENT_OPTIONS: readonly { value: Department; label: string }[] = DEPARTMENTS.map(
+  (dept) => ({
+    value: dept,
+    label: DEPARTMENT_LABELS[dept],
+  })
+);
 
-const STATUSES = [
+const STATUS_OPTIONS: readonly { value: AttendanceStatus; label: string }[] = [
   { value: "ON_TIME", label: "في الموعد" },
   { value: "LATE", label: "متأخر" },
 ];
@@ -43,7 +55,13 @@ const STATUSES = [
 const fieldClass =
   "h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
+export function AttendanceFilters({
+  value,
+  onChange,
+  hideSearch = false,
+  employees,
+  onReset,
+}: AttendanceFiltersProps) {
   function update(field: keyof AttendanceFiltersValue, newValue: string) {
     onChange({
       ...value,
@@ -51,32 +69,67 @@ export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
     });
   }
 
-  const hasActiveFilters = Object.values(value).some(Boolean);
+  const hasActiveFilters = Boolean(
+    value.search ||
+      value.dateFrom ||
+      value.dateTo ||
+      value.department ||
+      value.status ||
+      value.employeeId
+  );
 
   const hasInvalidDateRange = Boolean(
     value.dateFrom && value.dateTo && value.dateFrom > value.dateTo
   );
 
   function clearFilters() {
-    onChange({ ...EMPTY_ATTENDANCE_FILTERS });
+    if (onReset) {
+      onReset();
+    } else {
+      onChange({ ...EMPTY_ATTENDANCE_FILTERS });
+    }
   }
 
   return (
     <div className="space-y-4" dir="rtl">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {/* Search */}
-        <div className="relative">
-          <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+        {/* Search (preview mode) or Employee selector (production mode) */}
+        {!hideSearch ? (
+          <div className="relative">
+            <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
 
-          <Input
-            type="search"
-            value={value.search}
-            onChange={(event) => update("search", event.target.value)}
-            placeholder="بحث باسم الموظف..."
-            aria-label="البحث عن موظف"
-            className="pr-9"
-          />
-        </div>
+            <Input
+              type="search"
+              value={value.search}
+              onChange={(event) => update("search", event.target.value)}
+              placeholder="بحث باسم الموظف..."
+              aria-label="البحث عن موظف"
+              className="pr-9"
+            />
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="attendance-employee-filter"
+              className="mb-1 block text-xs text-muted-foreground"
+            >
+              الموظف
+            </label>
+            <select
+              id="attendance-employee-filter"
+              value={value.employeeId ?? ""}
+              onChange={(event) => update("employeeId", event.target.value)}
+              className={fieldClass}
+            >
+              <option value="">كل الموظفين</option>
+              {(employees ?? []).map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Date from */}
         <div className="relative">
@@ -91,7 +144,6 @@ export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
             id="attendance-date-from"
             type="date"
             value={value.dateFrom}
-            max={value.dateTo || undefined}
             onChange={(event) => update("dateFrom", event.target.value)}
             className={fieldClass}
           />
@@ -107,7 +159,6 @@ export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
             id="attendance-date-to"
             type="date"
             value={value.dateTo}
-            min={value.dateFrom || undefined}
             onChange={(event) => update("dateTo", event.target.value)}
             className={fieldClass}
           />
@@ -130,7 +181,7 @@ export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
           >
             <option value="">كل الأقسام</option>
 
-            {DEPARTMENTS.map((department) => (
+            {DEPARTMENT_OPTIONS.map((department) => (
               <option key={department.value} value={department.value}>
                 {department.label}
               </option>
@@ -152,7 +203,7 @@ export function AttendanceFilters({ value, onChange }: AttendanceFiltersProps) {
           >
             <option value="">كل الحالات</option>
 
-            {STATUSES.map((status) => (
+            {STATUS_OPTIONS.map((status) => (
               <option key={status.value} value={status.value}>
                 {status.label}
               </option>

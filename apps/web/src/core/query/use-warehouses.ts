@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchWarehouses,
+  fetchAllWarehouses,
   fetchWarehouseById,
   createWarehouse,
   updateWarehouse,
@@ -45,6 +46,28 @@ export function useWarehouses(
     page: query.data?.page ?? 1,
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    error: query.error instanceof Error ? query.error.message : null,
+    refetch: query.refetch,
+  };
+}
+
+/**
+ * Hook to fetch every warehouse for selectors and resolved names. Loading and
+ * error state are returned so callers never mistake a failed lookup for an
+ * empty option list.
+ */
+export function useAllWarehouses(options?: UseWarehousesOptions) {
+  const query = useQuery({
+    queryKey: queryKeys.warehouses.allOptions(),
+    queryFn: () => fetchAllWarehouses(),
+    enabled: options?.enabled ?? true,
+    staleTime: 30_000,
+  });
+
+  return {
+    warehouses: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,

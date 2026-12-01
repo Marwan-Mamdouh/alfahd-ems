@@ -1,49 +1,53 @@
 "use client";
 
+import {
+  DEPARTMENTS,
+  Role,
+  USER_STATUSES,
+  type Department,
+  type UserStatus,
+} from "@alfahd/types";
 import { Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
+import { roleLabel } from "@/core/auth/role-labels";
 
 export interface EmployeeFiltersValue {
   search: string;
-  department: string;
-  role: string;
-  status: string;
+  department: Department | "";
+  role: Role | "";
+  status: UserStatus | "";
 }
 
 interface EmployeeFiltersProps {
   value: EmployeeFiltersValue;
   onChange: (value: EmployeeFiltersValue) => void;
+  hasExtraFilters?: boolean;
+  onReset?: () => void;
 }
 
-const DEPARTMENTS = [
-  { value: "WAREHOUSE", label: "المخازن" },
-  { value: "TECHNICAL", label: "الفنيون" },
-  { value: "CUSTOMER_SERVICE", label: "خدمة العملاء" },
-  { value: "MANAGEMENT", label: "الإدارة" },
-];
-
-const ROLES = [
-  { value: "ADMIN", label: "مدير النظام" },
-  { value: "WAREHOUSE_STAFF", label: "موظف مخزن" },
-  { value: "CS", label: "خدمة العملاء" },
-  { value: "TECHNICIAN", label: "فني" },
-];
-
-const STATUSES = [
-  { value: "ACTIVE", label: "نشط" },
-  { value: "INACTIVE", label: "غير نشط" },
-];
-
-export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
-  const update = (field: keyof EmployeeFiltersValue, newValue: string) => {
+export function EmployeeFilters({
+  value,
+  onChange,
+  hasExtraFilters = false,
+  onReset,
+}: EmployeeFiltersProps) {
+  const update = <K extends keyof EmployeeFiltersValue>(
+    field: K,
+    newValue: EmployeeFiltersValue[K]
+  ) => {
     onChange({ ...value, [field]: newValue });
   };
 
-  const hasFilters = Object.values(value).some(Boolean);
+  const hasFilters = hasExtraFilters || Object.values(value).some(Boolean);
 
   const reset = () => {
+    if (onReset) {
+      onReset();
+      return;
+    }
     onChange({
       search: "",
       department: "",
@@ -72,42 +76,46 @@ export function EmployeeFilters({ value, onChange }: EmployeeFiltersProps) {
 
         <select
           value={value.department}
-          onChange={(event) => update("department", event.target.value)}
+          onChange={(event) =>
+            update("department", event.target.value as EmployeeFiltersValue["department"])
+          }
           aria-label="تصفية حسب القسم"
           className={selectClass}
         >
           <option value="">كل الأقسام</option>
           {DEPARTMENTS.map((department) => (
-            <option key={department.value} value={department.value}>
-              {department.label}
+            <option key={department} value={department}>
+              {departmentLabel(department)}
             </option>
           ))}
         </select>
 
         <select
           value={value.role}
-          onChange={(event) => update("role", event.target.value)}
+          onChange={(event) => update("role", event.target.value as EmployeeFiltersValue["role"])}
           aria-label="تصفية حسب الدور"
           className={selectClass}
         >
           <option value="">كل الأدوار</option>
-          {ROLES.map((role) => (
-            <option key={role.value} value={role.value}>
-              {role.label}
+          {Object.values(Role).map((role) => (
+            <option key={role} value={role}>
+              {roleLabel(role)}
             </option>
           ))}
         </select>
 
         <select
           value={value.status}
-          onChange={(event) => update("status", event.target.value)}
+          onChange={(event) =>
+            update("status", event.target.value as EmployeeFiltersValue["status"])
+          }
           aria-label="تصفية حسب الحالة"
           className={selectClass}
         >
           <option value="">كل الحالات</option>
-          {STATUSES.map((status) => (
-            <option key={status.value} value={status.value}>
-              {status.label}
+          {USER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {statusLabel(status)}
             </option>
           ))}
         </select>

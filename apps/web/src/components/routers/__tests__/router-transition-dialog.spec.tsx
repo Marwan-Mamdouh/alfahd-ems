@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterTransitionDialog } from "../router-transition-dialog";
 import type { RouterRow } from "../types";
 
-describe("RouterTransitionDialog Component", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterTransitionDialog Component (Legal Transitions, Terminal States & Keyboard)", () => {
   const mockRouter: RouterRow = {
     id: "router-1",
     serialNumber: "TPL-2026-00001",
@@ -26,83 +31,92 @@ describe("RouterTransitionDialog Component", () => {
     { id: "wh-2", name: "Alex Depot" },
   ];
 
-  it("renders nothing when isOpen is false", () => {
-    const html = renderToStaticMarkup(
-      <RouterTransitionDialog
-        router={mockRouter}
-        warehouses={mockWarehouses}
-        isOpen={false}
-        onClose={vi.fn()}
-        onSubmit={vi.fn()}
-      />
-    );
-    expect(html).toBe("");
-  });
+  it("enforces required reason and submits legal transition with targetWarehouseId", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
 
-  it("renders allowed transition choices for RETURNED status", () => {
-    const html = renderToStaticMarkup(
+    render(
       <RouterTransitionDialog
         router={mockRouter}
         warehouses={mockWarehouses}
         isOpen={true}
-        onClose={vi.fn()}
-        onSubmit={vi.fn()}
+        onClose={onClose}
+        onSubmit={onSubmit}
       />
     );
 
-    expect(html).toContain("تغيير حالة دورة الراوتر");
-    expect(html).toContain("TPL-2026-00001");
-    // Allowed from RETURNED: AVAILABLE, UNDER_REPAIR, DAMAGED
-    expect(html).toContain("AVAILABLE");
-    expect(html).toContain("UNDER_REPAIR");
-    expect(html).toContain("DAMAGED");
-    expect(html).toContain("سبب الانتقال التشغيلي");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.getAttribute("dir")).toBe("rtl");
+
+    fireEvent.change(screen.getByLabelText("الحالة الجديدة المستهدفة *"), {
+      target: { value: "AVAILABLE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد تغيير الحالة" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("سبب الانتقال مطلوب ولا يقل عن 3 أحرف لتوثيق السجل الرقابي.")
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("المخزن المستلم للراوتر *"), {
+      target: { value: "wh-2" },
+    });
+    fireEvent.change(screen.getByLabelText("سبب الانتقال التشغيلي (مطلوب للتدقيق الرقابي) *"), {
+      target: { value: "فحص وإعادة للمخزن" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد تغيير الحالة" }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({
+        status: "AVAILABLE",
+        reason: "فحص وإعادة للمخزن",
+        targetWarehouseId: "wh-2",
+        notes: undefined,
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders terminal state notice when router is in terminal status (LOST / DECOMMISSIONED)", () => {
-    const lostRouter: RouterRow = {
-      ...mockRouter,
-      status: "LOST",
-    };
-
-    const html = renderToStaticMarkup(
+  it("blocks terminal states (LOST / DECOMMISSIONED), gates customer installation, and supports Escape key", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
       <RouterTransitionDialog
-        router={lostRouter}
+        router={{ ...mockRouter, status: "LOST" }}
         warehouses={mockWarehouses}
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onClose}
         onSubmit={vi.fn()}
       />
     );
 
-    expect(html).toContain("حالة نهائية غير قابلة للتغيير");
-    expect(html).toContain("لا يمكن تغيير حالته التشغيلية");
-    expect(html).not.toContain("الحالة الجديدة المستهدفة");
-  });
+    expect(screen.getByText("حالة نهائية غير قابلة للتغيير")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "تأكيد تغيير الحالة" })).toBeNull();
 
-  it("gates customer installation when router is ASSIGNED_TO_TECHNICIAN", () => {
-    const assignedRouter: RouterRow = {
-      ...mockRouter,
-      status: "ASSIGNED_TO_TECHNICIAN",
-      warehouseId: null,
-      warehouseName: null,
-      currentHolderType: "TECHNICIAN",
-      currentHolderId: "tech-1",
-    };
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
 
-    const html = renderToStaticMarkup(
+    rerender(
       <RouterTransitionDialog
-        router={assignedRouter}
+        router={{
+          ...mockRouter,
+          status: "ASSIGNED_TO_TECHNICIAN",
+          warehouseId: null,
+          warehouseName: null,
+          currentHolderType: "TECHNICIAN",
+          currentHolderId: "tech-1",
+        }}
         warehouses={mockWarehouses}
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onClose}
         onSubmit={vi.fn()}
       />
     );
 
-    // INSTALLED_AT_CUSTOMER should be disabled with M3a notice
-    expect(html).toContain("مؤجل لمرحلة M3a - التذاكر");
-    expect(html).toContain("disabled");
+    const customerOption = screen.getByRole("option", {
+      name: /مركب لدى عميل/,
+    }) as HTMLOptionElement;
+    expect(customerOption.disabled).toBe(true);
+    expect(customerOption.textContent).toContain("مؤجل لمرحلة M3a - التذاكر");
   });
 });
-

@@ -62,7 +62,6 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/attendance",
         icon: "CalendarCheck",
         permission: "attendance.view",
-        comingSoon: true,
       },
     ],
   },

@@ -143,7 +143,7 @@ export function RouterForm({
   const activeError = serverError || submitError;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">تسجيل جهاز راوتر جديد</h2>
         <p className="mt-1 text-sm text-muted-foreground">

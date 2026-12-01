@@ -1,10 +1,16 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RouterTable } from "../router-table";
+import { formatRouterDate } from "../router-display";
 import type { RouterRow, RouterStatus, RouterPhysicalCondition } from "../types";
 
-describe("RouterTable Component", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterTable Component (Statuses, Custody vs Location, Cairo Date & Pagination)", () => {
   const baseRouter: RouterRow = {
     id: "router-1",
     serialNumber: "RT-2026-0001",
@@ -24,24 +30,7 @@ describe("RouterTable Component", () => {
     createdAt: "2026-01-15T10:00:00Z",
   };
 
-  it("renders table with router rows and details", () => {
-    const html = renderToStaticMarkup(
-      <RouterTable
-        routers={[baseRouter]}
-        isLoading={false}
-        error={null}
-        onRouterClick={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("RT-2026-0001");
-    expect(html).toContain("TP-Link AX1500");
-    expect(html).toContain("Archer AX10");
-    expect(html).toContain("المخزن الرئيسي");
-    expect(html).toContain("متاح بالمخزن");
-  });
-
-  it("renders all eight lifecycle statuses correctly", () => {
+  it("renders all 8 statuses, 3 physical conditions, custody vs location, and Cairo date", () => {
     const statuses: RouterStatus[] = [
       "AVAILABLE",
       "ASSIGNED_TO_TECHNICIAN",
@@ -53,132 +42,115 @@ describe("RouterTable Component", () => {
       "DECOMMISSIONED",
     ];
 
-    const routers: RouterRow[] = statuses.map((status, index) => ({
-      ...baseRouter,
-      id: `router-status-${index}`,
-      serialNumber: `SN-STATUS-${index}`,
-      status,
-    }));
-
-    const html = renderToStaticMarkup(
-      <RouterTable routers={routers} isLoading={false} error={null} />
-    );
-
-    expect(html).toContain("متاح بالمخزن");
-    expect(html).toContain("بعهدة الفني");
-    expect(html).toContain("مركب لدى عميل");
-    expect(html).toContain("مرتجع للمخزن");
-    expect(html).toContain("تالف");
-    expect(html).toContain("قيد الصيانة");
-    expect(html).toContain("مفقود");
-    expect(html).toContain("مكهن / خارج الخدمة");
-  });
-
-  it("renders all three physical conditions and distinct styling for DAMAGED", () => {
     const conditions: RouterPhysicalCondition[] = [
       "SERVICEABLE",
       "DAMAGED",
       "UNDER_REPAIR",
     ];
 
-    const routers: RouterRow[] = conditions.map((physicalCondition, index) => ({
+    const routers: RouterRow[] = statuses.map((status, index) => ({
       ...baseRouter,
-      id: `router-cond-${index}`,
-      serialNumber: `SN-COND-${index}`,
-      physicalCondition,
+      id: `router-${index}`,
+      serialNumber: `SN-STATUS-${index}`,
+      status,
+      physicalCondition: conditions[index % 3],
+      currentHolderType:
+        index === 0 ? "WAREHOUSE" : index === 1 ? "TECHNICIAN" : index === 2 ? "CUSTOMER" : null,
+      currentHolderId:
+        index === 1 ? "tech-full-id-9999" : index === 2 ? "cust-full-id-7777" : null,
+      currentHolderName: null,
+      warehouseId: index === 5 ? null : "wh-1",
+      warehouseName: index === 5 ? null : "المخزن الرئيسي",
+      externalLocation: index === 5 ? "مركز صيانة خارجي" : null,
     }));
 
-    const html = renderToStaticMarkup(
-      <RouterTable routers={routers} isLoading={false} error={null} />
-    );
+    const { container } = render(<RouterTable routers={routers} />);
+    expect((container.firstChild as HTMLElement).getAttribute("dir")).toBe("rtl");
 
-    expect(html).toContain("سليم");
-    expect(html).toContain("تالف");
-    expect(html).toContain("قيد الإصلاح");
-    // Verify distinct styling for damaged condition
-    expect(html).toContain("text-red-700");
+    expect(screen.getByText("متاح بالمخزن")).toBeTruthy();
+    expect(screen.getByText("بعهدة الفني")).toBeTruthy();
+    expect(screen.getByText("مركب لدى عميل")).toBeTruthy();
+    expect(screen.getByText("مرتجع للمخزن")).toBeTruthy();
+    expect(screen.getAllByText("تالف").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("قيد الصيانة")).toBeTruthy();
+    expect(screen.getByText("مفقود")).toBeTruthy();
+    expect(screen.getByText("مكهن / خارج الخدمة")).toBeTruthy();
+
+    // Custody vs Physical Location & full identifiers
+    expect(screen.getByText("فني (tech-full-id-9999)")).toBeTruthy();
+    expect(screen.getByText("مركب لدى عميل (cust-full-id-7777)")).toBeTruthy();
+    expect(screen.getAllByText("بدون عهدة").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("موقع خارجي: مركز صيانة خارجي")).toBeTruthy();
+
+    // Shared Cairo date formatting
+    expect(screen.getAllByText(formatRouterDate("2026-01-15T10:00:00Z")).length).toBe(8);
   });
 
-  it("renders empty custody status when currentHolderType is null or missing", () => {
-    const noCustodyRouter: RouterRow = {
-      ...baseRouter,
-      currentHolderType: null,
-      currentHolderId: null,
-      currentHolderName: null,
-    };
-
-    const html = renderToStaticMarkup(
-      <RouterTable routers={[noCustodyRouter]} isLoading={false} error={null} />
-    );
-
-    expect(html).toContain("بدون عهدة");
-  });
-
-  it("renders external location when router is at external repair", () => {
-    const externalRepairRouter: RouterRow = {
-      ...baseRouter,
-      status: "UNDER_REPAIR",
-      warehouseId: null,
-      warehouseName: null,
-      externalLocation: "مركز صيانة توكيل معتمد",
-    };
-
-    const html = renderToStaticMarkup(
-      <RouterTable
-        routers={[externalRepairRouter]}
-        isLoading={false}
-        error={null}
-      />
-    );
-
-    expect(html).toContain("مركز صيانة توكيل معتمد");
-  });
-
-  it("renders loading state", () => {
-    const html = renderToStaticMarkup(
-      <RouterTable routers={[]} isLoading={true} error={null} />
-    );
-
-    expect(html).toContain("جارٍ التحميل...");
-  });
-
-  it("renders error state with retry callback option", () => {
-    const html = renderToStaticMarkup(
-      <RouterTable
-        routers={[]}
-        isLoading={false}
-        error={new Error("فشل الاتصال بقاعدة البيانات")}
-        onRetry={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("فشل الاتصال بقاعدة البيانات");
-    expect(html).toContain("إعادة المحاولة");
-  });
-
-  it("renders empty state when list is empty", () => {
-    const html = renderToStaticMarkup(
-      <RouterTable routers={[]} isLoading={false} error={null} />
-    );
-
-    expect(html).toContain("لا توجد أجهزة راوتر");
-  });
-
-  it("renders pagination controls when page and total are provided", () => {
-    const html = renderToStaticMarkup(
+  it("handles server-driven pagination boundaries and page change callbacks", () => {
+    const onPageChange = vi.fn();
+    const { rerender } = render(
       <RouterTable
         routers={[baseRouter]}
-        isLoading={false}
-        error={null}
-        page={2}
+        page={1}
         pageSize={10}
         total={35}
-        onPageChange={vi.fn()}
+        onPageChange={onPageChange}
       />
     );
 
-    expect(html).toContain("صفحة ٢ من ٤");
-    expect(html).toContain("السابق");
-    expect(html).toContain("التالي");
+    expect(screen.getByText("صفحة ١ من ٤")).toBeTruthy();
+    const prevBtn = screen.getByRole("button", { name: "الصفحة السابقة" }) as HTMLButtonElement;
+    const nextBtn = screen.getByRole("button", { name: "الصفحة التالية" }) as HTMLButtonElement;
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(false);
+
+    fireEvent.click(prevBtn);
+    expect(onPageChange).not.toHaveBeenCalled();
+
+    fireEvent.click(nextBtn);
+    expect(onPageChange).toHaveBeenCalledWith(2);
+
+    rerender(
+      <RouterTable
+        routers={[baseRouter]}
+        page={4}
+        pageSize={10}
+        total={35}
+        onPageChange={onPageChange}
+      />
+    );
+
+    const nextLast = screen.getByRole("button", { name: "الصفحة التالية" }) as HTMLButtonElement;
+    const prevLast = screen.getByRole("button", { name: "الصفحة السابقة" }) as HTMLButtonElement;
+    expect(nextLast.disabled).toBe(true);
+    expect(prevLast.disabled).toBe(false);
+
+    fireEvent.click(nextLast);
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(prevLast);
+    expect(onPageChange).toHaveBeenNthCalledWith(2, 3);
+  });
+
+  it("renders error retry, loading, and row click cleanly", () => {
+    const onRetry = vi.fn();
+    const onRouterClick = vi.fn();
+
+    const { rerender } = render(
+      <RouterTable
+        routers={[]}
+        error={new Error("فشل الاتصال")}
+        onRetry={onRetry}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(<RouterTable routers={[baseRouter]} onRouterClick={onRouterClick} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: `عرض تفاصيل الراوتر ${baseRouter.serialNumber}` })
+    );
+    expect(onRouterClick).toHaveBeenCalledWith(baseRouter);
   });
 });

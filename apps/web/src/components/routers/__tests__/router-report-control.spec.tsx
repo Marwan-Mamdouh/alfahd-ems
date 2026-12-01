@@ -1,107 +1,135 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterReportControl } from "../router-report-control";
 
-describe("RouterReportControl Component", () => {
-  it("renders export button and title when canExport is true", () => {
-    const html = renderToStaticMarkup(
-      <RouterReportControl canExport={true} onExport={vi.fn()} />
-    );
+afterEach(() => {
+  cleanup();
+});
 
-    expect(html).toContain("تصدير تقارير الأجهزة والراوترات");
-    expect(html).toContain("تصدير التقرير");
-    expect(html).not.toContain("ليس لديك الصلاحيات الكافية");
+describe("RouterReportControl Component (Admin-Only Export & Authenticated Download)", () => {
+  it("defaults to deny (canExport=false) when capability is omitted", () => {
+    const { container } = render(<RouterReportControl onExport={vi.fn()} />);
+
+    expect((container.firstChild as HTMLElement).getAttribute("dir")).toBe("rtl");
+    expect(
+      screen.getByText("تصدير تقارير أجهزة الراوتر مقصور على مدير النظام (ADMIN) فقط.")
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "تصدير تقرير الراوترات" })).toBeNull();
   });
 
-  it("renders permission warning and disables export when canExport is false", () => {
-    const html = renderToStaticMarkup(
-      <RouterReportControl canExport={false} onExport={vi.fn()} />
+  it("triggers onExport only when canExport=true and callback exists, preventing duplicate clicks", async () => {
+    let resolveExport!: () => void;
+    const onExport = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveExport = res;
+        })
     );
 
-    expect(html).toContain("ليس لديك الصلاحيات الكافية لتصدير تقارير أجهزة الراوتر");
-    expect(html).not.toContain("تصدير التقرير");
+    const { rerender } = render(<RouterReportControl canExport={true} />);
+    const unconfiguredBtn = screen.getByRole("button", {
+      name: "تصدير تقرير الراوترات",
+    }) as HTMLButtonElement;
+    expect(unconfiguredBtn.disabled).toBe(true);
+
+    rerender(<RouterReportControl canExport={true} onExport={onExport} />);
+    const btn = screen.getByRole("button", { name: "تصدير تقرير الراوترات" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+
+    expect(onExport).toHaveBeenCalledTimes(1);
+    expect(btn.hasAttribute("disabled")).toBe(true);
+
+    resolveExport();
+    await waitFor(() => {
+      expect(btn.hasAttribute("disabled")).toBe(false);
+    });
   });
 
-  it("renders QUEUED status banner when job is queued", () => {
-    const html = renderToStaticMarkup(
+  it("renders QUEUED and RUNNING states without fabricated progress percentages", () => {
+    const { rerender } = render(
+      <RouterReportControl canExport={true} job={{ id: "job-1", status: "QUEUED" }} />
+    );
+
+    expect(screen.getByText("طلب التصدير في طابور المعالجة (QUEUED)")).toBeTruthy();
+
+    rerender(<RouterReportControl canExport={true} job={{ id: "job-1", status: "RUNNING" }} />);
+    expect(screen.getByText("جاري تجهيز التقرير (RUNNING)...")).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("requires authorized onDownload callback for COMPLETED job and never renders bare anchor href", async () => {
+    const onDownload = vi.fn().mockResolvedValue(undefined);
+
+    const { container, rerender } = render(
       <RouterReportControl
         canExport={true}
-        job={{ status: "QUEUED" }}
-        onExport={vi.fn()}
+        job={{ id: "job-1", status: "COMPLETED" }}
       />
     );
 
-    expect(html).toContain("طلب التصدير في طابور المعالجة (QUEUED)");
-    expect(html).toContain("تم إرسال الطلب لخادم المعالجة");
-  });
+    expect(container.querySelector("a")).toBeNull();
+    const disabledBtn = screen.getByRole("button", {
+      name: /التحميل غير متاح/,
+    }) as HTMLButtonElement;
+    expect(disabledBtn.disabled).toBe(true);
 
-  it("renders RUNNING status banner with progress indicator", () => {
-    const html = renderToStaticMarkup(
+    rerender(
       <RouterReportControl
         canExport={true}
-        job={{ status: "RUNNING", progress: 75 }}
-        onExport={vi.fn()}
+        job={{ id: "job-1", status: "COMPLETED" }}
+        onDownload={onDownload}
       />
     );
 
-    expect(html).toContain("جاري تجهيز التقرير (RUNNING)...");
-    expect(html).toContain("75%");
+    expect(container.querySelector("a")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "تحميل التقرير" }));
+
+    await waitFor(() => {
+      expect(onDownload).toHaveBeenCalledWith({ id: "job-1", status: "COMPLETED" });
+    });
   });
 
-  it("renders COMPLETED status banner with active download button when downloadUrl is provided", () => {
-    const html = renderToStaticMarkup(
+  it("surfaces errors from failed onDownload / onExport and supports FAILED retry & reset", async () => {
+    const onDownload = vi.fn().mockRejectedValue(new Error("فشل التحميل المصادق عليه (403)"));
+    const onExport = vi.fn().mockResolvedValue(undefined);
+    const onReset = vi.fn();
+
+    const { rerender } = render(
       <RouterReportControl
         canExport={true}
-        job={{
-          status: "COMPLETED",
-          progress: 100,
-          downloadUrl: "https://api.alfahd.local/reports/download/routers-2026.xlsx",
-        }}
-        onExport={vi.fn()}
+        job={{ id: "job-1", status: "COMPLETED" }}
+        onDownload={onDownload}
       />
     );
 
-    expect(html).toContain("تم تجهيز التقرير بنجاح (COMPLETED)");
-    expect(html).toContain("تحميل التقرير");
-    expect(html).toContain("https://api.alfahd.local/reports/download/routers-2026.xlsx");
-    expect(html).not.toContain("الرابط غير متوفر");
-  });
+    fireEvent.click(screen.getByRole("button", { name: "تحميل التقرير" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+    expect(screen.getByText("فشل التحميل المصادق عليه (403)")).toBeTruthy();
 
-  it("renders disabled download button when COMPLETED but downloadUrl is missing or empty", () => {
-    const html = renderToStaticMarkup(
+    rerender(
       <RouterReportControl
         canExport={true}
-        job={{
-          status: "COMPLETED",
-          progress: 100,
-          downloadUrl: "",
-        }}
-        onExport={vi.fn()}
+        job={{ id: "job-1", status: "FAILED", error: "تجاوز المهلة" }}
+        onExport={onExport}
+        onReset={onReset}
       />
     );
 
-    expect(html).toContain("تم تجهيز التقرير بنجاح (COMPLETED)");
-    expect(html).toContain("الرابط غير متوفر");
-    expect(html).toContain("disabled");
-  });
+    expect(screen.getByText("فشل تجهيز التقرير (FAILED)")).toBeTruthy();
+    expect(screen.getByText("تجاوز المهلة")).toBeTruthy();
 
-  it("renders FAILED status banner with error message and retry button", () => {
-    const html = renderToStaticMarkup(
-      <RouterReportControl
-        canExport={true}
-        job={{
-          status: "FAILED",
-          error: "تجاوزت مهلة معالجة الملف على خادم Redis/BullMQ",
-        }}
-        onExport={vi.fn()}
-        onReset={vi.fn()}
-      />
-    );
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    await waitFor(() => {
+      expect(onExport).toHaveBeenCalledTimes(1);
+    });
 
-    expect(html).toContain("فشل تجهيز التقرير (FAILED)");
-    expect(html).toContain("تجاوزت مهلة معالجة الملف على خادم Redis/BullMQ");
-    expect(html).toContain("إعادة المحاولة");
-    expect(html).toContain("إغلاق");
+    fireEvent.click(screen.getByRole("button", { name: "إغلاق" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });

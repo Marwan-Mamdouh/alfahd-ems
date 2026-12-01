@@ -5,6 +5,7 @@
  */
 
 import type {
+  JobStatusResponseDto,
   RouterStatus,
   RouterPhysicalCondition,
   RouterHolderType,
@@ -29,13 +30,6 @@ export interface RouterRow {
   currentHolderName?: string | null;
   notes: string | null;
   createdAt: string;
-}
-
-export interface RouterFilter {
-  search?: string;
-  status?: RouterStatus | "all";
-  physicalCondition?: RouterPhysicalCondition | "all";
-  warehouseId?: string | "all";
 }
 
 export interface RouterRegistrationFormValues {
@@ -76,9 +70,16 @@ export interface RouterAssignmentItem {
   routerId: string;
   holderType: RouterHolderType;
   warehouseId: string | null;
+  warehouseName?: string | null;
   technicianId: string | null;
+  technicianName?: string | null;
   customerId?: string | null;
+  customerName?: string | null;
+  previousHolderType?: RouterHolderType | null;
+  previousHolderId?: string | null;
+  previousHolderName?: string | null;
   assignedBy: string;
+  assignedByName?: string | null;
   assignedAt: string;
   releasedAt: string | null;
   notes: string | null;
@@ -90,10 +91,13 @@ export interface RouterConditionHistoryItem {
   fromCondition: RouterPhysicalCondition;
   toCondition: RouterPhysicalCondition;
   fromWarehouseId: string | null;
+  fromWarehouseName?: string | null;
   toWarehouseId: string | null;
+  toWarehouseName?: string | null;
   externalLocation: string | null;
   reason: string;
   changedBy: string;
+  changedByName?: string | null;
   createdAt: string;
 }
 
@@ -104,7 +108,16 @@ export interface RouterStatusHistoryItem {
   toStatus: RouterStatus;
   reason: string;
   changedBy: string;
+  changedByName?: string | null;
   createdAt: string;
+}
+
+export interface RouterAuditFeedState<T> {
+  items: readonly T[];
+  isLoading?: boolean;
+  error?: string | Error | null;
+  isForbidden?: boolean;
+  onRetry?: () => void;
 }
 
 export interface RouterHistoryRow {
@@ -119,19 +132,17 @@ export interface RouterHistoryRow {
 }
 
 export interface RouterCapabilities {
-  canManage: boolean;
-  canExport: boolean;
-  canAssign: boolean;
-  canTransition: boolean;
-  canUpdateCondition: boolean;
+  assign: boolean;
+  transition: boolean;
+  updateCondition: boolean;
+  export: boolean;
+  viewHistory: boolean;
 }
 
-export type JobStatusType = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+export type JobStatusType = JobStatusResponseDto["status"];
 
 export interface RouterReportJobState {
   id?: string;
   status: JobStatusType;
-  progress?: number;
-  downloadUrl?: string;
-  error?: string;
+  error?: string | null;
 }

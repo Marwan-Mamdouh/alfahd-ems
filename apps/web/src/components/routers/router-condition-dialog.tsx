@@ -152,6 +152,11 @@ export function RouterConditionDialog({
       aria-labelledby="condition-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       dir="rtl"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !loading) {
+          onClose();
+        }
+      }}
     >
       <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card p-6 shadow-2xl">
         {/* Header */}
@@ -221,7 +226,7 @@ export function RouterConditionDialog({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4 pt-2">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4 pt-2">
             {/* Condition Selection */}
             <div>
               <label htmlFor="physical-condition" className={LABEL_CLASS}>

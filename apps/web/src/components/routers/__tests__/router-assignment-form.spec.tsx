@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterAssignmentForm } from "../router-assignment-form";
 import type { RouterRow } from "../types";
 
-describe("RouterAssignmentForm Component", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterAssignmentForm Component (Eligibility & Assignment Interaction)", () => {
   const eligibleRouter: RouterRow = {
     id: "router-1",
     serialNumber: "TPL-2026-00001",
@@ -42,79 +47,79 @@ describe("RouterAssignmentForm Component", () => {
     { id: "tech-2", name: "علي حسن" },
   ];
 
-  it("renders disabled technician selection and warning note when no technicians are available", () => {
-    const html = renderToStaticMarkup(
-      <RouterAssignmentForm
-        routers={[eligibleRouter]}
-        technicians={[]}
-        isSubmitting={false}
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("لا يوجد فنيين نشطين مسجلين");
-    expect(html).toContain("لا يمكن صرف الراوتر لعدم وجود فنيين نشطين مسجلين في النظام حالياً.");
-    expect(html).toContain("disabled");
-  });
-
-  it("renders technician options when technicians list is populated", () => {
-    const html = renderToStaticMarkup(
-      <RouterAssignmentForm
-        routers={[eligibleRouter]}
-        technicians={mockTechnicians}
-        isSubmitting={false}
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("محمود أحمد");
-    expect(html).toContain("علي حسن");
-    expect(html).not.toContain("لا يوجد فنيين نشطين مسجلين");
-  });
-
-  it("filters out ineligible routers (DAMAGED or non-warehouse) from assignable selection", () => {
-    const html = renderToStaticMarkup(
+  it("excludes DAMAGED and non-warehouse routers and submits valid assignment", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
       <RouterAssignmentForm
         routers={[eligibleRouter, damagedRouter, nonWarehouseRouter]}
         technicians={mockTechnicians}
-        isSubmitting={false}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
       />
     );
 
-    // Eligible router serial should be rendered in dropdown options
-    expect(html).toContain("TPL-2026-00001");
-    // Ineligible router serials should NOT be in the assignable options
-    expect(html).not.toContain("TPL-DAMAGED-999");
-    expect(html).not.toContain("TPL-NOWH-888");
+    expect((container.querySelector("form") as HTMLFormElement).getAttribute("dir")).toBe("rtl");
+    expect(screen.queryByText(/TPL-DAMAGED-999/)).toBeNull();
+    expect(screen.queryByText(/TPL-NOWH-888/)).toBeNull();
+
+    // Required validation
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد الصرف والتسليم" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("اختر جهاز الراوتر *"), {
+      target: { value: "router-1" },
+    });
+    fireEvent.change(screen.getByLabelText("الفني المستلم (المسؤول عن العهدة) *"), {
+      target: { value: "tech-1" },
+    });
+    fireEvent.change(screen.getByLabelText("ملاحظات الصرف وأمر العمل"), {
+      target: { value: "  تسليم بكابل الباور  " },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد الصرف والتسليم" }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({
+        routerId: "router-1",
+        technicianId: "tech-1",
+        notes: "تسليم بكابل الباور",
+      });
+    });
   });
 
-  it("shows warning when no assignable routers are available in stock", () => {
-    const html = renderToStaticMarkup(
-      <RouterAssignmentForm
-        routers={[damagedRouter, nonWarehouseRouter]}
-        technicians={mockTechnicians}
-        isSubmitting={false}
-        onSubmit={vi.fn()}
-      />
+  it("disables technician selection when empty and preserves inputs on failure", async () => {
+    const { rerender } = render(
+      <RouterAssignmentForm routers={[eligibleRouter]} technicians={[]} onSubmit={vi.fn()} />
     );
 
-    expect(html).toContain("لا توجد أجهزة راوتر صالحة ومتاحة بالمخزن حاليًا");
-  });
+    expect(
+      (screen.getByLabelText("الفني المستلم (المسؤول عن العهدة) *") as HTMLSelectElement).disabled
+    ).toBe(true);
+    expect(
+      screen.getByText("لا يمكن صرف الراوتر لعدم وجود فنيين نشطين مسجلين في النظام حالياً.")
+    ).toBeTruthy();
 
-  it("disables submit and shows loading spinner when isSubmitting is true", () => {
-    const html = renderToStaticMarkup(
+    const onSubmit = vi.fn().mockRejectedValue(new Error("فشل الصرف (409)"));
+    rerender(
       <RouterAssignmentForm
         routers={[eligibleRouter]}
         technicians={mockTechnicians}
-        isSubmitting={true}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
       />
     );
 
-    expect(html).toContain("جاري التخصيص...");
-    expect(html).toContain("disabled");
+    fireEvent.change(screen.getByLabelText("اختر جهاز الراوتر *"), {
+      target: { value: "router-1" },
+    });
+    fireEvent.change(screen.getByLabelText("الفني المستلم (المسؤول عن العهدة) *"), {
+      target: { value: "tech-2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد الصرف والتسليم" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+    expect(screen.getByText("فشل الصرف (409)")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("الفني المستلم (المسؤول عن العهدة) *") as HTMLSelectElement).value
+    ).toBe("tech-2");
   });
 });

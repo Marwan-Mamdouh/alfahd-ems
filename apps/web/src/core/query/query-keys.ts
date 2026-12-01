@@ -1,7 +1,7 @@
 import type {
   EmployeeQueryDto,
   EmployeeLookupQueryDto,
-  AttendanceQueryDto,
+  AttendanceListQueryDto,
   RouterQueryDto,
   IpQueryDto,
   QueryWarehousesDto,
@@ -40,7 +40,12 @@ export const employeesKeys = {
 export const attendanceKeys = {
   all: ["attendance"] as const,
   lists: () => [...attendanceKeys.all, "list"] as const,
-  list: (params?: AttendanceQueryDto) => [...attendanceKeys.lists(), params] as const,
+  list: (params?: AttendanceListQueryDto) => [...attendanceKeys.lists(), params] as const,
+  histories: () => [...attendanceKeys.all, "history"] as const,
+  history: (
+    employeeId: string,
+    params?: Omit<AttendanceListQueryDto, "employee_id" | "department">
+  ) => [...attendanceKeys.histories(), employeeId, params] as const,
   details: () => [...attendanceKeys.all, "detail"] as const,
   detail: (id: string) => [...attendanceKeys.details(), id] as const,
   today: () => [...attendanceKeys.all, "today"] as const,
@@ -50,6 +55,7 @@ export const warehousesKeys = {
   all: ["warehouses"] as const,
   lists: () => [...warehousesKeys.all, "list"] as const,
   list: (params?: QueryWarehousesDto) => [...warehousesKeys.lists(), params] as const,
+  allOptions: () => [...warehousesKeys.all, "all-options"] as const,
   details: () => [...warehousesKeys.all, "detail"] as const,
   detail: (id: string) => [...warehousesKeys.details(), id] as const,
   stock: (id: string) => [...warehousesKeys.detail(id), "stock"] as const,

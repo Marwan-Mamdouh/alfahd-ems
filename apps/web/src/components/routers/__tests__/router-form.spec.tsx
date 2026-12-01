@@ -1,12 +1,17 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterForm } from "../router-form";
 
-describe("RouterForm Component", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
   const mockProducts = [
-    { id: "prod-1", name: "TP-Link Archer AX10", sku: "TPL-AX10" },
-    { id: "prod-2", name: "ZTE F670L GPON", sku: "ZTE-F670L" },
+    { id: "prod-1", name: "TP-Link Archer AX10", sku: "TPL-AX10", isSerialized: true },
+    { id: "prod-2", name: "ZTE F670L GPON", sku: "ZTE-F670L", isSerialized: true },
   ];
 
   const mockWarehouses = [
@@ -14,117 +19,122 @@ describe("RouterForm Component", () => {
     { id: "wh-2", name: "مخزن الإسكندرية" },
   ];
 
-  it("renders form fields including products, warehouses, and serial input", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
-      />
+  it("validates required fields and uppercases serialNumber on submit", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />
     );
 
-    expect(html).toContain("تسجيل جهاز راوتر جديد");
-    expect(html).toContain("الرقم التسلسلي (Serial Number)");
-    expect(html).toContain("نوع وموديل الراوتر (كتالوج المنتجات)");
-    expect(html).toContain("TP-Link Archer AX10");
-    expect(html).toContain("المخزن المستلم");
-    expect(html).toContain("المخزن الرئيسي");
-    expect(html).toContain("الحالة الفيزيائية الابتدائية");
+    expect((container.querySelector("form") as HTMLFormElement).getAttribute("dir")).toBe("rtl");
+
+    fireEvent.click(screen.getByRole("button", { name: "تسجيل الراوتر" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("الرقم التسلسلي (Serial Number) مطلوب.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
+      target: { value: "  sn-test-009  " },
+    });
+    fireEvent.change(screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *"), {
+      target: { value: "prod-1" },
+    });
+    fireEvent.change(screen.getByLabelText("المخزن المستلم *"), {
+      target: { value: "wh-1" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "تسجيل الراوتر" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serialNumber: "SN-TEST-009",
+        productId: "prod-1",
+        warehouseId: "wh-1",
+        physicalCondition: "SERVICEABLE",
+        isNewReceipt: true,
+      })
+    );
   });
 
-  it("displays new receipt mode explanation by default", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
-      />
+  it("toggles between NEW_RECEIPT and EXISTING_STOCK modes and flags DAMAGED deduction", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />
     );
 
-    expect(html).toContain("استلام شحنة جديدة من المورد");
-    expect(html).toContain("زيادة رصيد المخزن تلقائياً (+1 وارد مورد)");
-  });
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل من رصيد المخزن الحالي/ }));
+    expect(
+      screen.getByText("حجز جهاز من الرصيد المسجل مسبقًا (+0 تغيير) مع فحص سعة المخزن المتاحة.")
+    ).toBeTruthy();
 
-  it("displays existing stock mode explanation when initialValues sets isNewReceipt to false", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        initialValues={{
-          serialNumber: "SN-EXISTING-01",
-          productId: "prod-1",
-          warehouseId: "wh-1",
-          physicalCondition: "SERVICEABLE",
+    fireEvent.change(screen.getByLabelText("الحالة الفيزيائية الابتدائية *"), {
+      target: { value: "DAMAGED" },
+    });
+    expect(
+      screen.getByText(/تسجيل جهاز تالف من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن/)
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
+      target: { value: "sn-dmg-01" },
+    });
+    fireEvent.change(screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *"), {
+      target: { value: "prod-2" },
+    });
+    fireEvent.change(screen.getByLabelText("المخزن المستلم *"), {
+      target: { value: "wh-2" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "تسجيل الراوتر" }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
           isNewReceipt: false,
-          notes: "",
-        }}
-        onSubmit={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تسجيل من رصيد المخزن الحالي");
-    expect(html).toContain("حجز جهاز من الرصيد المسجل مسبقًا (+0 تغيير) مع فحص سعة المخزن المتاحة.");
-  });
-
-  it("displays inventory deduction warning when registered as DAMAGED under existing stock", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        initialValues={{
-          serialNumber: "SN-DAMAGED-01",
-          productId: "prod-1",
-          warehouseId: "wh-1",
           physicalCondition: "DAMAGED",
-          isNewReceipt: false,
-          notes: "تلف في منفذ الطاقة",
-        }}
-        onSubmit={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تسجيل جهاز تالف من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن");
+        })
+      );
+    });
   });
 
-  it("renders server error alert when serverError is provided", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        serverError="الرقم التسلسلي مسجل مسبقاً في النظام (Conflict 409)"
-        onSubmit={vi.fn()}
-      />
+  it("preserves inputs on server conflict and prevents duplicate submit", async () => {
+    let rejectSubmit!: (err: Error) => void;
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectSubmit = rej;
+        })
     );
 
-    expect(html).toContain("الرقم التسلسلي مسجل مسبقاً في النظام (Conflict 409)");
-  });
-
-  it("renders field error when fieldErrors is provided", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        fieldErrors={{
-          serialNumber: "الرقم التسلسلي يجب ألا يقل عن 4 أحرف",
-        }}
-        onSubmit={vi.fn()}
-      />
+    render(
+      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />
     );
 
-    expect(html).toContain("الرقم التسلسلي يجب ألا يقل عن 4 أحرف");
-  });
+    fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
+      target: { value: "SN-DUP-409" },
+    });
+    fireEvent.change(screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *"), {
+      target: { value: "prod-1" },
+    });
+    fireEvent.change(screen.getByLabelText("المخزن المستلم *"), {
+      target: { value: "wh-1" },
+    });
 
-  it("disables submit button and shows loading indicator when isSubmitting is true", () => {
-    const html = renderToStaticMarkup(
-      <RouterForm
-        products={mockProducts}
-        warehouses={mockWarehouses}
-        isSubmitting={true}
-        onSubmit={vi.fn()}
-      />
+    const submitBtn = screen.getByRole("button", { name: "تسجيل الراوتر" });
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "جاري التسجيل..." }).hasAttribute("disabled")).toBe(
+      true
     );
 
-    expect(html).toContain("جاري التسجيل...");
-    expect(html).toContain("disabled");
+    rejectSubmit(new Error("الرقم التسلسلي مسجل مسبقاً في النظام (Conflict 409)"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+    expect(screen.getByText("الرقم التسلسلي مسجل مسبقاً في النظام (Conflict 409)")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("الرقم التسلسلي (Serial Number) *") as HTMLInputElement).value
+    ).toBe("SN-DUP-409");
   });
 });

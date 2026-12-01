@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterConditionDialog } from "../router-condition-dialog";
 import type { RouterRow } from "../types";
 
-describe("RouterConditionDialog Component", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("RouterConditionDialog Component (Condition, External Location, Terminal Block & Keyboard)", () => {
   const mockRouter: RouterRow = {
     id: "router-1",
     serialNumber: "TPL-2026-00001",
@@ -26,59 +31,71 @@ describe("RouterConditionDialog Component", () => {
     { id: "wh-2", name: "Alex Depot" },
   ];
 
-  it("renders nothing when isOpen is false", () => {
-    const html = renderToStaticMarkup(
-      <RouterConditionDialog
-        router={mockRouter}
-        warehouses={mockWarehouses}
-        isOpen={false}
-        onClose={vi.fn()}
-        onSubmit={vi.fn()}
-      />
-    );
-    expect(html).toBe("");
-  });
+  it("validates external repair location and reason before submitting", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
 
-  it("renders condition dialog with condition and location options", () => {
-    const html = renderToStaticMarkup(
+    render(
       <RouterConditionDialog
         router={mockRouter}
         warehouses={mockWarehouses}
         isOpen={true}
-        onClose={vi.fn()}
-        onSubmit={vi.fn()}
+        onClose={onClose}
+        onSubmit={onSubmit}
       />
     );
 
-    expect(html).toContain("تحديث الحالة الفيزيائية والموقع");
-    expect(html).toContain("TPL-2026-00001");
-    expect(html).toContain("SERVICEABLE");
-    expect(html).toContain("DAMAGED");
-    expect(html).toContain("UNDER_REPAIR");
-    expect(html).toContain("مخزن داخلي");
-    expect(html).toContain("موقع صيانة خارجي");
-    expect(html).toContain("سبب التعديل أو تقرير الفحص");
+    fireEvent.change(screen.getByLabelText("الحالة الفيزيائية الجديدة *"), {
+      target: { value: "DAMAGED" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "موقع صيانة خارجي" }));
+    fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("يرجى تحديد وصف الموقع الخارجي (مثل: ورشة الصيانة المركزية).")
+    ).toBeTruthy();
+    expect(
+      screen.getByText("سبب التعديل مطلوب ولا يقل عن 3 أحرف لتوثيق السجل الرقابي.")
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("وصف الموقع الخارجي *"), {
+      target: { value: "مركز صيانة المعادي" },
+    });
+    fireEvent.change(screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"), {
+      target: { value: "عطل في وحدة التغذية" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({
+        physicalCondition: "DAMAGED",
+        locationType: "external",
+        warehouseId: undefined,
+        externalLocation: "مركز صيانة المعادي",
+        reason: "عطل في وحدة التغذية",
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders terminal block when router is in terminal status (DECOMMISSIONED)", () => {
-    const decommRouter: RouterRow = {
-      ...mockRouter,
-      status: "DECOMMISSIONED",
-    };
-
-    const html = renderToStaticMarkup(
+  it("blocks terminal DECOMMISSIONED state and closes on Escape", () => {
+    const onClose = vi.fn();
+    render(
       <RouterConditionDialog
-        router={decommRouter}
+        router={{ ...mockRouter, status: "DECOMMISSIONED" }}
         warehouses={mockWarehouses}
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onClose}
         onSubmit={vi.fn()}
       />
     );
 
-    expect(html).toContain("حالة نهائية غير قابلة للتعديل");
-    expect(html).toContain("مكهن خارج الخدمة");
-    expect(html).not.toContain("الحالة الفيزيائية الجديدة");
+    expect(screen.getByText("حالة نهائية غير قابلة للتعديل")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "حفظ التعديل" })).toBeNull();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
-

@@ -1,15 +1,17 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RouterDetail } from "../router-detail";
 import type { RouterRow } from "../types";
 
-// Mock router triple audit to isolate detail component testing
-vi.mock("../router-triple-audit", () => ({
-  RouterTripleAudit: () => <div data-testid="mock-triple-audit">Mock Triple Audit</div>,
-}));
+afterEach(() => {
+  cleanup();
+});
 
-describe("RouterDetail Component", () => {
+const FULL_TECH_ID = "tech-aaaa1111-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+describe("RouterDetail Component (Presentational Props, Capabilities & Dimensions)", () => {
   const baseRouter: RouterRow = {
     id: "router-1",
     serialNumber: "SN-EGY-2026-9999",
@@ -29,162 +31,190 @@ describe("RouterDetail Component", () => {
     createdAt: "2026-02-01T12:00:00Z",
   };
 
-  it("renders router serial number, product details, and four independent dimensions", () => {
-    const html = renderToStaticMarkup(
+  it("renders four independent dimensions and supplied triple-audit records with zero network hooks", () => {
+    const onAssign = vi.fn();
+    const onTransition = vi.fn();
+    const onUpdateCondition = vi.fn();
+
+    const { container } = render(
       <RouterDetail
         router={baseRouter}
-        canManage={true}
+        capabilities={{
+          assign: true,
+          transition: true,
+          updateCondition: true,
+          export: false,
+          viewHistory: true,
+        }}
+        assignments={{
+          items: [
+            {
+              id: "asgn-1",
+              routerId: "router-1",
+              holderType: "WAREHOUSE",
+              warehouseId: "wh-1",
+              warehouseName: "المخزن الرئيسي",
+              technicianId: null,
+              assignedBy: "admin-full-identifier-001",
+              assignedAt: "2026-02-01T12:00:00Z",
+              releasedAt: null,
+              notes: "توريد مبدئي",
+            },
+          ],
+        }}
+        conditionHistory={{ items: [] }}
+        statusHistory={{ items: [] }}
         onBack={vi.fn()}
-        onAssign={vi.fn()}
-        onTransition={vi.fn()}
-        onUpdateCondition={vi.fn()}
+        onAssign={onAssign}
+        onTransition={onTransition}
+        onUpdateCondition={onUpdateCondition}
       />
     );
 
-    expect(html).toContain("SN-EGY-2026-9999");
-    expect(html).toContain("Huawei EchoLife EG8145V5");
-    expect(html).toContain("HUA-EG8145V5");
+    expect((container.firstChild as HTMLElement).getAttribute("dir")).toBe("rtl");
+    expect(screen.getByText("SN-EGY-2026-9999")).toBeTruthy();
+    expect(screen.getByText("1. دورة الحياة (Lifecycle)")).toBeTruthy();
+    expect(screen.getByText("2. الحالة الفيزيائية (Condition)")).toBeTruthy();
+    expect(screen.getByText("3. الموقع الفيزيائي (Location)")).toBeTruthy();
+    expect(screen.getByText("4. العهدة الحالية (Custody)")).toBeTruthy();
 
-    // Four dimensions
-    expect(html).toContain("1. دورة الحياة (Lifecycle)");
-    expect(html).toContain("متاح بالمخزن");
-    expect(html).toContain("2. الحالة الفيزيائية (Condition)");
-    expect(html).toContain("سليم");
-    expect(html).toContain("3. الموقع الفيزيائي (Location)");
-    expect(html).toContain("المخزن الرئيسي");
-    expect(html).toContain("4. العهدة الحالية (Custody)");
-    expect(html).toContain("عهدة المخزن (المخزن الرئيسي)");
+    // Supplied audit row renders inside RouterTripleAudit
+    expect(screen.getByText("توريد مبدئي")).toBeTruthy();
+    expect(screen.getByText("admin-full-identifier-001")).toBeTruthy();
 
-    // Actions
-    expect(html).toContain("صرف وتخصيص للفني");
-    expect(html).toContain("تغيير حالة الدورة");
-    expect(html).toContain("تعديل الحالة والموقع");
-
-    // Embedded Triple Audit
-    expect(html).toContain("Mock Triple Audit");
+    fireEvent.click(screen.getByRole("button", { name: "صرف وتخصيص للفني" }));
+    fireEvent.click(screen.getByRole("button", { name: "تغيير حالة الدورة" }));
+    fireEvent.click(screen.getByRole("button", { name: "تعديل الحالة والموقع" }));
+    expect(onAssign).toHaveBeenCalledTimes(1);
+    expect(onTransition).toHaveBeenCalledTimes(1);
+    expect(onUpdateCondition).toHaveBeenCalledTimes(1);
   });
 
-  it("displays assignment ineligibility alert and hides assign button when router is AVAILABLE but DAMAGED", () => {
-    const damagedAvailableRouter: RouterRow = {
-      ...baseRouter,
-      status: "AVAILABLE",
-      physicalCondition: "DAMAGED",
-    };
-
-    const html = renderToStaticMarkup(
+  it("denies write actions by default when capabilities prop is omitted", () => {
+    render(
       <RouterDetail
-        router={damagedAvailableRouter}
-        canManage={true}
+        router={baseRouter}
         onAssign={vi.fn()}
         onTransition={vi.fn()}
         onUpdateCondition={vi.fn()}
       />
     );
 
-    expect(html).toContain("الجهاز غير مؤهل للصرف الميداني");
-    expect(html).toContain("تمنع صرفه للفني. يجب صيانة الجهاز والتأكد من سلامته أولاً.");
-    expect(html).not.toContain("صرف وتخصيص للفني");
+    expect(screen.queryByRole("button", { name: "صرف وتخصيص للفني" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "تغيير حالة الدورة" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "تعديل الحالة والموقع" })).toBeNull();
   });
 
-  it("displays assignment ineligibility alert when router is AVAILABLE but has no warehouseId", () => {
-    const noWarehouseRouter: RouterRow = {
-      ...baseRouter,
-      status: "AVAILABLE",
-      warehouseId: null,
-      warehouseName: null,
-      externalLocation: "مقر الإصلاح",
-    };
-
-    const html = renderToStaticMarkup(
+  it("resets active audit tab when switching between routers (no stale audit tab state)", () => {
+    const { rerender } = render(
       <RouterDetail
-        router={noWarehouseRouter}
-        canManage={true}
-        onAssign={vi.fn()}
-        onTransition={vi.fn()}
-        onUpdateCondition={vi.fn()}
+        router={baseRouter}
+        statusHistory={{
+          items: [
+            {
+              id: "sh-1",
+              routerId: "router-1",
+              fromStatus: "AVAILABLE",
+              toStatus: "DAMAGED",
+              reason: "عطل سابق",
+              changedBy: "admin-1",
+              createdAt: "2026-02-02T10:00:00Z",
+            },
+          ],
+        }}
       />
     );
 
-    expect(html).toContain("الجهاز غير مؤهل للصرف الميداني");
-    expect(html).toContain("الجهاز غير مرتبط بمخزن معتمد حالياً");
-    expect(html).not.toContain("صرف وتخصيص للفني");
-  });
+    fireEvent.click(screen.getByRole("tab", { name: /سجل دورة الحياة/ }));
+    expect(screen.getByText("عطل سابق")).toBeTruthy();
 
-  it("displays terminal state banner and hides lifecycle and condition actions for LOST router", () => {
-    const lostRouter: RouterRow = {
-      ...baseRouter,
-      status: "LOST",
-      currentHolderType: null,
-      currentHolderId: null,
-    };
-
-    const html = renderToStaticMarkup(
+    rerender(
       <RouterDetail
-        router={lostRouter}
-        canManage={true}
-        onAssign={vi.fn()}
-        onTransition={vi.fn()}
-        onUpdateCondition={vi.fn()}
+        router={{ ...baseRouter, id: "router-2", serialNumber: "SN-NEW-2" }}
+        assignments={{ items: [] }}
+        statusHistory={{ items: [] }}
       />
     );
 
-    expect(html).toContain("حالة نهائية غير قابلة للتغيير");
-    expect(html).toContain("لا يمكن نقل عهدته أو تغيير حالته أو تعديل موقعه.");
-    expect(html).not.toContain("صرف وتخصيص للفني");
-    expect(html).not.toContain("تغيير حالة الدورة");
-    expect(html).not.toContain("تعديل الحالة والموقع");
+    const assignmentsTab = screen.getByRole("tab", { name: /سجل العهدة والتخصيصات/ });
+    expect(assignmentsTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("عطل سابق")).toBeNull();
   });
 
-  it("displays terminal state banner and hides actions for DECOMMISSIONED router", () => {
-    const decommRouter: RouterRow = {
-      ...baseRouter,
-      status: "DECOMMISSIONED",
-    };
-
-    const html = renderToStaticMarkup(
+  it("hides assignment on AVAILABLE+DAMAGED and non-warehouse routers with explicit reasons", () => {
+    const { rerender } = render(
       <RouterDetail
-        router={decommRouter}
-        canManage={true}
+        router={{ ...baseRouter, status: "AVAILABLE", physicalCondition: "DAMAGED" }}
+        capabilities={{ assign: true, transition: true, updateCondition: true }}
+        onAssign={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("الجهاز غير مؤهل للصرف الميداني")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "صرف وتخصيص للفني" })).toBeNull();
+
+    rerender(
+      <RouterDetail
+        router={{
+          ...baseRouter,
+          status: "AVAILABLE",
+          warehouseId: null,
+          warehouseName: null,
+          externalLocation: "مقر الإصلاح",
+        }}
+        capabilities={{ assign: true, transition: true, updateCondition: true }}
+        onAssign={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("الجهاز غير مرتبط بمخزن معتمد حالياً. يلزم تحديد موقع مخزني صالح قبل الصرف.")).toBeTruthy();
+    expect(screen.getByText("موقع خارجي: مقر الإصلاح")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "صرف وتخصيص للفني" })).toBeNull();
+  });
+
+  it("blocks all lifecycle/condition/assignment actions on terminal states (LOST / DECOMMISSIONED)", () => {
+    const { rerender } = render(
+      <RouterDetail
+        router={{ ...baseRouter, status: "LOST", currentHolderType: null, currentHolderId: null }}
+        capabilities={{ assign: true, transition: true, updateCondition: true }}
         onAssign={vi.fn()}
         onTransition={vi.fn()}
         onUpdateCondition={vi.fn()}
       />
     );
 
-    expect(html).toContain("حالة نهائية غير قابلة للتغيير");
-    expect(html).not.toContain("تغيير حالة الدورة");
+    expect(screen.getByText("حالة نهائية غير قابلة للتغيير")).toBeTruthy();
+    expect(screen.getByText("بدون عهدة")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "صرف وتخصيص للفني" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "تغيير حالة الدورة" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "تعديل الحالة والموقع" })).toBeNull();
+
+    rerender(
+      <RouterDetail
+        router={{ ...baseRouter, status: "DECOMMISSIONED" }}
+        capabilities={{ assign: true, transition: true, updateCondition: true }}
+        onTransition={vi.fn()}
+      />
+    );
+    expect(screen.getByText("حالة نهائية غير قابلة للتغيير")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "تغيير حالة الدورة" })).toBeNull();
   });
 
-  it("renders custody correctly when assigned to technician", () => {
-    const techRouter: RouterRow = {
-      ...baseRouter,
-      status: "ASSIGNED_TO_TECHNICIAN",
-      warehouseId: null,
-      warehouseName: null,
-      currentHolderType: "TECHNICIAN",
-      currentHolderId: "tech-123",
-      currentHolderName: "أحمد عبد الله",
-    };
-
-    const html = renderToStaticMarkup(
-      <RouterDetail router={techRouter} canManage={false} />
+  it("displays full technician ID when currentHolderName is absent without truncation", () => {
+    render(
+      <RouterDetail
+        router={{
+          ...baseRouter,
+          status: "ASSIGNED_TO_TECHNICIAN",
+          warehouseId: null,
+          warehouseName: null,
+          currentHolderType: "TECHNICIAN",
+          currentHolderId: FULL_TECH_ID,
+          currentHolderName: null,
+        }}
+      />
     );
 
-    expect(html).toContain("أحمد عبد الله");
-  });
-
-  it("renders empty custody label when router has no current holder", () => {
-    const noCustodyRouter: RouterRow = {
-      ...baseRouter,
-      currentHolderType: null,
-      currentHolderId: null,
-      currentHolderName: null,
-    };
-
-    const html = renderToStaticMarkup(
-      <RouterDetail router={noCustodyRouter} canManage={false} />
-    );
-
-    expect(html).toContain("بدون عهدة");
+    expect(screen.getByText(`فني (${FULL_TECH_ID})`)).toBeTruthy();
   });
 });
