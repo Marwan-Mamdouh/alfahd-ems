@@ -12,7 +12,7 @@
 
 This contract establishes the authoritative exposure rules for all frontend routes across Phase 2 modules. In accordance with Phase 2 governance rules:
 - **No Mock Success Paths:** Navigation links must NEVER expose routes backed by mock/fake data or point to non-existent pages (avoiding 404s).
-- **Safe Gating:** Modules whose frontend presentational UI is currently unmerged in pending PRs (#107, #108, #113, #114, #115, #116) or awaiting backend-owned network container mounting must remain safely gated via `comingSoon: true` in `nav-config.ts`.
+- **Safe Gating:** Modules whose frontend presentational UI is currently unmerged in pending PRs (#108, #113, #114, #115, #116) or awaiting backend-owned network container mounting must remain safely gated via `comingSoon: true` in `nav-config.ts`. Unsupported future-phase modules (`/tracking`, `/tickets`, `/customers`, `/technicians`) remain excluded from `NAV_SECTIONS`.
 - **Preview Work Preservation:** Existing preview routes (`*-preview`) MUST NOT be deleted, broken, or blindly redirected until their corresponding real production replacements are merged into `master` and verified end-to-end.
 - **Action-Level Granularity:** Action-level permissions (`*.view`, `*.manage`, `*.create`, `*.deactivate`, `*.export`, `*.import`) replace coarse `canManage` flags.
 
@@ -23,16 +23,16 @@ This contract establishes the authoritative exposure rules for all frontend rout
 | Module | Preview Route | Production Route | Real Integration on Master | Required Permission | Safe to Expose Live | Dependency / Blocker |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Dashboard Overview** | N/A | `/dashboard` | **Yes** (M1 baseline connected) | `dashboard.view` (`ADMIN`) | **YES** | None |
-| **Employee Management** | `/employees-preview` | `/employees` | **Partial** (`/employees` serves M1 `GET /users`; M2 HR UI is in PR #108) | `employees.view` (`ADMIN`) | **YES** (Retains M1 live route) | PR #108 merge + Backend HR container |
-| **Attendance Tracking** | `/attendance-preview` | `/attendance` | **No** (Preview uses demo fixtures; Real UI in PR #113) | `attendance.view` (`ADMIN`) | **NO** (Gated via `comingSoon`) | PR #113 merge + Backend network container |
-| **Warehouse Management** | `/warehouses-preview` | `/warehouses` | **Partial** (Preview wired to API; Production container in PR #114) | `warehouses.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`) | **NO** (Gated via `comingSoon`) | PR #114 merge + Production route mounting |
-| **Product & Inventory** | `/inventory-preview` | `/inventory` | **Partial** (Preview wired to API; Production UI in PR #115) | `inventory.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`) | **NO** (Gated via `comingSoon`) | PR #115 merge + Production route mounting |
-| **Router Asset Lifecycle** | `/routers-preview` | `/routers` | **Partial** (Preview wired to API; Production UI in PR #116) | `routers.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`, `TECHNICIAN`) | **NO** (Gated via `comingSoon`) | PR #116 merge + Production route mounting |
-| **IPv4 Pool Management** | `/ip-preview` | `/ip-management` | **Partial** (Preview wired to API; Production UI in PR #107) | `ips.view` (`ADMIN`, `TECHNICIAN`) | **NO** (Gated via `comingSoon`) | PR #107 merge + Production route mounting |
-| **Live Field Tracking** | N/A | `/tracking` | **No** (Explicitly excluded from Phase 2 scope) | `tracking.view` (`ADMIN`) | **NO** (Gated via `comingSoon`) | Future Phase (Out of Scope) |
-| **Customer / CRM** | N/A | `/customers` | **No** (Explicitly excluded from Phase 2 scope) | `customers.view` (`ADMIN`, `CS`) | **NO** (Gated via `comingSoon`) | Future Phase (Out of Scope) |
-| **Tickets Core** | N/A | `/tickets` | **No** (Explicitly excluded from Phase 2 scope) | `tickets.view` (`ADMIN`, `CS`) | **NO** (Gated via `comingSoon`) | M3a Epic (Out of Scope) |
-| **Technician Work Orders**| N/A | `/technicians` | **No** (Explicitly excluded from Phase 2 scope) | `technicians.view` (`ADMIN`) | **NO** (Gated via `comingSoon`) | Future Phase (Out of Scope) |
+| **Employee Management** | `/employees-preview` | `/employees` | **Yes** (`EmployeesContainer` wired on `master` via #70/#73) | `employees.view` (`ADMIN`; writes gated by `employees.manage`) | **YES** | Optional F1 presenter alignment (PR #108) |
+| **Attendance Tracking** | `/attendance-preview` | `/attendance` | **Yes** (`AttendanceContainer` wired on `master` via #71) | `attendance.view` (`ADMIN`) | **YES** | Optional F2 presenter alignment (PR #113) |
+| **Warehouse Management** | `/warehouses-preview` | `/warehouses` | **Partial** (Preview wired to API; Production UI in PR #114) | `warehouses.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`) | **NO** (Gated via `comingSoon`) | PR #114 merge + Production route mounting |
+| **Product & Inventory** | `/inventory-preview` | `/inventory` | **Partial** (Preview wired to API; Production UI in PR #115) | `inventory.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`; history requires `inventory.history`) | **NO** (Gated via `comingSoon`) | PR #115 merge + Production route mounting |
+| **Router Asset Lifecycle** | `/routers-preview` | `/routers` | **Partial** (Preview wired to API; Production UI in PR #116) | `routers.view` (`ADMIN`, `WAREHOUSE_STAFF`, `CS`, `TECHNICIAN`; audit requires `routers.audit`) | **NO** (Gated via `comingSoon`) | PR #116 merge + Production route mounting |
+| **IPv4 Pool Management** | `/ip-preview` | `/ip-management` | **Partial** (UI merged on `master`; Production route unmounted) | `ips.view` (`ADMIN`, `TECHNICIAN`; history requires `ips.history`) | **NO** (Gated via `comingSoon`) | Production route mounting |
+| **Live Field Tracking** | N/A | `/tracking` | **No** (Explicitly excluded from Phase 2 scope) | `tracking.view` (`ADMIN`) | **NO** (Excluded from Phase 2 nav) | Future Phase (Out of Scope) |
+| **Customer / CRM** | N/A | `/customers` | **No** (Explicitly excluded from Phase 2 scope) | `customers.view` (`ADMIN`, `CS`) | **NO** (Excluded from Phase 2 nav) | Future Phase (Out of Scope) |
+| **Tickets Core** | N/A | `/tickets` | **No** (Explicitly excluded from Phase 2 scope) | `tickets.view` (`ADMIN`, `CS`) | **NO** (Excluded from Phase 2 nav) | M3a Epic (Out of Scope) |
+| **Technician Work Orders**| N/A | `/technicians` | **No** (Explicitly excluded from Phase 2 scope) | `technicians.view` (`ADMIN`) | **NO** (Excluded from Phase 2 nav) | Future Phase (Out of Scope) |
 | **Reports Center** | N/A | `/reports` | **No** (Module reports embedded inside modules) | `reports.view` (`ADMIN`) | **NO** (Gated via `comingSoon`) | Future Phase (Out of Scope) |
 | **System Settings** | N/A | `/settings` | **No** (Explicitly excluded from Phase 2 scope) | `settings.manage` (`ADMIN`) | **NO** (Gated via `comingSoon`) | Future Phase (Out of Scope) |
 
@@ -41,14 +41,14 @@ This contract establishes the authoritative exposure rules for all frontend rout
 ## 3. Module Audit & Rationale
 
 ### 3.1. Employees
-- **Current State:** `/employees` exists on `master`, fetching from `GET /users` (M1 user accounts).
-- **PR #108 Status:** Extends employee presentation with full HR profiles, status change logs, and photo uploads. PR #108 is currently pending review.
-- **Rollout Decision:** `/employees` remains active and exposed in production navigation. `/employees-preview` is retained as a preview fixture until PR #108 merges and backend mounts the updated HR schema container.
+- **Current State:** `/employees` exists on `master`, wired to `EmployeesContainer` (`GET /employees` via `#70`/`#73`).
+- **PR #108 Status:** Delivers standalone F1 HR presentation refinements; currently pending review.
+- **Rollout Decision:** `/employees` remains active and exposed in production navigation behind `employees.view` (`ADMIN`), with administrative writes gated inside `EmployeesPresenter` / `useEmployeesController`. `/employees-preview` is retained until final X1 verification.
 
 ### 3.2. Attendance
-- **Current State:** No `/attendance` production page exists on `master`. `/attendance-preview` uses local demo fixtures.
-- **PR #113 Status:** Delivers `AttendanceTable`, cross-page totals, history lists, and admin override dialogs.
-- **Rollout Decision:** `/attendance` MUST remain `comingSoon: true` in `nav-config.ts`. Exposing it prematurely would trigger a 404. `/attendance-preview` is preserved for verification.
+- **Current State:** `/attendance` exists on `master`, wired to `AttendanceContainer` and live attendance API hooks (`#71`).
+- **PR #113 Status:** Delivers standalone F2 attendance presentation refinements; `/attendance-preview` uses local demo fixtures.
+- **Rollout Decision:** `/attendance` is active in `nav-config.ts` (`attendance.view` [`ADMIN`]), while `/attendance-preview` is preserved until X1 verification.
 
 ### 3.3. Warehouses
 - **Current State:** `/warehouses-preview` exists and is connected to live API hooks (`useWarehouses`, etc.). No `/warehouses` production page exists on `master`.
@@ -66,9 +66,8 @@ This contract establishes the authoritative exposure rules for all frontend rout
 - **Rollout Decision:** Navigation link `/routers` is updated to require `routers.view`, remaining `comingSoon: true` until PR #116 merges.
 
 ### 3.6. IPv4 Addresses
-- **Current State:** `/ip-preview` connects to live API hooks. No `/ip-management` production page exists on `master`.
-- **PR #107 Status:** Delivers IP pool tables, CSV import dialog, and lifecycle actions.
-- **Rollout Decision:** Navigation link `/ip-management` requires `ips.view` (strictly ADMIN and TECHNICIAN, denying CS and WAREHOUSE_STAFF), remaining `comingSoon: true` until PR #107 merges.
+- **Current State:** `/ip-preview` connects to live API hooks and updated Issue #87 UI components are merged on `master`, while no `/ip-management` production page exists yet on `master`.
+- **Rollout Decision:** Navigation link `/ip-management` requires `ips.view` (strictly ADMIN and TECHNICIAN, denying CS and WAREHOUSE_STAFF), remaining `comingSoon: true` until the production `/ip-management` container page is mounted.
 
 ---
 

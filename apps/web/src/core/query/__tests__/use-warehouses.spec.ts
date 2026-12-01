@@ -5,6 +5,7 @@ import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
 import {
   fetchWarehouses,
+  fetchAllWarehouses,
   fetchWarehouseById,
   createWarehouse,
 } from "@/core/api/warehouses";
@@ -56,6 +57,37 @@ describe("Warehouses React Query Integration", () => {
 
     expect(result.items).toEqual([mockWarehouse]);
     expect(queryClient.getQueryData(key)).toEqual(result);
+  });
+
+  it("pages through every warehouse page for selectors and resolved names", async () => {
+    const offsets: number[] = [];
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      const offset = Number((config.params as { offset?: number } | undefined)?.offset ?? 0);
+      offsets.push(offset);
+      const items =
+        offset === 0
+          ? Array.from({ length: 100 }, (_, index) => ({
+              ...mockWarehouse,
+              id: `wh-${index + 1}`,
+            }))
+          : [{ ...mockWarehouse, id: "wh-101", name: "Second Depot" }];
+      return {
+        data: { data: { items, total: 101 } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    const result = await queryClient.fetchQuery({
+      queryKey: queryKeys.warehouses.allOptions(),
+      queryFn: () => fetchAllWarehouses(),
+    });
+
+    expect(offsets).toEqual([0, 100]);
+    expect(result).toHaveLength(101);
+    expect(result[100].name).toBe("Second Depot");
   });
 
   it("fetches and caches warehouse detail", async () => {

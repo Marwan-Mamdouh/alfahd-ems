@@ -238,8 +238,14 @@ export interface EmployeeDto {
   status: UserStatus;
   assignedWarehouseId?: string | null;
   profilePhotoKey?: string | null;
+  photoUrl?: string | null;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface EmployeePhotoUploadResponseDto {
+  profilePhotoKey: string;
+  url: string;
 }
 
 export interface CreateEmployeeDto {
@@ -258,8 +264,8 @@ export type CreateEmployeeRequestDto = CreateEmployeeDto;
 export interface UpdateEmployeeDto {
   name?: string;
   department?: Department;
-  phone?: string;
-  assignedWarehouseId?: string;
+  phone?: string | null;
+  assignedWarehouseId?: string | null;
 }
 
 export type UpdateEmployeeRequestDto = UpdateEmployeeDto;
@@ -735,4 +741,3 @@ export interface QueryStockMovementsDto {
   limit?: number;
   offset?: number;
 }
-

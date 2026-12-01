@@ -90,7 +90,36 @@ describe('EmployeesService', () => {
       expect(result.id).toBe('user-123');
       expect(result.name).toBe('Ahmed Mostafa');
       expect(result.role).toBe('TECHNICIAN');
+      expect(result.photoUrl).toBe('https://cdn.example.com/old-key');
       expect(usersServiceMock.createEmployee).toHaveBeenCalled();
+    });
+  });
+
+  describe('photoUrl resolution on employee reads and mutations', () => {
+    it('resolves photoUrl via StorageService when profilePhotoKey exists and returns null when absent', async () => {
+      usersServiceMock.findEmployees.mockResolvedValue({
+        data: [mockUser, { ...mockUser, id: 'user-456', profilePhotoKey: null }],
+        total: 2,
+      });
+      usersServiceMock.findEmployeeById.mockResolvedValueOnce(mockUser).mockResolvedValueOnce({
+        ...mockUser,
+        id: 'user-456',
+        profilePhotoKey: null,
+      });
+      usersServiceMock.updateEmployee.mockResolvedValue(mockUser);
+
+      const list = await service.findAll({ page: 1, pageSize: 20 });
+      expect(list.data[0].photoUrl).toBe('https://cdn.example.com/old-key');
+      expect(list.data[1].photoUrl).toBeNull();
+
+      const detailWithPhoto = await service.findOne('user-123');
+      expect(detailWithPhoto.photoUrl).toBe('https://cdn.example.com/old-key');
+
+      const detailWithoutPhoto = await service.findOne('user-456');
+      expect(detailWithoutPhoto.photoUrl).toBeNull();
+
+      const updated = await service.update('user-123', { name: 'Ahmed Updated' });
+      expect(updated.photoUrl).toBe('https://cdn.example.com/old-key');
     });
   });
 
@@ -108,6 +137,43 @@ describe('EmployeesService', () => {
         'ON_LEAVE',
         'Annual leave',
         'admin-123',
+      );
+    });
+
+    it('prevents an admin from deactivating their own account', async () => {
+      await expect(
+        service.updateStatus('user-123', 'INACTIVE', 'Reason', 'user-123'),
+      ).rejects.toThrow('Admin cannot deactivate their own account');
+      expect(usersServiceMock.updateEmployeeStatus).not.toHaveBeenCalled();
+      expect(sessionServiceMock.revokeAllSessions).not.toHaveBeenCalled();
+    });
+
+    it('prevents self-deactivation when the UUID uses different casing', async () => {
+      await expect(
+        service.updateStatus(
+          'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'.toUpperCase(),
+          'INACTIVE',
+          'Reason',
+          'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        ),
+      ).rejects.toThrow('Admin cannot deactivate their own account');
+      expect(usersServiceMock.updateEmployeeStatus).not.toHaveBeenCalled();
+    });
+
+    it('revokes sessions using the persisted user ID rather than the requested casing', async () => {
+      usersServiceMock.updateEmployeeStatus.mockResolvedValue({
+        ...mockUser,
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        status: 'INACTIVE',
+      });
+      await service.updateStatus(
+        'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+        'INACTIVE',
+        'Reason',
+        'admin-123',
+      );
+      expect(sessionServiceMock.revokeAllSessions).toHaveBeenCalledWith(
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       );
     });
 
@@ -153,6 +219,15 @@ describe('EmployeesService', () => {
   describe('uploadPhoto', () => {
     const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 
+    it('preserves the database error when rollback deletion also fails', async () => {
+      const databaseError = new Error('database unavailable');
+      usersServiceMock.updateProfilePhotoKey.mockRejectedValue(databaseError);
+      storageServiceMock.deleteFile.mockRejectedValue(new Error('storage unavailable'));
+      await expect(
+        service.uploadPhoto('user-123', { buffer: validJpeg } as Express.Multer.File),
+      ).rejects.toBe(databaseError);
+    });
+
     it('rejects missing or empty file', async () => {
       await expect(service.uploadPhoto('user-123', undefined)).rejects.toThrow(BadRequestException);
     });
@@ -180,10 +255,7 @@ describe('EmployeesService', () => {
         buffer: validJpeg,
       } as Express.Multer.File;
 
-      usersServiceMock.updateProfilePhotoKey.mockResolvedValue({
-        ...mockUser,
-        profilePhotoKey: 'employees/photos/new-key',
-      });
+      usersServiceMock.updateProfilePhotoKey.mockResolvedValue('old-key');
 
       const result = await service.uploadPhoto('user-123', file);
 
@@ -216,10 +288,7 @@ describe('EmployeesService', () => {
         buffer: validJpeg,
       } as Express.Multer.File;
 
-      usersServiceMock.updateProfilePhotoKey.mockResolvedValue({
-        ...mockUser,
-        profilePhotoKey: 'employees/photos/new-key',
-      });
+      usersServiceMock.updateProfilePhotoKey.mockResolvedValue('old-key');
       storageServiceMock.deleteFile.mockRejectedValueOnce(new Error('Cloudinary 401 Unauthorized'));
 
       const result = await service.uploadPhoto('user-123', file);
@@ -257,6 +326,7 @@ describe('EmployeesService', () => {
       expect(raw.profilePhotoKey).toBeUndefined();
       expect(raw.salary).toBeUndefined();
       expect(raw.passwordHash).toBeUndefined();
+      expect(raw.photoUrl).toBeUndefined();
 
       expect(usersServiceMock.findEmployeesForLookup).toHaveBeenCalledWith({
         role: Role.TECHNICIAN,

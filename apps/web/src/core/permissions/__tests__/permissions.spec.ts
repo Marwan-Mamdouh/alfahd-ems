@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  PERMISSIONS,
   hasPermission,
   getIpCapabilities,
   getWarehouseCapabilities,
@@ -8,6 +9,7 @@ import {
   getRouterCapabilities,
   getAttendanceCapabilities,
   getEmployeeCapabilities,
+  type Permission,
 } from "../permissions";
 import { Role } from "@alfahd/types";
 
@@ -38,11 +40,12 @@ describe("Permissions Matrix & Action Capabilities (Issue #88 / Phase 2 F7)", ()
       expect(hasPermission(Role.CS, "ips.manage")).toBe(false);
     });
 
-    it("generates correct IpCapabilities for TECHNICIAN (Read-Only)", () => {
+    it("generates correct IpCapabilities for TECHNICIAN (Read-Only, history denied)", () => {
       const caps = getIpCapabilities(Role.TECHNICIAN);
       expect(caps.canView).toBe(true);
       expect(caps.canManage).toBe(false);
       expect(caps.canImport).toBe(false);
+      expect(caps.canViewHistory).toBe(false);
       expect(caps.isReadOnly).toBe(true);
       expect(caps.isDenied).toBe(false);
     });
@@ -51,19 +54,22 @@ describe("Permissions Matrix & Action Capabilities (Issue #88 / Phase 2 F7)", ()
       const warehouseCaps = getIpCapabilities(Role.WAREHOUSE_STAFF);
       expect(warehouseCaps.canView).toBe(false);
       expect(warehouseCaps.canManage).toBe(false);
+      expect(warehouseCaps.canViewHistory).toBe(false);
       expect(warehouseCaps.isReadOnly).toBe(false);
       expect(warehouseCaps.isDenied).toBe(true);
 
       const csCaps = getIpCapabilities(Role.CS);
       expect(csCaps.canView).toBe(false);
+      expect(csCaps.canViewHistory).toBe(false);
       expect(csCaps.isDenied).toBe(true);
     });
 
-    it("generates correct IpCapabilities for ADMIN (Full Access)", () => {
+    it("generates correct IpCapabilities for ADMIN (Full Access including history)", () => {
       const caps = getIpCapabilities(Role.ADMIN);
       expect(caps.canView).toBe(true);
       expect(caps.canManage).toBe(true);
       expect(caps.canImport).toBe(true);
+      expect(caps.canViewHistory).toBe(true);
       expect(caps.isReadOnly).toBe(false);
       expect(caps.isDenied).toBe(false);
     });
@@ -150,19 +156,107 @@ describe("Permissions Matrix & Action Capabilities (Issue #88 / Phase 2 F7)", ()
       expect(hasPermission(Role.WAREHOUSE_STAFF, "inventory.adjust")).toBe(false);
     });
 
-    it("evaluates ProductCapabilities and InventoryCapabilities correctly", () => {
+    it("separates inventory.history (ADMIN/WAREHOUSE_STAFF only) from inventory.view (stock reads)", () => {
+      expect(hasPermission(Role.ADMIN, "inventory.view")).toBe(true);
+      expect(hasPermission(Role.ADMIN, "inventory.history")).toBe(true);
+      expect(hasPermission(Role.WAREHOUSE_STAFF, "inventory.view")).toBe(true);
+      expect(hasPermission(Role.WAREHOUSE_STAFF, "inventory.history")).toBe(true);
+
+      // CS may read stock levels, but MUST NOT view movement history
+      expect(hasPermission(Role.CS, "inventory.view")).toBe(true);
+      expect(hasPermission(Role.CS, "inventory.history")).toBe(false);
+
+      // TECHNICIAN has neither stock read nor movement history
+      expect(hasPermission(Role.TECHNICIAN, "inventory.view")).toBe(false);
+      expect(hasPermission(Role.TECHNICIAN, "inventory.history")).toBe(false);
+
+      // Missing / unknown roles denied
+      expect(hasPermission(undefined, "inventory.history")).toBe(false);
+      expect(hasPermission("UNKNOWN" as Role, "inventory.history")).toBe(false);
+    });
+
+    it("evaluates ProductCapabilities and InventoryCapabilities across the full role matrix", () => {
       const prodStaff = getProductCapabilities(Role.WAREHOUSE_STAFF);
       expect(prodStaff.canView).toBe(true);
       expect(prodStaff.canCreate).toBe(true);
       expect(prodStaff.canDeactivate).toBe(false);
 
-      const invStaff = getInventoryCapabilities(Role.WAREHOUSE_STAFF);
-      expect(invStaff.canViewStock).toBe(true);
-      expect(invStaff.canRecordMovement).toBe(true);
-      expect(invStaff.canAdjustStock).toBe(false);
+      const matrix: Array<{
+        label: string;
+        role: Role | undefined;
+        expected: ReturnType<typeof getInventoryCapabilities>;
+      }> = [
+        {
+          label: "ADMIN",
+          role: Role.ADMIN,
+          expected: {
+            canViewStock: true,
+            canViewHistory: true,
+            canManage: true,
+            canRecordMovement: true,
+            canAdjustStock: true,
+          },
+        },
+        {
+          label: "WAREHOUSE_STAFF",
+          role: Role.WAREHOUSE_STAFF,
+          expected: {
+            canViewStock: true,
+            canViewHistory: true,
+            canManage: true,
+            canRecordMovement: true,
+            canAdjustStock: false,
+          },
+        },
+        {
+          label: "CS",
+          role: Role.CS,
+          expected: {
+            canViewStock: true,
+            canViewHistory: false,
+            canManage: false,
+            canRecordMovement: false,
+            canAdjustStock: false,
+          },
+        },
+        {
+          label: "TECHNICIAN",
+          role: Role.TECHNICIAN,
+          expected: {
+            canViewStock: false,
+            canViewHistory: false,
+            canManage: false,
+            canRecordMovement: false,
+            canAdjustStock: false,
+          },
+        },
+        {
+          label: "undefined",
+          role: undefined,
+          expected: {
+            canViewStock: false,
+            canViewHistory: false,
+            canManage: false,
+            canRecordMovement: false,
+            canAdjustStock: false,
+          },
+        },
+        {
+          label: "UNKNOWN",
+          role: "UNKNOWN" as Role,
+          expected: {
+            canViewStock: false,
+            canViewHistory: false,
+            canManage: false,
+            canRecordMovement: false,
+            canAdjustStock: false,
+          },
+        },
+      ];
 
-      const invAdmin = getInventoryCapabilities(Role.ADMIN);
-      expect(invAdmin.canAdjustStock).toBe(true);
+      for (const row of matrix) {
+        expect(getInventoryCapabilities(row.role), row.label).toEqual(row.expected);
+      }
     });
   });
 
@@ -188,18 +282,95 @@ describe("Permissions Matrix & Action Capabilities (Issue #88 / Phase 2 F7)", ()
       expect(hasPermission(Role.TECHNICIAN, "routers.export")).toBe(false);
     });
 
-    it("evaluates RouterCapabilities correctly per role", () => {
-      const staffCaps = getRouterCapabilities(Role.WAREHOUSE_STAFF);
-      expect(staffCaps.canView).toBe(true);
-      expect(staffCaps.canManage).toBe(true);
-      expect(staffCaps.canAssign).toBe(true);
-      expect(staffCaps.canTransition).toBe(true);
-      expect(staffCaps.canExport).toBe(false);
+    it("evaluates RouterCapabilities including isolated canViewAudit across the role matrix", () => {
+      const matrix: Array<{
+        label: string;
+        role: Role | undefined;
+        expected: ReturnType<typeof getRouterCapabilities>;
+      }> = [
+        {
+          label: "ADMIN",
+          role: Role.ADMIN,
+          expected: {
+            canView: true,
+            canManage: true,
+            canAssign: true,
+            canTransition: true,
+            canUpdateCondition: true,
+            canViewAudit: true,
+            canExport: true,
+          },
+        },
+        {
+          label: "WAREHOUSE_STAFF",
+          role: Role.WAREHOUSE_STAFF,
+          expected: {
+            canView: true,
+            canManage: true,
+            canAssign: true,
+            canTransition: true,
+            canUpdateCondition: true,
+            canViewAudit: true,
+            canExport: false,
+          },
+        },
+        {
+          label: "CS",
+          role: Role.CS,
+          expected: {
+            canView: true,
+            canManage: false,
+            canAssign: false,
+            canTransition: false,
+            canUpdateCondition: false,
+            canViewAudit: false,
+            canExport: false,
+          },
+        },
+        {
+          label: "TECHNICIAN",
+          role: Role.TECHNICIAN,
+          expected: {
+            canView: true,
+            canManage: false,
+            canAssign: false,
+            canTransition: false,
+            canUpdateCondition: false,
+            canViewAudit: false,
+            canExport: false,
+          },
+        },
+        {
+          label: "undefined",
+          role: undefined,
+          expected: {
+            canView: false,
+            canManage: false,
+            canAssign: false,
+            canTransition: false,
+            canUpdateCondition: false,
+            canViewAudit: false,
+            canExport: false,
+          },
+        },
+        {
+          label: "UNKNOWN",
+          role: "UNKNOWN" as Role,
+          expected: {
+            canView: false,
+            canManage: false,
+            canAssign: false,
+            canTransition: false,
+            canUpdateCondition: false,
+            canViewAudit: false,
+            canExport: false,
+          },
+        },
+      ];
 
-      const techCaps = getRouterCapabilities(Role.TECHNICIAN);
-      expect(techCaps.canView).toBe(true);
-      expect(techCaps.canManage).toBe(false);
-      expect(techCaps.canAssign).toBe(false);
+      for (const row of matrix) {
+        expect(getRouterCapabilities(row.role), row.label).toEqual(row.expected);
+      }
     });
   });
 
@@ -246,14 +417,33 @@ describe("Permissions Matrix & Action Capabilities (Issue #88 / Phase 2 F7)", ()
     });
   });
 
-  describe("Edge Cases", () => {
-    it("returns false and denied flags if role is undefined", () => {
-      expect(hasPermission(undefined, "ips.view")).toBe(false);
-      expect(hasPermission(undefined, "warehouses.view")).toBe(false);
+  describe("Edge Cases & Default-Deny", () => {
+    it("defaults missing or unknown roles to deny for every permission key and capability helper", () => {
+      const allPermissions = Object.keys(PERMISSIONS) as Permission[];
+      for (const permission of allPermissions) {
+        expect(hasPermission(undefined, permission), `undefined:${permission}`).toBe(false);
+        expect(hasPermission("UNKNOWN_ROLE" as Role, permission), `unknown:${permission}`).toBe(
+          false
+        );
+      }
 
-      const caps = getIpCapabilities(undefined);
-      expect(caps.canView).toBe(false);
-      expect(caps.isDenied).toBe(true);
+      for (const invalidRole of [undefined, "UNKNOWN_ROLE" as Role]) {
+        expect(getIpCapabilities(invalidRole)).toEqual({
+          canView: false,
+          canManage: false,
+          canImport: false,
+          canViewHistory: false,
+          isReadOnly: false,
+          isDenied: true,
+        });
+        expect(getEmployeeCapabilities(invalidRole)).toEqual({
+          canView: false,
+          canManage: false,
+          canLookup: false,
+          canChangeStatus: false,
+          canUploadPhoto: false,
+        });
+      }
     });
   });
 });

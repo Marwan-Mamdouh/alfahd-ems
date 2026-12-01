@@ -11,6 +11,7 @@ import type { UpdateEmployeeRequestDto } from './dto/update-employee.dto.js';
 import type { EmployeeQueryRequestDto } from './dto/employee-query.dto.js';
 import type { EmployeeLookupQueryRequestDto } from './dto/employee-lookup-query.dto.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
+import type { User } from '../database/schema/index.js';
 
 @Injectable()
 export class EmployeesService {
@@ -22,9 +23,16 @@ export class EmployeesService {
     private readonly sessionService: SessionService,
   ) {}
 
+  private mapEmployee(user: User): EmployeeDto {
+    const photoUrl = user.profilePhotoKey
+      ? this.storageService.getOptimizedUrl(user.profilePhotoKey)
+      : null;
+    return toEmployeeDto(user, photoUrl);
+  }
+
   async create(dto: CreateEmployeeRequestDto): Promise<EmployeeDto> {
     const user = await this.usersService.createEmployee(dto);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async findAll(query: EmployeeQueryRequestDto): Promise<{
@@ -35,7 +43,7 @@ export class EmployeesService {
     // global ValidationPipe — no service-side clamping.
     const result = await this.usersService.findEmployees(query);
     return {
-      data: result.data.map(toEmployeeDto),
+      data: result.data.map((user) => this.mapEmployee(user)),
       meta: {
         page: query.page,
         pageSize: query.pageSize,
@@ -54,12 +62,12 @@ export class EmployeesService {
       throw new ForbiddenException('Access denied');
     }
     const user = await this.usersService.findEmployeeById(id);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async update(id: string, dto: UpdateEmployeeRequestDto): Promise<EmployeeDto> {
     const user = await this.usersService.updateEmployee(id, dto);
-    return toEmployeeDto(user);
+    return this.mapEmployee(user);
   }
 
   async updateStatus(
@@ -71,15 +79,18 @@ export class EmployeesService {
     if (!reason || !reason.trim()) {
       throw new BadRequestException('Reason is mandatory for status changes');
     }
+    if (status === 'INACTIVE' && id.toLowerCase() === actorId.toLowerCase()) {
+      throw new BadRequestException('Admin cannot deactivate their own account');
+    }
 
     const updatedUser = await this.usersService.updateEmployeeStatus(id, status, reason, actorId);
 
     // If status is changed to INACTIVE, revoke all active sessions in Redis
     if (status === 'INACTIVE') {
-      await this.sessionService.revokeAllSessions(id);
+      await this.sessionService.revokeAllSessions(updatedUser.id);
     }
 
-    return toEmployeeDto(updatedUser);
+    return this.mapEmployee(updatedUser);
   }
 
   async uploadPhoto(
@@ -101,8 +112,7 @@ export class EmployeesService {
       throw new BadRequestException('Invalid file type: only JPEG and PNG are allowed');
     }
 
-    const user = await this.usersService.findEmployeeById(id);
-    const oldPhotoKey = user.profilePhotoKey;
+    await this.usersService.findEmployeeById(id);
 
     const uploadResult = await this.storageService.uploadFile(
       file.buffer,
@@ -110,11 +120,18 @@ export class EmployeesService {
       mimeType,
     );
 
+    let oldPhotoKey: string | null;
     try {
-      await this.usersService.updateProfilePhotoKey(id, uploadResult.publicId);
+      oldPhotoKey = await this.usersService.updateProfilePhotoKey(id, uploadResult.publicId);
     } catch (dbError) {
       // Rollback compensation: delete uploaded asset from Cloudinary
-      await this.storageService.deleteFile(uploadResult.publicId);
+      try {
+        await this.storageService.deleteFile(uploadResult.publicId);
+      } catch (error) {
+        this.logger.warn(
+          `Failed to delete rolled-back profile photo ${uploadResult.publicId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       throw dbError;
     }
 

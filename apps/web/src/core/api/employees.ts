@@ -1,13 +1,35 @@
 import { api, unwrap } from "@/core/api/axios-instance";
 import { ENDPOINTS } from "@/core/api/endpoints";
+import { normalizePaginatedResponse } from "@/core/api/pagination";
 import type {
   EmployeeLookupDto,
   EmployeeLookupQueryDto,
   EmployeeDto,
+  EmployeePhotoUploadResponseDto,
+  EmployeeQueryDto,
   CreateEmployeeDto,
   UpdateEmployeeDto,
   UpdateEmployeeStatusDto,
+  PaginatedResult,
 } from "@/core/api/types";
+
+/**
+ * Fetch paginated employees list with optional role, department, status,
+ * warehouse_id, and search (`q`) filters (ADMIN only).
+ */
+export async function fetchEmployees(
+  params?: EmployeeQueryDto
+): Promise<PaginatedResult<EmployeeDto>> {
+  const response = await api.get<{
+    data: EmployeeDto[];
+    meta: { page: number; pageSize: number; total: number };
+  }>(ENDPOINTS.employees.list, { params });
+  return normalizePaginatedResponse<EmployeeDto>(
+    response.data,
+    params?.page ?? 1,
+    params?.pageSize ?? 20
+  );
+}
 
 /**
  * Minimal employee lookup for selectors and dropdowns without sensitive PII (SEC-04).
@@ -63,6 +85,22 @@ export async function updateEmployeeStatus(
   const response = await api.patch<{ data: EmployeeDto }>(
     ENDPOINTS.employees.updateStatus(id),
     dto
+  );
+  return unwrap(response);
+}
+
+/**
+ * Upload an employee profile photo as multipart form-data (`POST /employees/:id/photo`, ADMIN only).
+ */
+export async function uploadEmployeePhoto(
+  id: string,
+  file: File
+): Promise<EmployeePhotoUploadResponseDto> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await api.post<{ data: EmployeePhotoUploadResponseDto }>(
+    ENDPOINTS.employees.uploadPhoto(id),
+    formData
   );
   return unwrap(response);
 }

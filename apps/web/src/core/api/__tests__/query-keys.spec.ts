@@ -80,5 +80,23 @@ describe("queryKeys factories", () => {
     expect(queryKeys.jobs.all).toEqual(["jobs"]);
     expect(queryKeys.jobs.status("job-1")).toEqual(["jobs", "status", "job-1"]);
   });
+
+  it("generates predictable hierarchical keys for attendance list and employee history", () => {
+    expect(queryKeys.attendance.all).toEqual(["attendance"]);
+    expect(queryKeys.attendance.lists()).toEqual(["attendance", "list"]);
+    expect(queryKeys.attendance.list({ page: 1, pageSize: 20, status: "LATE" })).toEqual([
+      "attendance",
+      "list",
+      { page: 1, pageSize: 20, status: "LATE" },
+    ]);
+    expect(
+      queryKeys.attendance.history("emp-1", { from: "2026-11-01", to: "2026-11-30", page: 1 })
+    ).toEqual([
+      "attendance",
+      "history",
+      "emp-1",
+      { from: "2026-11-01", to: "2026-11-30", page: 1 },
+    ]);
+  });
 });
 

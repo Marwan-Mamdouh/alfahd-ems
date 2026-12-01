@@ -175,7 +175,7 @@ function EmployeeManagementPreview() {
             ...employee,
             ...employeeData,
             statusChanges: statusChange
-              ? [...employee.statusChanges, statusChange]
+              ? [...(employee.statusChanges ?? []), statusChange]
               : employee.statusChanges,
           } : employee
         )

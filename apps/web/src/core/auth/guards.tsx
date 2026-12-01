@@ -15,12 +15,7 @@ export function RoleGuard({ permission, children }: RoleGuardProps) {
   const isAllowed = hasPermission(role, permission);
 
   if (!isAllowed) {
-    return (
-      <ForbiddenState
-        title="غير مصرح بالوصول"
-        message="ليس لديك صلاحية لعرض هذه الصفحة. تواصل مع مدير النظام."
-      />
-    );
+    return <ForbiddenState />;
   }
 
   return <>{children}</>;

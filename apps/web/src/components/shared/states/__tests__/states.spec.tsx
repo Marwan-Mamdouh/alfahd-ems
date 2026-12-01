@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import {
   LoadingState,
   ErrorState,
@@ -19,150 +20,151 @@ vi.mock("@/core/auth/auth.store", () => ({
 }));
 
 describe("Shared UI States & RoleGuard Components (Issue #88 / F7)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   describe("LoadingState Component", () => {
     it("renders with accessible role='status' and default label", () => {
-      const html = renderToStaticMarkup(<LoadingState />);
-      expect(html).toContain('role="status"');
-      expect(html).toContain('aria-live="polite"');
-      expect(html).toContain("جارٍ التحميل...");
+      render(<LoadingState />);
+      const status = screen.getByRole("status");
+      expect(status.getAttribute("aria-live")).toBe("polite");
+      expect(status.getAttribute("dir")).toBe("rtl");
+      expect(screen.getByText("جارٍ التحميل...")).toBeTruthy();
     });
 
     it("renders custom loading label when provided", () => {
-      const html = renderToStaticMarkup(<LoadingState label="جاري جلب بيانات المخازن..." />);
-      expect(html).toContain("جاري جلب بيانات المخازن...");
+      render(<LoadingState label="جاري جلب بيانات المخازن..." />);
+      expect(screen.getByText("جاري جلب بيانات المخازن...")).toBeTruthy();
     });
   });
 
   describe("ErrorState Component", () => {
     it("renders with role='alert' and default error message", () => {
-      const html = renderToStaticMarkup(<ErrorState />);
-      expect(html).toContain('role="alert"');
-      expect(html).toContain('aria-live="assertive"');
-      expect(html).toContain("حدث خطأ غير متوقع");
+      render(<ErrorState />);
+      const alert = screen.getByRole("alert");
+      expect(alert.getAttribute("aria-live")).toBe("assertive");
+      expect(screen.getByText("حدث خطأ غير متوقع")).toBeTruthy();
     });
 
-    it("renders custom message and retry button when onRetry is provided", () => {
-      const html = renderToStaticMarkup(
-        <ErrorState message="تعذر الاتصال بالخادم" onRetry={vi.fn()} />
-      );
-      expect(html).toContain("تعذر الاتصال بالخادم");
-      expect(html).toContain("إعادة المحاولة");
+    it("invokes onRetry when retry button is clicked", () => {
+      const onRetry = vi.fn();
+      render(<ErrorState message="تعذر الاتصال بالخادم" onRetry={onRetry} />);
+      expect(screen.getByText("تعذر الاتصال بالخادم")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
     });
   });
 
   describe("EmptyState Component", () => {
-    it("renders title, description, and optional action", () => {
-      const html = renderToStaticMarkup(
+    it("renders title, description, and interactive action", () => {
+      const onAdd = vi.fn();
+      render(
         <EmptyState
           title="لا توجد راوترات"
           description="لم يتم العثور على أي راوترات مطابقة للبحث."
-          action={<button type="button">إضافة راوتر</button>}
+          action={
+            <button type="button" onClick={onAdd}>
+              إضافة راوتر
+            </button>
+          }
         />
       );
-      expect(html).toContain('role="status"');
-      expect(html).toContain("لا توجد راوترات");
-      expect(html).toContain("لم يتم العثور على أي راوترات مطابقة للبحث.");
-      expect(html).toContain("إضافة راوتر");
+      expect(screen.getByRole("status")).toBeTruthy();
+      expect(screen.getByText("لا توجد راوترات")).toBeTruthy();
+      expect(screen.getByText("لم يتم العثور على أي راوترات مطابقة للبحث.")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "إضافة راوتر" }));
+      expect(onAdd).toHaveBeenCalledTimes(1);
     });
   });
 
   describe("ForbiddenState Component", () => {
-    it("renders standard accessible forbidden alert with title and message", () => {
-      const html = renderToStaticMarkup(<ForbiddenState />);
-      expect(html).toContain('role="alert"');
-      expect(html).toContain("غير مصرح بالوصول");
-      expect(html).toContain("ليس لديك صلاحية لعرض هذه الصفحة. تواصل مع مدير النظام.");
+    it("renders default accessible forbidden alert title and message", () => {
+      render(<ForbiddenState />);
+      const alert = screen.getByRole("alert");
+      expect(alert.getAttribute("dir")).toBe("rtl");
+      expect(screen.getByRole("heading", { name: "غير مصرح بالوصول" })).toBeTruthy();
+      expect(screen.getByText("ليس لديك صلاحية لعرض هذه الصفحة. تواصل مع مدير النظام.")).toBeTruthy();
     });
 
     it("renders custom title, message, and action", () => {
-      const html = renderToStaticMarkup(
+      render(
         <ForbiddenState
           title="صلاحية خاصة مطلوبة"
           message="هذا الإجراء مقتصر على مدراء النظام فقط."
           action={<a href="/dashboard">العودة للرئيسية</a>}
         />
       );
-      expect(html).toContain("صلاحية خاصة مطلوبة");
-      expect(html).toContain("هذا الإجراء مقتصر على مدراء النظام فقط.");
-      expect(html).toContain("العودة للرئيسية");
+      expect(screen.getByText("صلاحية خاصة مطلوبة")).toBeTruthy();
+      expect(screen.getByText("هذا الإجراء مقتصر على مدراء النظام فقط.")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "العودة للرئيسية" })).toBeTruthy();
     });
   });
 
   describe("SuccessState Component", () => {
     it("renders title and message with accessible status role", () => {
-      const html = renderToStaticMarkup(
-        <SuccessState title="تم الحفظ بنجاح" message="تم تحديث بيانات الجهاز." />
-      );
-      expect(html).toContain('role="status"');
-      expect(html).toContain("تم الحفظ بنجاح");
-      expect(html).toContain("تم تحديث بيانات الجهاز.");
+      render(<SuccessState title="تم الحفظ بنجاح" message="تم تحديث بيانات الجهاز." />);
+      expect(screen.getByRole("status")).toBeTruthy();
+      expect(screen.getByText("تم الحفظ بنجاح")).toBeTruthy();
+      expect(screen.getByText("تم تحديث بيانات الجهاز.")).toBeTruthy();
     });
   });
 
-  describe("RoleGuard with Unified ForbiddenState", () => {
+  describe("RoleGuard with Default ForbiddenState", () => {
     it("renders protected children when role possesses required permission", () => {
       currentGuardRole = Role.ADMIN;
-      const html = renderToStaticMarkup(
+      render(
         <RoleGuard permission="dashboard.view">
           <div data-testid="protected-content">محتوى محمي للوحة التحكم</div>
         </RoleGuard>
       );
-      expect(html).toContain("محتوى محمي للوحة التحكم");
-      expect(html).not.toContain("غير مصرح بالوصول");
+      expect(screen.getByTestId("protected-content")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    it("renders ForbiddenState when role lacks required permission", () => {
-      currentGuardRole = Role.TECHNICIAN;
-      const html = renderToStaticMarkup(
-        <RoleGuard permission="dashboard.view">
-          <div data-testid="protected-content">محتوى محمي للوحة التحكم</div>
-        </RoleGuard>
-      );
-      expect(html).not.toContain("محتوى محمي للوحة التحكم");
-      expect(html).toContain("غير مصرح بالوصول");
-      expect(html).toContain("ليس لديك صلاحية لعرض هذه الصفحة. تواصل مع مدير النظام.");
+    it("renders default ForbiddenState when permission is denied or role is missing/unknown", () => {
+      for (const deniedRole of [Role.TECHNICIAN, undefined, "UNKNOWN_ROLE" as Role]) {
+        currentGuardRole = deniedRole;
+        const { unmount } = render(
+          <RoleGuard permission="employees.view">
+            <div data-testid="protected-content">بيانات الموظفين</div>
+          </RoleGuard>
+        );
+        expect(screen.queryByTestId("protected-content")).toBeNull();
+        expect(screen.getByRole("alert")).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "غير مصرح بالوصول" })).toBeTruthy();
+        expect(
+          screen.getByText("ليس لديك صلاحية لعرض هذه الصفحة. تواصل مع مدير النظام.")
+        ).toBeTruthy();
+        unmount();
+      }
     });
 
-    it("renders ForbiddenState when user role is undefined", () => {
-      currentGuardRole = undefined;
-      const html = renderToStaticMarkup(
-        <RoleGuard permission="employees.manage">
-          <div>بيانات الموظفين</div>
-        </RoleGuard>
-      );
-      expect(html).not.toContain("بيانات الموظفين");
-      expect(html).toContain("غير مصرح بالوصول");
+    it("denies CS and WAREHOUSE_STAFF direct access to IPv4 (ips.view)", () => {
+      for (const deniedRole of [Role.CS, Role.WAREHOUSE_STAFF]) {
+        currentGuardRole = deniedRole;
+        const { unmount } = render(
+          <RoleGuard permission="ips.view">
+            <div>بيانات عناوين IP</div>
+          </RoleGuard>
+        );
+        expect(screen.queryByText("بيانات عناوين IP")).toBeNull();
+        expect(screen.getByRole("heading", { name: "غير مصرح بالوصول" })).toBeTruthy();
+        unmount();
+      }
     });
 
-    it("renders ForbiddenState when CS or WAREHOUSE_STAFF attempts direct access to IPv4 (ips.view)", () => {
-      currentGuardRole = Role.CS;
-      let html = renderToStaticMarkup(
-        <RoleGuard permission="ips.view">
-          <div>بيانات عناوين IP</div>
-        </RoleGuard>
-      );
-      expect(html).not.toContain("بيانات عناوين IP");
-      expect(html).toContain("غير مصرح بالوصول");
-
+    it("denies WAREHOUSE_STAFF direct access to attendance (attendance.view)", () => {
       currentGuardRole = Role.WAREHOUSE_STAFF;
-      html = renderToStaticMarkup(
-        <RoleGuard permission="ips.view">
-          <div>بيانات عناوين IP</div>
-        </RoleGuard>
-      );
-      expect(html).not.toContain("بيانات عناوين IP");
-      expect(html).toContain("غير مصرح بالوصول");
-    });
-
-    it("renders ForbiddenState when WAREHOUSE_STAFF attempts direct access to attendance (attendance.view)", () => {
-      currentGuardRole = Role.WAREHOUSE_STAFF;
-      const html = renderToStaticMarkup(
+      render(
         <RoleGuard permission="attendance.view">
           <div>سجلات الحضور</div>
         </RoleGuard>
       );
-      expect(html).not.toContain("سجلات الحضور");
-      expect(html).toContain("غير مصرح بالوصول");
+      expect(screen.queryByText("سجلات الحضور")).toBeNull();
+      expect(screen.getByRole("heading", { name: "غير مصرح بالوصول" })).toBeTruthy();
     });
   });
 });

@@ -18,7 +18,7 @@ export function toUserDto(user: User): UserDto {
   };
 }
 
-export function toEmployeeDto(user: User): EmployeeDto {
+export function toEmployeeDto(user: User, photoUrl: string | null = null): EmployeeDto {
   return {
     id: user.id,
     name: user.name,
@@ -31,6 +31,7 @@ export function toEmployeeDto(user: User): EmployeeDto {
     status: (user.status as UserStatus) ?? (user.isActive ? 'ACTIVE' : 'INACTIVE'),
     assignedWarehouseId: user.assignedWarehouseId,
     profilePhotoKey: user.profilePhotoKey,
+    photoUrl,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };

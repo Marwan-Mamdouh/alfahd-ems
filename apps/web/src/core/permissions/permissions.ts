@@ -42,6 +42,7 @@ export const PERMISSIONS = {
 
   // --- Inventory (A2) ---
   "inventory.view": [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS],
+  "inventory.history": [Role.ADMIN, Role.WAREHOUSE_STAFF],
   "inventory.manage": [Role.ADMIN, Role.WAREHOUSE_STAFF],
   "inventory.movement": [Role.ADMIN, Role.WAREHOUSE_STAFF],
   "inventory.adjust": [Role.ADMIN],
@@ -127,6 +128,7 @@ export interface ProductCapabilities {
 
 export interface InventoryCapabilities {
   canViewStock: boolean;
+  canViewHistory: boolean;
   canManage: boolean;
   canRecordMovement: boolean;
   canAdjustStock: boolean;
@@ -138,6 +140,7 @@ export interface RouterCapabilities {
   canAssign: boolean;
   canTransition: boolean;
   canUpdateCondition: boolean;
+  canViewAudit: boolean;
   canExport: boolean;
 }
 
@@ -145,6 +148,7 @@ export interface IpCapabilities {
   canView: boolean;
   canManage: boolean;
   canImport: boolean;
+  canViewHistory: boolean;
   isReadOnly: boolean;
   isDenied: boolean;
 }
@@ -191,6 +195,7 @@ export function getProductCapabilities(role: Role | undefined): ProductCapabilit
 export function getInventoryCapabilities(role: Role | undefined): InventoryCapabilities {
   return {
     canViewStock: hasPermission(role, "inventory.view"),
+    canViewHistory: hasPermission(role, "inventory.history"),
     canManage: hasPermission(role, "inventory.manage"),
     canRecordMovement: hasPermission(role, "inventory.movement"),
     canAdjustStock: hasPermission(role, "inventory.adjust"),
@@ -204,6 +209,7 @@ export function getRouterCapabilities(role: Role | undefined): RouterCapabilitie
     canAssign: hasPermission(role, "routers.assign"),
     canTransition: hasPermission(role, "routers.transition"),
     canUpdateCondition: hasPermission(role, "routers.condition"),
+    canViewAudit: hasPermission(role, "routers.audit"),
     canExport: hasPermission(role, "routers.export"),
   };
 }
@@ -215,6 +221,7 @@ export function getIpCapabilities(role: Role | undefined): IpCapabilities {
     canView,
     canManage,
     canImport: hasPermission(role, "ips.import"),
+    canViewHistory: hasPermission(role, "ips.history"),
     isReadOnly: canView && !canManage,
     isDenied: !canView,
   };
