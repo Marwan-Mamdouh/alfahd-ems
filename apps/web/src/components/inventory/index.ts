@@ -7,3 +7,4 @@ export * from "./inventory-stock-table";
 export * from "./product-deactivate-dialog";
 export * from "./product-detail";
 export * from "./inventory-filters";
+export * from "./inventory-pagination";

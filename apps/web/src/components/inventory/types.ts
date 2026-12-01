@@ -117,9 +117,8 @@ export interface InventoryMovementFormValues {
 export interface MovementFilter {
   warehouseId?: string;
   productId?: string;
-  movementType?: InventoryMovementType | "all";
+  movementType?: StockMovementType;
   technicianId?: string;
-  search?: string;
 }
 
 export interface SelectOption {

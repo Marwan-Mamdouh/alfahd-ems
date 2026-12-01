@@ -8,13 +8,12 @@ import {
   ArrowLeftRight,
   SlidersHorizontal,
   Activity,
-  ChevronLeft,
-  ChevronRight,
 } from "lucide-react";
 
 import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
 
+import { InventoryPagination } from "./inventory-pagination";
 import type { InventoryMovementRow } from "./types";
 
 export interface InventoryMovementsTableProps {
@@ -185,8 +184,6 @@ export function InventoryMovementsTable({
     []
   );
 
-  const totalPages = total && pageSize ? Math.ceil(total / pageSize) : 1;
-
   return (
     <div className="space-y-4">
       <DataTable
@@ -200,33 +197,13 @@ export function InventoryMovementsTable({
         emptyDescription="لم يتم تسجيل أي عمليات وارد أو صادر أو تحويلات بعد."
       />
 
-      {typeof page === "number" && total !== undefined && onPageChange && totalPages > 1 && (
-        <div className="flex items-center justify-between border-t pt-4 text-xs text-muted-foreground">
-          <p>
-            صفحة {page} من {totalPages} (إجمالي {total} حركة)
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => onPageChange(page - 1)}
-              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 hover:bg-muted disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-              السابق
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => onPageChange(page + 1)}
-              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 hover:bg-muted disabled:opacity-50"
-            >
-              التالي
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <InventoryPagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={onPageChange}
+        itemLabel="حركة"
+      />
     </div>
   );
 }

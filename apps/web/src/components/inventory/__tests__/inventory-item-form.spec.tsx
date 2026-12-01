@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InventoryItemForm } from "../inventory-item-form";
 import type { ProductRow } from "../types";
 
-describe("InventoryItemForm Component (Product Creation & Edit)", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("InventoryItemForm Component (Interactive Validation, Submission & RTL)", () => {
   const mockProduct: ProductRow = {
     id: "prod-1",
     name: "كابل فايبر أحادي النمط",
@@ -17,79 +22,102 @@ describe("InventoryItemForm Component (Product Creation & Edit)", () => {
     isActive: true,
   };
 
-  it("renders create form in Arabic RTL with default lowStockThreshold", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemForm
-        onSubmit={vi.fn()}
-      />
-    );
+  it("validates required fields and negative threshold client-side", () => {
+    const onSubmit = vi.fn();
+    const { container } = render(<InventoryItemForm onSubmit={onSubmit} />);
 
-    expect(html).toContain("إضافة صنف جديد للكتالوج");
-    expect(html).toContain("اسم الصنف *");
-    expect(html).toContain("رمز الصنف (SKU) *");
-    expect(html).toContain("الموديل / الطراز *");
-    expect(html).toContain("التصنيف *");
-    expect(html).toContain("حد انخفاض المخزون (تنبيه إعادة الطلب) *");
-    expect(html).toContain("10"); // default threshold
-    expect(html).toContain('dir="rtl"');
+    expect((container.querySelector("form") as HTMLFormElement).getAttribute("dir")).toBe("rtl");
+
+    fireEvent.change(screen.getByLabelText("حد انخفاض المخزون (تنبيه إعادة الطلب) *"), {
+      target: { value: "-3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "إضافة الصنف" }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("اسم الصنف مطلوب.")).toBeTruthy();
+    expect(screen.getByText("رمز الصنف (SKU) مطلوب.")).toBeTruthy();
+    expect(screen.getByText("موديل الصنف مطلوب.")).toBeTruthy();
+    expect(screen.getByText("تصنيف الصنف مطلوب.")).toBeTruthy();
+    expect(
+      screen.getByText("حد انخفاض المخزون يجب أن يكون رقمًا صحيحًا غير سالب.")
+    ).toBeTruthy();
   });
 
-  it("renders edit form pre-populated with product attributes", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemForm
-        item={mockProduct}
-        onSubmit={vi.fn()}
-      />
-    );
+  it("uppercases SKU, trims values, and submits cleaned payload", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<InventoryItemForm onSubmit={onSubmit} />);
 
-    expect(html).toContain("تعديل بيانات الصنف");
-    expect(html).toContain("كابل فايبر أحادي النمط");
-    expect(html).toContain("FBR-SM-100");
-    expect(html).toContain("SM-100M");
-    expect(html).toContain("كابلات وأسلاك");
-    expect(html).toContain("15");
-    expect(html).toContain("حفظ التعديلات");
+    fireEvent.change(screen.getByLabelText("اسم الصنف *"), {
+      target: { value: "  راوتر جديد  " },
+    });
+    fireEvent.change(screen.getByLabelText("رمز الصنف (SKU) *"), {
+      target: { value: "  rtr-ax1800  " },
+    });
+    fireEvent.change(screen.getByLabelText("الموديل / الطراز *"), {
+      target: { value: "  AX1800  " },
+    });
+    fireEvent.change(screen.getByLabelText("التصنيف *"), {
+      target: { value: "  راوترات  " },
+    });
+    fireEvent.change(screen.getByLabelText("حد انخفاض المخزون (تنبيه إعادة الطلب) *"), {
+      target: { value: "0" },
+    });
+    fireEvent.change(screen.getByLabelText("الوصف والملاحظات (اختياري)"), {
+      target: { value: "  وصف مختصر  " },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "إضافة الصنف" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: "راوتر جديد",
+      sku: "RTR-AX1800",
+      model: "AX1800",
+      category: "راوترات",
+      description: "وصف مختصر",
+      lowStockThreshold: "0",
+    });
   });
 
-  it("disables fields and submit button while submitting to prevent duplicate submissions", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemForm
-        onSubmit={vi.fn()}
-        onCancel={vi.fn()}
-        isSubmitting={true}
-      />
+  it("prevents duplicate submission while pending and preserves input after server failure", async () => {
+    let rejectSubmit!: (err: Error) => void;
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectSubmit = rej;
+        })
     );
 
-    expect(html).toContain("جاري الحفظ...");
-    expect(html).toContain("disabled");
-  });
+    render(<InventoryItemForm item={mockProduct} onSubmit={onSubmit} onCancel={vi.fn()} />);
 
-  it("displays server error alert and preserves inputs", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemForm
-        item={mockProduct}
-        onSubmit={vi.fn()}
-        serverError="رمز الصنف (SKU) مسجل مسبقًا لصنف آخر"
-      />
+    fireEvent.change(screen.getByLabelText("رمز الصنف (SKU) *"), {
+      target: { value: "fbr-sm-200" },
+    });
+
+    const submitBtn = screen.getByRole("button", { name: "حفظ التعديلات" }) as HTMLButtonElement;
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "جاري الحفظ..." }).hasAttribute("disabled")).toBe(
+      true
     );
 
-    expect(html).toContain("رمز الصنف (SKU) مسجل مسبقًا لصنف آخر");
-    expect(html).toContain("role=\"alert\"");
-    expect(html).toContain("FBR-SM-100");
-  });
+    rejectSubmit(new Error("رمز الصنف (SKU) مسجل مسبقًا لصنف آخر"));
 
-  it("displays field errors when provided", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemForm
-        onSubmit={vi.fn()}
-        fieldErrors={{
-          sku: "رمز الصنف يجب ألا يتجاوز 100 حرف",
-          lowStockThreshold: "حد انخفاض المخزون يجب أن يكون رقمًا صحيحًا غير سالب",
-        }}
-      />
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+
+    expect(screen.getByText("رمز الصنف (SKU) مسجل مسبقًا لصنف آخر")).toBeTruthy();
+    expect((screen.getByLabelText("رمز الصنف (SKU) *") as HTMLInputElement).value).toBe(
+      "FBR-SM-200"
     );
-
-    expect(html).toContain("رمز الصنف يجب ألا يتجاوز 100 حرف");
-    expect(html).toContain("حد انخفاض المخزون يجب أن يكون رقمًا صحيحًا غير سالب");
+    expect((screen.getByLabelText("اسم الصنف *") as HTMLInputElement).value).toBe(
+      "كابل فايبر أحادي النمط"
+    );
   });
 });
