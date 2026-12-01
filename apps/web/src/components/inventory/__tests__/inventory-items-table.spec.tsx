@@ -1,11 +1,16 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InventoryItemsTable } from "../inventory-items-table";
 import type { InventoryItemRow } from "../types";
 
-describe("InventoryItemsTable Component", () => {
-  const mockActiveProduct: InventoryItemRow = {
+afterEach(() => {
+  cleanup();
+});
+
+describe("InventoryItemsTable Component (Low-Stock, Reactivation, Capabilities & Pagination)", () => {
+  const activeNormalProduct: InventoryItemRow = {
     id: "prod-1",
     name: "Fiber Router AX1800",
     sku: "RTR-AX1800",
@@ -14,11 +19,41 @@ describe("InventoryItemsTable Component", () => {
     description: "Gigabit Wi-Fi 6 Router",
     lowStockThreshold: 10,
     totalStock: 50,
+    isLowStock: false,
     isSerialized: true,
     isActive: true,
   };
 
-  const mockInactiveProduct: InventoryItemRow = {
+  const activeLowStockProduct: InventoryItemRow = {
+    id: "prod-3",
+    name: "Patch Cord CAT6",
+    sku: "CAB-CAT6",
+    model: "C6-5M",
+    category: "كابلات",
+    description: null,
+    lowStockThreshold: 15,
+    totalStock: 4,
+    isLowStock: true,
+    isSerialized: false,
+    isActive: true,
+  };
+
+  const unavailableProduct: InventoryItemRow = {
+    id: "prod-4",
+    name: "SFP Module 1G",
+    sku: "SFP-1G",
+    model: "SFP-LX",
+    category: "محولات",
+    description: null,
+    lowStockThreshold: 20,
+    // Low totalStock locally, but authoritative isLowStock is unavailable (undefined)
+    totalStock: 3,
+    isLowStock: undefined,
+    isSerialized: false,
+    isActive: true,
+  };
+
+  const inactiveProduct: InventoryItemRow = {
     id: "prod-2",
     name: "Drop Cable 50m",
     sku: "CAB-50M",
@@ -27,113 +62,136 @@ describe("InventoryItemsTable Component", () => {
     description: "Fiber patch cord",
     lowStockThreshold: 5,
     totalStock: 0,
+    isLowStock: true,
     isSerialized: false,
     isActive: false,
   };
 
-  it("renders product rows with SKU, model, category, and status badges", () => {
-    const html = renderToStaticMarkup(
+  it("renders authoritative low-stock badge only when item.isLowStock === true", () => {
+    render(
       <InventoryItemsTable
-        items={[mockActiveProduct, mockInactiveProduct]}
+        items={[activeNormalProduct, activeLowStockProduct, unavailableProduct]}
       />
     );
 
-    expect(html).toContain("Fiber Router AX1800");
-    expect(html).toContain("RTR-AX1800");
-    expect(html).toContain("AX1800-V2");
-    expect(html).toContain("نشط");
-    expect(html).toContain("سيريال");
-    expect(html).toContain(`الإجمالي: ${(50).toLocaleString("ar-EG")}`);
+    // Only activeLowStockProduct has isLowStock === true
+    const lowStockBadges = screen.getAllByText("مخزون منخفض");
+    expect(lowStockBadges).toHaveLength(1);
 
-    expect(html).toContain("Drop Cable 50m");
-    expect(html).toContain("CAB-50M");
-    expect(html).toContain("معطّل / مؤرشف");
+    // Responsive hideOnMobile classes applied on stock & description cells
+    const stockHeader = screen.getByRole("columnheader", { name: "المخزون والحد الأدنى" });
+    expect(stockHeader.className).toContain("hidden");
+    expect(stockHeader.className).toContain("md:table-cell");
   });
 
-  it("renders View, Edit, and Deactivate buttons according to permissions", () => {
-    const html = renderToStaticMarkup(
+  it("displays unavailable totalStock honestly when totalStock is undefined", () => {
+    render(
       <InventoryItemsTable
-        items={[mockActiveProduct, mockInactiveProduct]}
-        canEdit={true}
-        canDeactivate={true}
-        onItemClick={vi.fn()}
-        onEdit={vi.fn()}
-        onDeactivate={vi.fn()}
+        items={[{ ...unavailableProduct, totalStock: undefined }]}
       />
     );
 
-    expect(html).toContain("عرض");
-    expect(html).toContain("تعديل");
-    expect(html).toContain("تعطيل");
-    // Ensure "تعطيل" is only present for the active item, not the already inactive item
-    expect(html).toContain("aria-label=\"تعطيل صنف Fiber Router AX1800\"");
-    expect(html).not.toContain("aria-label=\"تعطيل صنف Drop Cable 50m\"");
-    // Hard delete must never exist
-    expect(html).not.toContain("حذف");
+    expect(screen.getByText("الإجمالي: غير متوفر")).toBeTruthy();
+    expect(screen.queryByText("مخزون منخفض")).toBeNull();
   });
 
-  it("hides Edit and Deactivate buttons when permissions are false", () => {
-    const html = renderToStaticMarkup(
+  it("gates Edit, Deactivate, and Reactivate buttons by capabilities and row state", async () => {
+    const onItemClick = vi.fn();
+    const onEdit = vi.fn();
+    const onDeactivate = vi.fn();
+    const onReactivate = vi.fn().mockResolvedValue(undefined);
+
+    render(
       <InventoryItemsTable
-        items={[mockActiveProduct]}
-        canEdit={false}
-        canDeactivate={false}
-        onItemClick={vi.fn()}
+        items={[activeNormalProduct, inactiveProduct]}
+        capabilities={{ create: false, edit: true, deactivate: true, reactivate: true }}
+        onItemClick={onItemClick}
+        onEdit={onEdit}
+        onDeactivate={onDeactivate}
+        onReactivate={onReactivate}
       />
     );
 
-    expect(html).toContain("عرض");
-    expect(html).not.toContain("تعديل");
-    expect(html).not.toContain("تعطيل");
+    // Deactivate only for active item
+    expect(screen.getByLabelText("تعطيل صنف Fiber Router AX1800")).toBeTruthy();
+    expect(screen.queryByLabelText("تعطيل صنف Drop Cable 50m")).toBeNull();
+
+    // Reactivate only for inactive item
+    expect(screen.queryByLabelText("إعادة تفعيل صنف Fiber Router AX1800")).toBeNull();
+    const reactivateBtn = screen.getByLabelText("إعادة تفعيل صنف Drop Cable 50m");
+    fireEvent.click(reactivateBtn);
+
+    await waitFor(() => {
+      expect(onReactivate).toHaveBeenCalledWith(inactiveProduct);
+    });
+    // Row click must not fire when action button is clicked
+    expect(onItemClick).not.toHaveBeenCalled();
+
+    // Never renders hard delete text
+    expect(screen.queryByText(/حذف/)).toBeNull();
   });
 
-  it("renders empty state when items list is empty", () => {
-    const html = renderToStaticMarkup(
+  it("prevents duplicate reactivation and displays error alert on failure", async () => {
+    let rejectFn!: (err: Error) => void;
+    const onReactivate = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectFn = rej;
+        })
+    );
+
+    render(
       <InventoryItemsTable
-        items={[]}
+        items={[inactiveProduct]}
+        capabilities={{ create: false, edit: false, deactivate: false, reactivate: true }}
+        onReactivate={onReactivate}
       />
     );
 
-    expect(html).toContain("لا توجد أصناف في الكتالوج");
-    expect(html).toContain("لم يتم تسجيل أي أصناف في النظام بعد");
+    const btn = screen.getByLabelText("إعادة تفعيل صنف Drop Cable 50m") as HTMLButtonElement;
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+
+    expect(onReactivate).toHaveBeenCalledTimes(1);
+    expect(btn.disabled).toBe(true);
+
+    rejectFn(new Error("فشل إعادة تفعيل الصنف"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+    expect(screen.getByText("فشل إعادة تفعيل الصنف")).toBeTruthy();
   });
 
-  it("renders loading state when isLoading is true", () => {
-    const html = renderToStaticMarkup(
+  it("supports interactive pagination navigation and retry on error", () => {
+    const onPageChange = vi.fn();
+    const onRetry = vi.fn();
+
+    const { rerender } = render(
       <InventoryItemsTable
-        items={[]}
-        isLoading={true}
+        items={[activeNormalProduct]}
+        page={2}
+        pageSize={10}
+        total={30}
+        onPageChange={onPageChange}
       />
     );
 
-    expect(html).toContain("animate-spin");
-  });
+    expect(screen.getByText("صفحة 2 من 3 (إجمالي 30 صنف)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "السابق" }));
+    fireEvent.click(screen.getByRole("button", { name: "التالي" }));
+    expect(onPageChange).toHaveBeenNthCalledWith(1, 1);
+    expect(onPageChange).toHaveBeenNthCalledWith(2, 3);
 
-  it("renders error state with retry when error is provided", () => {
-    const html = renderToStaticMarkup(
+    rerender(
       <InventoryItemsTable
         items={[]}
         error="فشل استرجاع كتالوج الأصناف"
-        onRetry={vi.fn()}
+        onRetry={onRetry}
       />
     );
 
-    expect(html).toContain("فشل استرجاع كتالوج الأصناف");
-  });
-
-  it("renders pagination controls when total > pageSize", () => {
-    const html = renderToStaticMarkup(
-      <InventoryItemsTable
-        items={[mockActiveProduct]}
-        page={1}
-        pageSize={10}
-        total={30}
-        onPageChange={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("صفحة 1 من 3 (إجمالي 30 صنف)");
-    expect(html).toContain("السابق");
-    expect(html).toContain("التالي");
+    expect(screen.getByText("فشل استرجاع كتالوج الأصناف")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

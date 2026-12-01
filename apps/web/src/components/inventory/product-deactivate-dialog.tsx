@@ -68,6 +68,11 @@ export function ProductDeactivateDialog({
       aria-labelledby="deactivate-dialog-title"
       aria-describedby="deactivate-dialog-desc"
       dir="rtl"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !loading) {
+          onClose();
+        }
+      }}
     >
       <div className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
         {/* Header */}
