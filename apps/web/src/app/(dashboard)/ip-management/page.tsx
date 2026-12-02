@@ -6,7 +6,7 @@ import { IpAddressesPresenter } from "@/components/ip-addresses/ip-addresses-pre
 
 export default function IpManagementPage() {
   return (
-    <RoleGuard permission="ips.view">
+    <RoleGuard permission="ips.read">
       <IpAddressesContainer Presenter={IpAddressesPresenter} />
     </RoleGuard>
   );

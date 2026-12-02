@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Role } from "@alfahd/types";
 import { useAuthStore } from "@/core/auth/auth.store";
+import { getAttendanceCapabilities } from "@/core/permissions/permissions";
 import { downloadReportFile } from "@/core/api/jobs";
 import { extractErrorMessage } from "@/core/api/errors";
 import {
@@ -71,10 +72,6 @@ export interface UseAttendanceControllerResult
   extends AttendanceProps,
     AttendanceContainerExtras {}
 
-function useIsAdmin(): boolean {
-  return useAuthStore((s) => s.user?.role) === Role.ADMIN;
-}
-
 function useScopedOverrideHandler(items: readonly AttendanceListItemDto[]) {
   const overrideMutation = useOverrideAttendance();
   const [overrideValidation, setOverrideValidation] = useState<{
@@ -129,7 +126,8 @@ function useScopedOverrideHandler(items: readonly AttendanceListItemDto[]) {
 export function useEmployeeAttendanceHistoryController(
   employeeId?: string
 ): UseEmployeeAttendanceHistoryControllerResult {
-  const isAdmin = useIsAdmin();
+  const role = useAuthStore((s) => s.user?.role);
+  const isAdmin = role === Role.ADMIN;
   const [scopedState, setScopedState] = useState<{
     employeeId?: string;
     filter: EmployeeAttendanceHistoryFilter;
@@ -193,13 +191,13 @@ export function useEmployeeAttendanceHistoryController(
     [employeeId, filter.status, historyQuery, invalidRange, isAdmin]
   );
 
-  const capabilities = useMemo(
-    () => ({
-      view: isAdmin,
-      override: isAdmin,
-    }),
-    [isAdmin]
-  );
+  const capabilities = useMemo(() => {
+    const attendanceCapabilities = getAttendanceCapabilities(role);
+    return {
+      view: attendanceCapabilities.view,
+      override: attendanceCapabilities.override,
+    };
+  }, [role]);
 
   const onFilterChange = useCallback(
     (nextFilter: EmployeeAttendanceHistoryFilter) => {
@@ -238,7 +236,8 @@ export function useEmployeeAttendanceHistoryController(
  * override mutations, employee history drill-down, and report export lifecycle.
  */
 export function useAttendanceController(): UseAttendanceControllerResult {
-  const isAdmin = useIsAdmin();
+  const role = useAuthStore((s) => s.user?.role);
+  const isAdmin = role === Role.ADMIN;
 
   const [filter, setFilter] = useState<AttendanceFilter>({});
   const [page, setPage] = useState<number>(1);
@@ -308,12 +307,8 @@ export function useAttendanceController(): UseAttendanceControllerResult {
   }, [employeeLookupQuery, isAdmin]);
 
   const capabilities: AttendanceCapabilities = useMemo(
-    () => ({
-      view: isAdmin,
-      override: isAdmin,
-      export: isAdmin,
-    }),
-    [isAdmin]
+    () => getAttendanceCapabilities(role),
+    [role]
   );
 
   const onFilterChange = useCallback((nextFilter: AttendanceFilter) => {

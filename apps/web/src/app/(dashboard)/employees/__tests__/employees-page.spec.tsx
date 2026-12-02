@@ -81,9 +81,9 @@ describe("Employees Route Guard & Navigation Alignment (Issue #88)", () => {
     cleanup();
   });
 
-  it("matches /employees sidebar permission (employees.view) and allows ADMIN only", () => {
+  it("matches /employees sidebar permission (employees.read) and allows ADMIN only", () => {
     const navItem = NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === "/employees");
-    expect(navItem?.permission).toBe("employees.view");
+    expect(navItem?.permission).toBe("employees.read");
 
     currentRole = Role.ADMIN;
     render(<EmployeesPage />);

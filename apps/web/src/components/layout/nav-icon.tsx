@@ -1,38 +1,28 @@
 // src/components/layout/nav-icon.tsx
 import {
   LayoutDashboard,
-  MapPin,
-  Ticket,
-  UserSquare,
-  Wrench,
   CalendarCheck,
   Warehouse,
   Package,
   Router,
   Network,
   Users,
-  BarChart3,
-  Settings,
   type LucideIcon,
 } from "lucide-react";
 
-const ICONS: Record<string, LucideIcon> = {
+const ICONS = {
   LayoutDashboard,
-  MapPin,
-  Ticket,
-  UserSquare,
-  Wrench,
   CalendarCheck,
   Warehouse,
   Package,
   Router,
   Network,
   Users,
-  BarChart3,
-  Settings,
-};
+} satisfies Record<string, LucideIcon>;
 
-export function NavIcon({ name, className }: { name: string; className?: string }) {
+export type NavIconName = keyof typeof ICONS;
+
+export function NavIcon({ name, className }: { name: NavIconName; className?: string }) {
   const Icon = ICONS[name] ?? LayoutDashboard;
-  return <Icon className={className} />;
+  return <Icon className={className} aria-hidden="true" />;
 }

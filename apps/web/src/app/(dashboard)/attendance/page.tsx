@@ -6,7 +6,7 @@ import { AttendancePresenter } from "@/components/attendance/attendance-presente
 
 export default function AttendancePage() {
   return (
-    <RoleGuard permission="attendance.view">
+    <RoleGuard permission="attendance.read">
       <AttendanceContainer Presenter={AttendancePresenter} />
     </RoleGuard>
   );

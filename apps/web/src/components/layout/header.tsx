@@ -26,26 +26,39 @@ export function Header() {
   };
 
   return (
-    <header className="flex h-16 items-center justify-between border-b bg-background pe-14 ps-6 lg:pe-6">
-      <div>{/* مكان الـ page title أو breadcrumbs لاحقاً */}</div>
+    <header className="flex h-16 items-center justify-between gap-3 border-b bg-background ps-14 pe-4 sm:pe-6 lg:ps-6">
+      <div className="min-w-0">{/* مكان الـ page title أو breadcrumbs لاحقاً */}</div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-3 sm:gap-4">
         {/* `UserDto` has no `name` field — the email is the only identity the
             backend sends. Reading `user?.name` here rendered a blank line. */}
-        <div className="text-left">
-          <p className="text-sm font-medium leading-tight" dir="ltr">
+        <div className="min-w-0 text-end">
+          <p className="truncate text-sm font-medium leading-tight" dir="ltr">
             {user?.email ?? "—"}
           </p>
 
-          <p className="text-xs text-muted-foreground">{user ? roleLabel(user.role) : ""}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {user ? roleLabel(user.role) : ""}
+          </p>
         </div>
 
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
+        <div
+          aria-hidden="true"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+        >
           {user?.email?.charAt(0)?.toUpperCase() ?? "؟"}
         </div>
 
-        <Button variant="ghost" size="icon" onClick={handleLogout} title="تسجيل الخروج">
-          <LogOut className="h-4 w-4" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={handleLogout}
+          title="تسجيل الخروج"
+          aria-label="تسجيل الخروج"
+          className="shrink-0"
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
     </header>

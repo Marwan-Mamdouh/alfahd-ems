@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Role, IpStatus, type UserDto } from "@alfahd/types";
 import * as useIpAddressesModule from "@/core/query/use-ip-addresses";
 import * as useReportJobsModule from "@/core/query/use-report-jobs";
-import IpPreviewPage from "../page";
+import IpManagementPage from "../page";
 
 const authState: { user: UserDto | null } = { user: null };
 
@@ -31,7 +31,7 @@ vi.mock("@/core/query/use-report-jobs", async (importOriginal) => {
   };
 });
 
-describe("IpPreviewPage Role Views (Issue #87)", () => {
+describe("IpManagementPage Role Views (Issue #87 / #88)", () => {
   let queryClient: QueryClient;
 
   const mockIps = [
@@ -121,11 +121,11 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
 
     const html = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <IpPreviewPage />
+        <IpManagementPage />
       </QueryClientProvider>
     );
 
-    expect(html).toContain("ip-preview-page");
+    expect(html).toContain("ip-management-page");
     expect(html).not.toContain("ip-technician-notice");
     expect(html).toContain("ip-import-open-btn");
     expect(html).toContain("ip-create-open-btn");
@@ -145,11 +145,11 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
 
     const html = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <IpPreviewPage />
+        <IpManagementPage />
       </QueryClientProvider>
     );
 
-    expect(html).toContain("ip-preview-page");
+    expect(html).toContain("ip-management-page");
     expect(html).toContain("ip-technician-notice");
     expect(html).toContain("192.168.1.10");
     expect(html).toContain("192.168.1.20");
@@ -161,22 +161,24 @@ describe("IpPreviewPage Role Views (Issue #87)", () => {
     expect(html).not.toContain("history-btn-ip-1");
   });
 
-  it("denies access for unauthorized roles such as WAREHOUSE_STAFF", () => {
-    authState.user = {
-      id: "wh-1",
-      email: "wh@alfahd.local",
-      role: Role.WAREHOUSE_STAFF,
-      isActive: true,
-      createdAt: "2026-01-01T00:00:00Z",
-    };
+  it("denies access for unauthorized roles such as WAREHOUSE_STAFF and CS", () => {
+    for (const deniedRole of [Role.WAREHOUSE_STAFF, Role.CS]) {
+      authState.user = {
+        id: `denied-${deniedRole}`,
+        email: "denied@alfahd.local",
+        role: deniedRole,
+        isActive: true,
+        createdAt: "2026-01-01T00:00:00Z",
+      };
 
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={queryClient}>
-        <IpPreviewPage />
-      </QueryClientProvider>
-    );
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+          <IpManagementPage />
+        </QueryClientProvider>
+      );
 
-    expect(html).toContain("غير مصرح بالوصول");
-    expect(html).not.toContain("ip-preview-page");
+      expect(html).toContain("غير مصرح بالوصول");
+      expect(html).not.toContain("ip-management-page");
+    }
   });
 });
