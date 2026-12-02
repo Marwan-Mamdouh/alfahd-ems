@@ -639,7 +639,7 @@ function WarehousePreviewContent() {
 
 export default function WarehousesPreviewPage() {
   return (
-    <RoleGuard permission="warehouses.manage">
+    <RoleGuard permission="warehouses.read">
       <WarehousePreviewContent />
     </RoleGuard>
   );

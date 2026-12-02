@@ -1,228 +1,165 @@
-import { Role } from "@alfahd/types";
+import type { Role } from "@alfahd/types";
+import type {
+  AttendanceCapabilities,
+  EmployeeCapabilities,
+  InventoryCapabilities,
+  IpCapabilities,
+  ProductCapabilities,
+  RouterCapabilities,
+  WarehouseCapabilities,
+} from "@/phase2-handoff/interfaces";
 
 /**
- * Phase 2 Role & Action Permission Matrix
- *
- * Authoritative mapping matching the approved handoff in docs/contracts/phase-2-handoff.md:
- * - A = ADMIN
- * - W = WAREHOUSE_STAFF
- * - C = CS (Customer Service)
- * - T = TECHNICIAN
+ * Approved Phase 2 (A2) action-level UI permission matrix.
+ * Mirrors `docs/contracts/phase-2-handoff.md`; backend guards remain authoritative.
  */
 export const PERMISSIONS = {
-  // --- Dashboard ---
-  "dashboard.view": [Role.ADMIN],
+  "dashboard.view": ["ADMIN"],
 
-  // --- Employees (A2) ---
-  "employees.view": [Role.ADMIN],
-  "employees.manage": [Role.ADMIN],
-  "employees.lookup": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "employees.status": [Role.ADMIN],
-  "employees.photo": [Role.ADMIN],
+  "employees.read": ["ADMIN"],
+  "employees.lookup": ["ADMIN", "WAREHOUSE_STAFF"],
+  "employees.create": ["ADMIN"],
+  "employees.edit": ["ADMIN"],
+  "employees.status": ["ADMIN"],
+  "employees.photo": ["ADMIN"],
 
-  // --- Attendance (A2) ---
-  "attendance.view": [Role.ADMIN],
-  "attendance.override": [Role.ADMIN],
-  "attendance.report": [Role.ADMIN],
-  "attendance.checkin": [Role.TECHNICIAN],
+  "attendance.read": ["ADMIN"],
+  "attendance.override": ["ADMIN"],
+  "attendance.report": ["ADMIN"],
 
-  // --- Warehouses (A2) ---
-  "warehouses.view": [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS],
-  "warehouses.manage": [Role.ADMIN],
-  "warehouses.create": [Role.ADMIN],
-  "warehouses.update": [Role.ADMIN],
-  "warehouses.deactivate": [Role.ADMIN],
+  "warehouses.read": ["ADMIN", "WAREHOUSE_STAFF", "CS"],
+  "warehouses.create": ["ADMIN"],
+  "warehouses.edit": ["ADMIN"],
+  "warehouses.deactivate": ["ADMIN"],
 
-  // --- Products (A2) ---
-  "products.view": [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN],
-  "products.manage": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "products.create": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "products.update": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "products.deactivate": [Role.ADMIN],
+  "products.read": ["ADMIN", "WAREHOUSE_STAFF", "CS", "TECHNICIAN"],
+  "products.create": ["ADMIN", "WAREHOUSE_STAFF"],
+  "products.edit": ["ADMIN", "WAREHOUSE_STAFF"],
+  "products.deactivate": ["ADMIN"],
+  "products.reactivate": ["ADMIN"],
 
-  // --- Inventory (A2) ---
-  "inventory.view": [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS],
-  "inventory.history": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "inventory.manage": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "inventory.movement": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "inventory.adjust": [Role.ADMIN],
+  "inventory.read": ["ADMIN", "WAREHOUSE_STAFF", "CS"],
+  "inventory.move": ["ADMIN", "WAREHOUSE_STAFF"],
+  "inventory.adjust": ["ADMIN"],
+  "inventory.history": ["ADMIN", "WAREHOUSE_STAFF"],
 
-  // --- Routers (A2) ---
-  "routers.view": [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN],
-  "routers.manage": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "routers.assign": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "routers.transition": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "routers.condition": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "routers.audit": [Role.ADMIN, Role.WAREHOUSE_STAFF],
-  "routers.export": [Role.ADMIN],
+  "routers.read": ["ADMIN", "WAREHOUSE_STAFF", "CS", "TECHNICIAN"],
+  "routers.create": ["ADMIN", "WAREHOUSE_STAFF"],
+  "routers.assign": ["ADMIN", "WAREHOUSE_STAFF"],
+  "routers.transition": ["ADMIN", "WAREHOUSE_STAFF"],
+  "routers.condition": ["ADMIN", "WAREHOUSE_STAFF"],
+  "routers.history": ["ADMIN", "WAREHOUSE_STAFF"],
+  "routers.export": ["ADMIN"],
 
-  // --- IPv4 Addresses (A2/B6) ---
-  "ips.view": [Role.ADMIN, Role.TECHNICIAN],
-  "ips.manage": [Role.ADMIN],
-  "ips.import": [Role.ADMIN],
-  "ips.history": [Role.ADMIN],
-
-  // --- Technicians Operations (Future / Excluded) ---
-  "technicians.view": [Role.ADMIN],
-
-  // --- Live Tracking (Future / Excluded) ---
-  "tracking.view": [Role.ADMIN],
-
-  // --- Customers & CRM (Future / Excluded) ---
-  "customers.view": [Role.ADMIN, Role.CS],
-  "customers.manage": [Role.ADMIN, Role.CS],
-
-  // --- Tickets (M3a / Excluded) ---
-  "tickets.view": [Role.ADMIN, Role.CS],
-  "tickets.manage": [Role.ADMIN, Role.CS],
-
-  // --- System Reports & Settings (Future / Excluded) ---
-  "reports.view": [Role.ADMIN],
-  "settings.manage": [Role.ADMIN],
+  "ips.read": ["ADMIN", "TECHNICIAN"],
+  "ips.create": ["ADMIN"],
+  "ips.edit": ["ADMIN"],
+  "ips.reserve": ["ADMIN"],
+  "ips.archive": ["ADMIN"],
+  "ips.history": ["ADMIN"],
+  "ips.import": ["ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
 
-/**
- * Checks whether a given role holds the specified permission.
- */
-export function hasPermission(role: Role | undefined, permission: Permission): boolean {
+export function hasPermission(role: Role | null | undefined, permission: Permission): boolean {
   if (!role) return false;
-  return (PERMISSIONS[permission] as readonly Role[]).some((allowedRole) => allowedRole === role);
+
+  return PERMISSIONS[permission].some((allowedRole) => allowedRole === role);
 }
 
-// ============================================================================
-// Action-Level Capability Interfaces & Getters
-// ============================================================================
+export function hasAnyPermission(
+  role: Role | null | undefined,
+  permissions: readonly Permission[]
+): boolean {
+  if (!role || permissions.length === 0) return false;
 
-export interface EmployeeCapabilities {
-  canView: boolean;
-  canManage: boolean;
-  canLookup: boolean;
-  canChangeStatus: boolean;
-  canUploadPhoto: boolean;
+  return permissions.some((permission) => hasPermission(role, permission));
 }
 
-export interface AttendanceCapabilities {
-  canView: boolean;
-  canOverride: boolean;
-  canExportReport: boolean;
-  canCheckInOut: boolean;
+export function hasAllPermissions(
+  role: Role | null | undefined,
+  permissions: readonly Permission[]
+): boolean {
+  if (!role || permissions.length === 0) return false;
+
+  return permissions.every((permission) => hasPermission(role, permission));
 }
 
-export interface WarehouseCapabilities {
-  canView: boolean;
-  canManage: boolean;
-  canCreate: boolean;
-  canUpdate: boolean;
-  canDeactivate: boolean;
-}
-
-export interface ProductCapabilities {
-  canView: boolean;
-  canManage: boolean;
-  canCreate: boolean;
-  canUpdate: boolean;
-  canDeactivate: boolean;
-}
-
-export interface InventoryCapabilities {
-  canViewStock: boolean;
-  canViewHistory: boolean;
-  canManage: boolean;
-  canRecordMovement: boolean;
-  canAdjustStock: boolean;
-}
-
-export interface RouterCapabilities {
-  canView: boolean;
-  canManage: boolean;
-  canAssign: boolean;
-  canTransition: boolean;
-  canUpdateCondition: boolean;
-  canViewAudit: boolean;
-  canExport: boolean;
-}
-
-export interface IpCapabilities {
-  canView: boolean;
-  canManage: boolean;
-  canImport: boolean;
-  canViewHistory: boolean;
-  isReadOnly: boolean;
-  isDenied: boolean;
-}
-
-export function getEmployeeCapabilities(role: Role | undefined): EmployeeCapabilities {
+export function getEmployeeCapabilities(role?: Role | null): EmployeeCapabilities {
   return {
-    canView: hasPermission(role, "employees.view"),
-    canManage: hasPermission(role, "employees.manage"),
-    canLookup: hasPermission(role, "employees.lookup"),
-    canChangeStatus: hasPermission(role, "employees.status"),
-    canUploadPhoto: hasPermission(role, "employees.photo"),
+    create: hasPermission(role, "employees.create"),
+    edit: hasPermission(role, "employees.edit"),
+    changeStatus: hasPermission(role, "employees.status"),
+    uploadPhoto: hasPermission(role, "employees.photo"),
   };
 }
 
-export function getAttendanceCapabilities(role: Role | undefined): AttendanceCapabilities {
+export function getAttendanceCapabilities(role?: Role | null): AttendanceCapabilities {
   return {
-    canView: hasPermission(role, "attendance.view"),
-    canOverride: hasPermission(role, "attendance.override"),
-    canExportReport: hasPermission(role, "attendance.report"),
-    canCheckInOut: hasPermission(role, "attendance.checkin"),
+    view: hasPermission(role, "attendance.read"),
+    override: hasPermission(role, "attendance.override"),
+    export: hasPermission(role, "attendance.report"),
   };
 }
 
-export function getWarehouseCapabilities(role: Role | undefined): WarehouseCapabilities {
+export function getWarehouseCapabilities(role?: Role | null): WarehouseCapabilities {
   return {
-    canView: hasPermission(role, "warehouses.view"),
-    canManage: hasPermission(role, "warehouses.manage"),
-    canCreate: hasPermission(role, "warehouses.create"),
-    canUpdate: hasPermission(role, "warehouses.update"),
-    canDeactivate: hasPermission(role, "warehouses.deactivate"),
+    create: hasPermission(role, "warehouses.create"),
+    edit: hasPermission(role, "warehouses.edit"),
+    deactivate: hasPermission(role, "warehouses.deactivate"),
   };
 }
 
-export function getProductCapabilities(role: Role | undefined): ProductCapabilities {
+export function getProductCapabilities(role?: Role | null): ProductCapabilities {
   return {
-    canView: hasPermission(role, "products.view"),
-    canManage: hasPermission(role, "products.manage"),
-    canCreate: hasPermission(role, "products.create"),
-    canUpdate: hasPermission(role, "products.update"),
-    canDeactivate: hasPermission(role, "products.deactivate"),
+    create: hasPermission(role, "products.create"),
+    edit: hasPermission(role, "products.edit"),
+    deactivate: hasPermission(role, "products.deactivate"),
+    reactivate: hasPermission(role, "products.reactivate"),
   };
 }
 
-export function getInventoryCapabilities(role: Role | undefined): InventoryCapabilities {
+export function getInventoryCapabilities(role?: Role | null): InventoryCapabilities {
   return {
-    canViewStock: hasPermission(role, "inventory.view"),
-    canViewHistory: hasPermission(role, "inventory.history"),
-    canManage: hasPermission(role, "inventory.manage"),
-    canRecordMovement: hasPermission(role, "inventory.movement"),
-    canAdjustStock: hasPermission(role, "inventory.adjust"),
+    read: hasPermission(role, "inventory.read"),
+    move: hasPermission(role, "inventory.move"),
+    adjust: hasPermission(role, "inventory.adjust"),
+    history: hasPermission(role, "inventory.history"),
   };
 }
 
-export function getRouterCapabilities(role: Role | undefined): RouterCapabilities {
+export function getRouterCapabilities(role?: Role | null): RouterCapabilities {
   return {
-    canView: hasPermission(role, "routers.view"),
-    canManage: hasPermission(role, "routers.manage"),
-    canAssign: hasPermission(role, "routers.assign"),
-    canTransition: hasPermission(role, "routers.transition"),
-    canUpdateCondition: hasPermission(role, "routers.condition"),
-    canViewAudit: hasPermission(role, "routers.audit"),
-    canExport: hasPermission(role, "routers.export"),
+    create: hasPermission(role, "routers.create"),
+    assign: hasPermission(role, "routers.assign"),
+    transition: hasPermission(role, "routers.transition"),
+    condition: hasPermission(role, "routers.condition"),
+    history: hasPermission(role, "routers.history"),
+    export: hasPermission(role, "routers.export"),
   };
 }
 
-export function getIpCapabilities(role: Role | undefined): IpCapabilities {
-  const canView = hasPermission(role, "ips.view");
-  const canManage = hasPermission(role, "ips.manage");
+export function getIpCapabilities(role?: Role | null): IpCapabilities {
   return {
-    canView,
-    canManage,
-    canImport: hasPermission(role, "ips.import"),
-    canViewHistory: hasPermission(role, "ips.history"),
-    isReadOnly: canView && !canManage,
-    isDenied: !canView,
+    read: hasPermission(role, "ips.read"),
+    create: hasPermission(role, "ips.create"),
+    edit: hasPermission(role, "ips.edit"),
+    reserve: hasPermission(role, "ips.reserve"),
+    archive: hasPermission(role, "ips.archive"),
+    history: hasPermission(role, "ips.history"),
+    import: hasPermission(role, "ips.import"),
+  };
+}
+
+export function getModuleCapabilities(role?: Role | null) {
+  return {
+    employees: getEmployeeCapabilities(role),
+    attendance: getAttendanceCapabilities(role),
+    warehouses: getWarehouseCapabilities(role),
+    products: getProductCapabilities(role),
+    inventory: getInventoryCapabilities(role),
+    routers: getRouterCapabilities(role),
+    ips: getIpCapabilities(role),
   };
 }

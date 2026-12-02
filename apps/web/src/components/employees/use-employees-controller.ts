@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Role } from "@alfahd/types";
 import { useAuthStore } from "@/core/auth/auth.store";
+import { getEmployeeCapabilities } from "@/core/permissions/permissions";
 import {
   useCreateEmployee,
   useEmployee,
@@ -101,7 +102,8 @@ function useWarehouseLookupData(enabled: boolean) {
 }
 
 export function useEmployeesController(): UseEmployeesControllerResult {
-  const isAdmin = useIsAdmin();
+  const role = useAuthStore((s) => s.user?.role);
+  const isAdmin = role === Role.ADMIN;
 
   const [filter, setFilter] = useState<EmployeeFilter>({
     page: 1,
@@ -147,15 +149,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
     });
   }, [employeesQuery, isAdmin, warehouseNames]);
 
-  const capabilities: EmployeeCapabilities = useMemo(
-    () => ({
-      create: isAdmin,
-      edit: isAdmin,
-      changeStatus: isAdmin,
-      uploadPhoto: isAdmin,
-    }),
-    [isAdmin]
-  );
+  const capabilities: EmployeeCapabilities = useMemo(() => getEmployeeCapabilities(role), [role]);
 
   const onFilterChange = useCallback((nextFilter: EmployeeFilter) => {
     setFilter((prev) => applyFilterChange(prev, nextFilter));

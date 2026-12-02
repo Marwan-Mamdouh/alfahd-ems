@@ -317,7 +317,7 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
 
       render(
         <QueryClientProvider client={queryClient}>
-          <RoleGuard permission="ips.view">
+          <RoleGuard permission="ips.read">
             <IpAddressesContainer Presenter={ControllerProbe} />
           </RoleGuard>
         </QueryClientProvider>
@@ -366,7 +366,7 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
 
         render(
           <QueryClientProvider client={queryClient}>
-            <RoleGuard permission="ips.view">
+            <RoleGuard permission="ips.read">
               <IpAddressesContainer Presenter={IpAddressesPresenter} />
             </RoleGuard>
           </QueryClientProvider>

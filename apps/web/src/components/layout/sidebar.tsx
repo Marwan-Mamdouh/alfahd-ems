@@ -14,7 +14,7 @@ export function Sidebar() {
   return (
     <>
       {/* 💻 Desktop Sidebar */}
-      <aside className="hidden h-screen w-64 flex-col border-l bg-sidebar text-sidebar-foreground lg:flex">
+      <aside className="hidden h-screen w-64 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground lg:flex">
         <SidebarContent />
       </aside>
 
@@ -23,11 +23,11 @@ export function Sidebar() {
         type="button"
         variant="ghost"
         size="icon"
-        className="fixed right-3 top-3 z-40 lg:hidden"
+        className="fixed start-3 top-3 z-40 lg:hidden"
         aria-label="فتح القائمة"
         onClick={() => setOpen(true)}
       >
-        <Menu className="h-5 w-5" />
+        <Menu className="h-5 w-5" aria-hidden="true" />
       </Button>
 
       {/* 📱 Mobile Drawer */}

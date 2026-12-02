@@ -1,0 +1,35 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import EmployeesPreviewRedirectPage from "../employees-preview/page";
+import AttendancePreviewRedirectPage from "../attendance-preview/page";
+import IpPreviewRedirectPage from "../ip-preview/page";
+
+const { redirectMock } = vi.hoisted(() => ({
+  redirectMock: vi.fn((target: string) => {
+    throw new Error(`NEXT_REDIRECT:${target}`);
+  }),
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: redirectMock,
+}));
+
+describe("Retired Preview Route Redirects (#88)", () => {
+  beforeEach(() => {
+    redirectMock.mockClear();
+  });
+
+  it("redirects /employees-preview to /employees", () => {
+    expect(() => EmployeesPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/employees");
+    expect(redirectMock).toHaveBeenCalledWith("/employees");
+  });
+
+  it("redirects /attendance-preview to /attendance", () => {
+    expect(() => AttendancePreviewRedirectPage()).toThrow("NEXT_REDIRECT:/attendance");
+    expect(redirectMock).toHaveBeenCalledWith("/attendance");
+  });
+
+  it("redirects /ip-preview to /ip-management", () => {
+    expect(() => IpPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/ip-management");
+    expect(redirectMock).toHaveBeenCalledWith("/ip-management");
+  });
+});

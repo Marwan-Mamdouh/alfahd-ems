@@ -764,7 +764,7 @@ function RouterPreviewContent() {
 
 export default function RoutersPreviewPage() {
   return (
-    <RoleGuard permission="routers.manage">
+    <RoleGuard permission="routers.read">
       <RouterPreviewContent />
     </RoleGuard>
   );

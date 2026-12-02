@@ -1,19 +1,27 @@
 // src/components/layout/nav-config.ts
-import type { Permission } from "@/core/permissions/permissions";
+import type { Role } from "@alfahd/types";
+import { hasPermission, type Permission } from "@/core/permissions/permissions";
+import type { NavIconName } from "./nav-icon";
 
 export interface NavItem {
   label: string;
   href: string;
-  icon: string; // اسم أيقونة lucide — هنعمل mapping ليها في الـ Sidebar
+  icon: NavIconName;
   permission: Permission;
   comingSoon?: boolean;
 }
 
 export interface NavSection {
-  title: string; // عنوان القسم (اختياري للعرض)
+  title: string;
   items: NavItem[];
 }
 
+/**
+ * Production dashboard navigation aligned with the Phase 2 (A2) role matrix.
+ * Excluded Phase 2 modules (tickets, CRM, tracking, technicians, reports, settings)
+ * are intentionally omitted; gated supply routes remain `comingSoon` until their
+ * backend-connected pages ship.
+ */
 export const NAV_SECTIONS: NavSection[] = [
   {
     title: "الرئيسية",
@@ -27,13 +35,19 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    title: "العمليات",
+    title: "الموارد البشرية",
     items: [
+      {
+        label: "الموظفون",
+        href: "/employees",
+        icon: "Users",
+        permission: "employees.read",
+      },
       {
         label: "الحضور",
         href: "/attendance",
         icon: "CalendarCheck",
-        permission: "attendance.view",
+        permission: "attendance.read",
       },
     ],
   },
@@ -44,49 +58,46 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "المخازن",
         href: "/warehouses",
         icon: "Warehouse",
-        permission: "warehouses.view",
+        permission: "warehouses.read",
         comingSoon: true,
       },
       {
         label: "المخزون",
         href: "/inventory",
         icon: "Package",
-        permission: "inventory.view",
+        permission: "products.read",
         comingSoon: true,
       },
       {
         label: "الراوترات",
         href: "/routers",
         icon: "Router",
-        permission: "routers.view",
+        permission: "routers.read",
         comingSoon: true,
       },
       {
         label: "عناوين IP",
         href: "/ip-management",
         icon: "Network",
-        permission: "ips.view",
-      },
-    ],
-  },
-  {
-    title: "الإدارة",
-    items: [
-      { label: "الموظفون", href: "/employees", icon: "Users", permission: "employees.view" },
-      {
-        label: "التقارير",
-        href: "/reports",
-        icon: "BarChart3",
-        permission: "reports.view",
-        comingSoon: true,
-      },
-      {
-        label: "الإعدادات",
-        href: "/settings",
-        icon: "Settings",
-        permission: "settings.manage",
-        comingSoon: true,
+        permission: "ips.read",
       },
     ],
   },
 ];
+
+export function getVisibleNavSections(role?: Role | null): NavSection[] {
+  return NAV_SECTIONS.map((section) => ({
+    title: section.title,
+    items: section.items.filter((item) => hasPermission(role, item.permission)),
+  })).filter((section) => section.items.length > 0);
+}
+
+export function getDefaultRouteForRole(role?: Role | null): string | null {
+  for (const section of getVisibleNavSections(role)) {
+    const liveItem = section.items.find((item) => !item.comingSoon);
+    if (liveItem) {
+      return liveItem.href;
+    }
+  }
+  return null;
+}

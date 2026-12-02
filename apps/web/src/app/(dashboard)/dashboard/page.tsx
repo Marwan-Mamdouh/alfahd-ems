@@ -42,6 +42,14 @@ function deriveMetrics(users: UserDto[]): Metrics {
 }
 
 export default function DashboardPage() {
+  return (
+    <RoleGuard permission="dashboard.view">
+      <DashboardContent />
+    </RoleGuard>
+  );
+}
+
+function DashboardContent() {
   const { data, isPending, isError, refetch, isFetching } = useQuery({
     queryKey: USERS_QUERY_KEY,
     queryFn: fetchUsers,
@@ -50,60 +58,58 @@ export default function DashboardPage() {
   const metrics = data ? deriveMetrics(data) : EMPTY_METRICS;
 
   return (
-    <RoleGuard permission="dashboard.view">
-      <div className="space-y-8">
-        {/* Header */}
-        <div className="relative overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-l from-teal-700 via-teal-600 to-teal-500 px-6 py-8 text-white shadow-sm">
-          <div className="relative z-10">
-            <p className="mb-2 text-sm font-medium text-teal-100">نظرة عامة</p>
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="relative overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-l from-teal-700 via-teal-600 to-teal-500 px-6 py-8 text-white shadow-sm">
+        <div className="relative z-10">
+          <p className="mb-2 text-sm font-medium text-teal-100">نظرة عامة</p>
 
-            <h1 className="text-2xl font-bold md:text-3xl">لوحة التحكم</h1>
+          <h1 className="text-2xl font-bold md:text-3xl">لوحة التحكم</h1>
 
-            <p className="mt-2 max-w-xl text-sm text-teal-50/80">
-              تابع أهم مؤشرات النظام والبيانات الرئيسية من مكان واحد.
-            </p>
-          </div>
-
-          {/* Decorative Elements */}
-          <div className="absolute -left-10 -top-16 h-44 w-44 rounded-full bg-white/10" />
-          <div className="absolute -bottom-20 left-24 h-40 w-40 rounded-full bg-white/5" />
+          <p className="mt-2 max-w-xl text-sm text-teal-50/80">
+            تابع أهم مؤشرات النظام والبيانات الرئيسية من مكان واحد.
+          </p>
         </div>
 
-        {/* KPI Cards — each card owns its own loading/error state; the two
-            placeholder KPIs never retry (R8: no retry on a no-data-source card). */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          <KpiCard
-            title="إجمالي المستخدمين"
-            value={metrics.totalUsers}
-            isLoading={isPending}
-            onRetry={isError ? () => void refetch() : undefined}
-            isRetrying={isFetching}
-          />
-
-          <KpiCard
-            title="مستخدمون نشطون"
-            value={metrics.activeUsers}
-            isLoading={isPending}
-            onRetry={isError ? () => void refetch() : undefined}
-            isRetrying={isFetching}
-          />
-
-          <KpiCard
-            title="فنيون نشطون"
-            value={metrics.activeTechnicians}
-            isLoading={isPending}
-            onRetry={isError ? () => void refetch() : undefined}
-            isRetrying={isFetching}
-          />
-
-          {/* No data source in this feature — a static placeholder with NO
-              retry control (R8). */}
-          <KpiCard title="تذاكر مفتوحة" value={null} />
-
-          <KpiCard title="تنبيهات المخزون" value={null} />
-        </div>
+        {/* Decorative Elements */}
+        <div className="absolute -left-10 -top-16 h-44 w-44 rounded-full bg-white/10" />
+        <div className="absolute -bottom-20 left-24 h-40 w-40 rounded-full bg-white/5" />
       </div>
-    </RoleGuard>
+
+      {/* KPI Cards — each card owns its own loading/error state; the two
+          placeholder KPIs never retry (R8: no retry on a no-data-source card). */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <KpiCard
+          title="إجمالي المستخدمين"
+          value={metrics.totalUsers}
+          isLoading={isPending}
+          onRetry={isError ? () => void refetch() : undefined}
+          isRetrying={isFetching}
+        />
+
+        <KpiCard
+          title="مستخدمون نشطون"
+          value={metrics.activeUsers}
+          isLoading={isPending}
+          onRetry={isError ? () => void refetch() : undefined}
+          isRetrying={isFetching}
+        />
+
+        <KpiCard
+          title="فنيون نشطون"
+          value={metrics.activeTechnicians}
+          isLoading={isPending}
+          onRetry={isError ? () => void refetch() : undefined}
+          isRetrying={isFetching}
+        />
+
+        {/* No data source in this feature — a static placeholder with NO
+            retry control (R8). */}
+        <KpiCard title="تذاكر مفتوحة" value={null} />
+
+        <KpiCard title="تنبيهات المخزون" value={null} />
+      </div>
+    </div>
   );
 }
 

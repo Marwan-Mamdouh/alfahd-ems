@@ -1,5 +1,6 @@
 import { IpStatus, Role } from "@alfahd/types";
 import { extractErrorMessage, httpStatus } from "@/core/api/errors";
+import { getIpCapabilities } from "@/core/permissions/permissions";
 import type {
   CreateIpDto,
   IpAddressDto,
@@ -49,17 +50,7 @@ export function validateIpv4Host(address: string): string | null {
 }
 
 export function deriveIpCapabilities(role?: Role | null): IpCapabilities {
-  const isAdmin = role === Role.ADMIN;
-  const canRead = role === Role.ADMIN || role === Role.TECHNICIAN;
-  return {
-    read: canRead,
-    create: isAdmin,
-    edit: isAdmin,
-    reserve: isAdmin,
-    archive: isAdmin,
-    history: isAdmin,
-    import: isAdmin,
-  };
+  return getIpCapabilities(role);
 }
 
 export function hasIpActionCapability(

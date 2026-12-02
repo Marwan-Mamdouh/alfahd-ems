@@ -782,7 +782,7 @@ function InventoryPreviewContent() {
 
 export default function InventoryPreviewPage() {
   return (
-    <RoleGuard permission="inventory.manage">
+    <RoleGuard permission="inventory.move">
       <InventoryPreviewContent />
     </RoleGuard>
   );
