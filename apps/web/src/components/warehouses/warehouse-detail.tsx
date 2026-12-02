@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRight,
   MapPin,
@@ -60,6 +60,9 @@ export interface WarehouseDetailProps {
   capabilities?: WarehouseCapabilities;
 }
 
+const DETAIL_TABS = ["stock", "staff", "movements", "routers"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
+
 export function WarehouseDetail({
   warehouse,
   managerName,
@@ -89,7 +92,29 @@ export function WarehouseDetail({
   canManage: _canManage = false,
   capabilities,
 }: WarehouseDetailProps) {
-  const [activeTab, setActiveTab] = useState<"stock" | "staff" | "movements" | "routers">("stock");
+  const [activeTab, setActiveTab] = useState<DetailTab>("stock");
+  const tabRefs = useRef<Partial<Record<DetailTab, HTMLButtonElement | null>>>({});
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, currentTab: DetailTab) {
+    const currentIndex = DETAIL_TABS.indexOf(currentTab);
+    let nextTab: DetailTab | null = null;
+
+    if (event.key === "ArrowLeft") {
+      nextTab = DETAIL_TABS[(currentIndex + 1) % DETAIL_TABS.length];
+    } else if (event.key === "ArrowRight") {
+      nextTab = DETAIL_TABS[(currentIndex - 1 + DETAIL_TABS.length) % DETAIL_TABS.length];
+    } else if (event.key === "Home") {
+      nextTab = DETAIL_TABS[0];
+    } else if (event.key === "End") {
+      nextTab = DETAIL_TABS[DETAIL_TABS.length - 1];
+    }
+
+    if (nextTab) {
+      event.preventDefault();
+      setActiveTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  }
 
   // Fail-closed write permissions: only allow edit/deactivate when explicitly authorized
   const canEdit = Boolean(capabilities?.edit);
@@ -228,10 +253,23 @@ export function WarehouseDetail({
 
       {/* Tabs navigation */}
       <div className="border-b">
-        <nav className="flex space-x-reverse space-x-6 text-sm font-medium" aria-label="أقسام تفاصيل المخزن">
+        <div
+          role="tablist"
+          aria-label="أقسام تفاصيل المخزن"
+          className="flex space-x-reverse space-x-6 text-sm font-medium"
+        >
           <button
+            ref={(el) => {
+              tabRefs.current.stock = el;
+            }}
             type="button"
+            role="tab"
+            id="warehouse-tab-stock"
+            aria-selected={activeTab === "stock"}
+            aria-controls="warehouse-panel-stock"
+            tabIndex={activeTab === "stock" ? 0 : -1}
             onClick={() => setActiveTab("stock")}
+            onKeyDown={(e) => handleTabKeyDown(e, "stock")}
             className={`inline-flex items-center gap-2 border-b-2 py-3 px-1 transition-colors ${
               activeTab === "stock"
                 ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400 font-bold"
@@ -239,12 +277,21 @@ export function WarehouseDetail({
             }`}
           >
             <Package className="h-4 w-4" />
-            الأصناف والمخزون ({stock.length})
+            الأصناف والمخزون{!isLoadingStock && !resolvedStockError ? ` (${stock.length})` : ""}
           </button>
 
           <button
+            ref={(el) => {
+              tabRefs.current.staff = el;
+            }}
             type="button"
+            role="tab"
+            id="warehouse-tab-staff"
+            aria-selected={activeTab === "staff"}
+            aria-controls="warehouse-panel-staff"
+            tabIndex={activeTab === "staff" ? 0 : -1}
             onClick={() => setActiveTab("staff")}
+            onKeyDown={(e) => handleTabKeyDown(e, "staff")}
             className={`inline-flex items-center gap-2 border-b-2 py-3 px-1 transition-colors ${
               activeTab === "staff"
                 ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400 font-bold"
@@ -252,12 +299,22 @@ export function WarehouseDetail({
             }`}
           >
             <Users className="h-4 w-4" />
-            الموظفون التابعون ({staff.length})
+            الموظفون التابعون
+            {!isLoadingStaff && !isStaffForbidden && !resolvedStaffError ? ` (${staff.length})` : ""}
           </button>
 
           <button
+            ref={(el) => {
+              tabRefs.current.movements = el;
+            }}
             type="button"
+            role="tab"
+            id="warehouse-tab-movements"
+            aria-selected={activeTab === "movements"}
+            aria-controls="warehouse-panel-movements"
+            tabIndex={activeTab === "movements" ? 0 : -1}
             onClick={() => setActiveTab("movements")}
+            onKeyDown={(e) => handleTabKeyDown(e, "movements")}
             className={`inline-flex items-center gap-2 border-b-2 py-3 px-1 transition-colors ${
               activeTab === "movements"
                 ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400 font-bold"
@@ -265,12 +322,24 @@ export function WarehouseDetail({
             }`}
           >
             <History className="h-4 w-4" />
-            حركات المخزون ({movements.length})
+            حركات المخزون
+            {!isLoadingMovements && !isMovementsForbidden && !resolvedMovementsError
+              ? ` (${movements.length})`
+              : ""}
           </button>
 
           <button
+            ref={(el) => {
+              tabRefs.current.routers = el;
+            }}
             type="button"
+            role="tab"
+            id="warehouse-tab-routers"
+            aria-selected={activeTab === "routers"}
+            aria-controls="warehouse-panel-routers"
+            tabIndex={activeTab === "routers" ? 0 : -1}
             onClick={() => setActiveTab("routers")}
+            onKeyDown={(e) => handleTabKeyDown(e, "routers")}
             className={`inline-flex items-center gap-2 border-b-2 py-3 px-1 transition-colors ${
               activeTab === "routers"
                 ? "border-teal-600 text-teal-600 dark:border-teal-400 dark:text-teal-400 font-bold"
@@ -279,14 +348,24 @@ export function WarehouseDetail({
           >
             <Router className="h-4 w-4" />
             أجهزة الراوتر بالمخزن
-            {authoritativeRouterCount !== undefined ? ` (${authoritativeRouterCount})` : ""}
+            {authoritativeRouterCount !== undefined &&
+            !isLoadingRouters &&
+            !isRoutersForbidden &&
+            !resolvedRoutersError
+              ? ` (${authoritativeRouterCount})`
+              : ""}
           </button>
-        </nav>
+        </div>
       </div>
 
       {/* Tab Panels */}
       {activeTab === "stock" && (
-        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm" aria-label="جدول المخزون">
+        <section
+          role="tabpanel"
+          id="warehouse-panel-stock"
+          aria-labelledby="warehouse-tab-stock"
+          className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-semibold">الأصناف المتاحة في المخزن</h3>
             {onRetryStock && (
@@ -310,7 +389,12 @@ export function WarehouseDetail({
       )}
 
       {activeTab === "staff" && (
-        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm" aria-label="جدول الموظفين">
+        <section
+          role="tabpanel"
+          id="warehouse-panel-staff"
+          aria-labelledby="warehouse-tab-staff"
+          className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-semibold">الموظفون والفنيون المعينون</h3>
             {!isStaffForbidden && onRetryStaff && (
@@ -340,7 +424,12 @@ export function WarehouseDetail({
       )}
 
       {activeTab === "movements" && (
-        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm" aria-label="جدول حركات المخزون">
+        <section
+          role="tabpanel"
+          id="warehouse-panel-movements"
+          aria-labelledby="warehouse-tab-movements"
+          className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-semibold">سجل حركات الوارد والصادر والمرتجعات</h3>
             {!isMovementsForbidden && onRetryMovements && (
@@ -370,12 +459,17 @@ export function WarehouseDetail({
       )}
 
       {activeTab === "routers" && (
-        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm" aria-label="أجهزة الراوتر بالمخزن">
+        <section
+          role="tabpanel"
+          id="warehouse-panel-routers"
+          aria-labelledby="warehouse-tab-routers"
+          className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm"
+        >
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold">أجهزة الراوتر المسجلة في المخزن</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                الأجهزة الموجودة فعليًا بعهدة هذا المخزن والتي تؤثر على إمكانية تعطيله.
+                الأجهزة الموجودة فعليًا في هذا المخزن والتي تؤثر على إمكانية تعطيله.
               </p>
             </div>
             {!isRoutersForbidden && onRetryRouters && (
@@ -465,7 +559,7 @@ export function WarehouseDetail({
                   <div className="text-xs leading-relaxed">
                     <p className="font-semibold">مانع تشغيلي متعلق بالراوترات:</p>
                     <p className="mt-1">
-                      يوجد {routers.length} جهاز راوتر مسجل بعهدة هذا المخزن. تشكل الراوترات الموجودة مانعًا
+                      يوجد {authoritativeRouterCount ?? routers.length} جهاز راوتر مسجل في هذا المخزن. تشكل الراوترات الموجودة مانعًا
                       رسميًا لتعطيل المخزن حتى يتم نقلها أو إعادة تعيينها لمخزن آخر.
                     </p>
                   </div>
@@ -497,7 +591,7 @@ export function WarehouseDetail({
                           </td>
                           <td className="p-3">{router.physicalCondition}</td>
                           <td className="p-3 text-muted-foreground">
-                            {router.blockerReason || "راوتر في عهدة المخزن (مانع تعطيل)"}
+                            {router.blockerReason || "راوتر موجود في المخزن (مانع تعطيل)"}
                           </td>
                         </tr>
                       ))}

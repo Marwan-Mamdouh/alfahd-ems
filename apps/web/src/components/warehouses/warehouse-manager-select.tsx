@@ -192,6 +192,11 @@ export function WarehouseManagerSelect({
 
   function handleTriggerKeyDown(event: React.KeyboardEvent) {
     if (disabled || loading) return;
+    if (event.key === "Escape" && isOpen) {
+      event.preventDefault();
+      closeDropdown();
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       openDropdown();
@@ -322,8 +327,6 @@ export function WarehouseManagerSelect({
             <div
               ref={listboxRef}
               className="absolute top-full z-50 mt-1 w-full rounded-xl border border-slate-200 bg-popover p-2 text-popover-foreground shadow-lg dark:border-slate-800"
-              role="listbox"
-              aria-label="قائمة المديرين المؤهلين"
               onKeyDown={handleDropdownKeyDown}
             >
               {/* Search bar inside dropdown */}
@@ -332,39 +335,27 @@ export function WarehouseManagerSelect({
                   ref={searchInputRef}
                   type="text"
                   value={search}
-                  onChange={(e) => handleSearchChange(e.target.value)}
+                  onChange={(e) => {
+                    setHighlightedIndex(-1);
+                    handleSearchChange(e.target.value);
+                  }}
                   placeholder="ابحث بالاسم..."
                   aria-label="البحث عن مدير"
+                  aria-activedescendant={
+                    highlightedIndex >= 0 ? `${id}-option-${highlightedIndex}` : undefined
+                  }
                   className="h-9 w-full rounded-lg border border-slate-200 bg-background px-3 text-xs outline-none focus:border-teal-500 dark:border-slate-800"
                 />
               </div>
 
-              {/* Error state inside dropdown */}
-              {remoteErrorMessage && (
-                <div
-                  role="alert"
-                  className="mb-2 flex items-center justify-between p-2 text-xs text-red-600 bg-red-50 rounded-lg dark:bg-red-950/40"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{remoteErrorMessage}</span>
-                  </div>
-                  {remoteRetry && (
-                    <button
-                      type="button"
-                      onClick={() => remoteRetry?.()}
-                      className="inline-flex items-center gap-1 text-teal-600 hover:underline font-semibold"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      إعادة المحاولة
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="max-h-56 overflow-y-auto space-y-1">
+              <div
+                className="max-h-56 overflow-y-auto space-y-1"
+                role="listbox"
+                aria-label="قائمة المديرين المؤهلين"
+              >
                 {/* Default: No manager */}
                 <button
+                  id={`${id}-option-0`}
                   type="button"
                   role="option"
                   aria-selected={!value}
@@ -387,6 +378,7 @@ export function WarehouseManagerSelect({
                 {/* If current manager is inactive or unresolvable, present them as retained option */}
                 {currentOnly && (
                   <button
+                    id={`${id}-option-1`}
                     type="button"
                     role="option"
                     aria-selected={value === currentOnly.id}
@@ -426,6 +418,7 @@ export function WarehouseManagerSelect({
                     return (
                       <button
                         key={opt.id}
+                        id={`${id}-option-${optionIndex}`}
                         type="button"
                         role="option"
                         aria-selected={isSelected}

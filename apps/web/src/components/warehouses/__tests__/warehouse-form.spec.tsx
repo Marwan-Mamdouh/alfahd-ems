@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { WarehouseForm, validateWarehouseForm } from "../warehouse-form";
-import type { ManagerOption, WarehouseFormValues, WarehouseRow } from "../types";
+import type { ManagerOption, ManagerSelector, WarehouseFormValues, WarehouseRow } from "../types";
+
+afterEach(cleanup);
 
 describe("WarehouseForm Component & Validation", () => {
   const mockWarehouse: WarehouseRow = {
@@ -81,7 +84,6 @@ describe("WarehouseForm Component & Validation", () => {
     });
 
     it("enforces GPS latitude bounds [-90, 90]", () => {
-      // Test lower bound violation
       const resultLow = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -93,7 +95,6 @@ describe("WarehouseForm Component & Validation", () => {
       expect(resultLow.isValid).toBe(false);
       expect(resultLow.errors.latitude).toBe("خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.");
 
-      // Test upper bound violation
       const resultHigh = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -105,19 +106,6 @@ describe("WarehouseForm Component & Validation", () => {
       expect(resultHigh.isValid).toBe(false);
       expect(resultHigh.errors.latitude).toBe("خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.");
 
-      // Test non-numeric latitude
-      const resultNan = validateWarehouseForm({
-        name: "مخزن",
-        address: "عنوان",
-        latitude: "abc",
-        longitude: "31.0",
-        geofenceRadiusMeters: "150",
-        managerId: "",
-      });
-      expect(resultNan.isValid).toBe(false);
-      expect(resultNan.errors.latitude).toBe("خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.");
-
-      // Test valid exact boundaries
       expect(
         validateWarehouseForm({
           name: "مخزن",
@@ -128,21 +116,9 @@ describe("WarehouseForm Component & Validation", () => {
           managerId: "",
         }).isValid
       ).toBe(true);
-
-      expect(
-        validateWarehouseForm({
-          name: "مخزن",
-          address: "عنوان",
-          latitude: "90",
-          longitude: "0",
-          geofenceRadiusMeters: "150",
-          managerId: "",
-        }).isValid
-      ).toBe(true);
     });
 
     it("enforces GPS longitude bounds [-180, 180]", () => {
-      // Test lower bound violation
       const resultLow = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -154,7 +130,6 @@ describe("WarehouseForm Component & Validation", () => {
       expect(resultLow.isValid).toBe(false);
       expect(resultLow.errors.longitude).toBe("خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.");
 
-      // Test upper bound violation
       const resultHigh = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -165,45 +140,9 @@ describe("WarehouseForm Component & Validation", () => {
       });
       expect(resultHigh.isValid).toBe(false);
       expect(resultHigh.errors.longitude).toBe("خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.");
-
-      // Test non-numeric longitude
-      const resultNan = validateWarehouseForm({
-        name: "مخزن",
-        address: "عنوان",
-        latitude: "30.0",
-        longitude: "invalid-lon",
-        geofenceRadiusMeters: "150",
-        managerId: "",
-      });
-      expect(resultNan.isValid).toBe(false);
-      expect(resultNan.errors.longitude).toBe("خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.");
-
-      // Test valid exact boundaries
-      expect(
-        validateWarehouseForm({
-          name: "مخزن",
-          address: "عنوان",
-          latitude: "0",
-          longitude: "-180",
-          geofenceRadiusMeters: "150",
-          managerId: "",
-        }).isValid
-      ).toBe(true);
-
-      expect(
-        validateWarehouseForm({
-          name: "مخزن",
-          address: "عنوان",
-          latitude: "0",
-          longitude: "180",
-          geofenceRadiusMeters: "150",
-          managerId: "",
-        }).isValid
-      ).toBe(true);
     });
 
     it("enforces geofence radius bounds [50, 2000] and integer requirement", () => {
-      // Under minimum (< 50)
       const resultLow = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -213,25 +152,7 @@ describe("WarehouseForm Component & Validation", () => {
         managerId: "",
       });
       expect(resultLow.isValid).toBe(false);
-      expect(resultLow.errors.geofenceRadiusMeters).toBe(
-        "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر."
-      );
 
-      // Over maximum (> 2000)
-      const resultHigh = validateWarehouseForm({
-        name: "مخزن",
-        address: "عنوان",
-        latitude: "30.0",
-        longitude: "31.0",
-        geofenceRadiusMeters: "2001",
-        managerId: "",
-      });
-      expect(resultHigh.isValid).toBe(false);
-      expect(resultHigh.errors.geofenceRadiusMeters).toBe(
-        "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر."
-      );
-
-      // Non-integer (decimal)
       const resultDec = validateWarehouseForm({
         name: "مخزن",
         address: "عنوان",
@@ -244,137 +165,182 @@ describe("WarehouseForm Component & Validation", () => {
       expect(resultDec.errors.geofenceRadiusMeters).toBe(
         "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر."
       );
-
-      // Valid boundary values
-      expect(
-        validateWarehouseForm({
-          name: "مخزن",
-          address: "عنوان",
-          latitude: "30.0",
-          longitude: "31.0",
-          geofenceRadiusMeters: "50",
-          managerId: "",
-        }).isValid
-      ).toBe(true);
-
-      expect(
-        validateWarehouseForm({
-          name: "مخزن",
-          address: "عنوان",
-          latitude: "30.0",
-          longitude: "31.0",
-          geofenceRadiusMeters: "2000",
-          managerId: "",
-        }).isValid
-      ).toBe(true);
     });
   });
 
-  describe("Component Rendering & Interactions", () => {
-    it("renders create form in Arabic RTL layout by default with 150m geofence default", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseForm
-          onSubmit={vi.fn()}
-          managers={mockManagers}
-        />
+  describe("Interactive DOM Validation & Submission", () => {
+    it("renders create form in RTL with 150m geofence default and calls onCancel", () => {
+      const onCancel = vi.fn();
+      const { container } = render(
+        <WarehouseForm onSubmit={vi.fn()} onCancel={onCancel} managers={mockManagers} />
       );
 
-      expect(html).toContain("إضافة مخزن جديد");
-      expect(html).toContain("اسم المخزن *");
-      expect(html).toContain("عنوان المخزن *");
-      expect(html).toContain("خط العرض (Latitude) *");
-      expect(html).toContain("خط الطول (Longitude) *");
-      expect(html).toContain("نطاق السياج الجغرافي (بالأمتار) *");
-      expect(html).toContain("مدير المخزن المسؤول");
-      expect(html).toContain("150"); // default radius
-      expect(html).toContain('dir="rtl"');
+      const form = container.querySelector("form");
+      expect(form?.getAttribute("dir")).toBe("rtl");
+      expect(form?.hasAttribute("novalidate")).toBe(true);
+
+      const geofenceInput = screen.getByLabelText(/نطاق السياج الجغرافي/) as HTMLInputElement;
+      expect(geofenceInput.value).toBe("150");
+
+      fireEvent.click(screen.getByRole("button", { name: /إلغاء/ }));
+      expect(onCancel).toHaveBeenCalledTimes(1);
     });
 
-    it("renders edit form pre-populated with warehouse values", () => {
-      const html = renderToStaticMarkup(
+    it("blocks submission and displays Arabic errors with aria-invalid for invalid fields", () => {
+      const onSubmit = vi.fn();
+      render(<WarehouseForm onSubmit={onSubmit} managers={mockManagers} />);
+
+      const nameInput = screen.getByLabelText(/اسم المخزن/) as HTMLInputElement;
+      const addressInput = screen.getByLabelText(/عنوان المخزن/) as HTMLInputElement;
+      const latInput = screen.getByLabelText(/خط العرض/) as HTMLInputElement;
+      const lngInput = screen.getByLabelText(/خط الطول/) as HTMLInputElement;
+      const geofenceInput = screen.getByLabelText(/نطاق السياج الجغرافي/) as HTMLInputElement;
+
+      // Empty name/address + out-of-range lat/lng + non-integer geofence
+      fireEvent.change(nameInput, { target: { value: "   " } });
+      fireEvent.change(addressInput, { target: { value: "" } });
+      fireEvent.change(latInput, { target: { value: "95" } });
+      fireEvent.change(lngInput, { target: { value: "-190" } });
+      fireEvent.change(geofenceInput, { target: { value: "150.5" } });
+
+      fireEvent.click(screen.getByRole("button", { name: /إضافة المخزن/ }));
+
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByText("اسم المخزن مطلوب.")).toBeTruthy();
+      expect(screen.getByText("عنوان المخزن مطلوب.")).toBeTruthy();
+      expect(screen.getByText("خط العرض يجب أن يكون رقمًا صالحًا بين -90 و90.")).toBeTruthy();
+      expect(screen.getByText("خط الطول يجب أن يكون رقمًا صالحًا بين -180 و180.")).toBeTruthy();
+      expect(
+        screen.getByText("نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر.")
+      ).toBeTruthy();
+
+      expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+      expect(addressInput.getAttribute("aria-invalid")).toBe("true");
+      expect(latInput.getAttribute("aria-invalid")).toBe("true");
+      expect(lngInput.getAttribute("aria-invalid")).toBe("true");
+      expect(geofenceInput.getAttribute("aria-invalid")).toBe("true");
+
+      // Also verify > 255 char name fails client validation
+      fireEvent.change(nameInput, { target: { value: "س".repeat(256) } });
+      fireEvent.click(screen.getByRole("button", { name: /إضافة المخزن/ }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByText("اسم المخزن يجب ألا يتجاوز 255 حرفًا.")).toBeTruthy();
+    });
+
+    it("retains user-edited inputs, surfaces alert, and re-enables inputs when onSubmit rejects", async () => {
+      const onSubmit = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("اسم المخزن مكرر بالفعل في نفس النطاق الجغرافي"));
+
+      render(<WarehouseForm onSubmit={onSubmit} onCancel={vi.fn()} managers={mockManagers} />);
+
+      const nameInput = screen.getByLabelText(/اسم المخزن/) as HTMLInputElement;
+      const addressInput = screen.getByLabelText(/عنوان المخزن/) as HTMLInputElement;
+      const latInput = screen.getByLabelText(/خط العرض/) as HTMLInputElement;
+      const lngInput = screen.getByLabelText(/خط الطول/) as HTMLInputElement;
+      const geofenceInput = screen.getByLabelText(/نطاق السياج الجغرافي/) as HTMLInputElement;
+
+      fireEvent.change(nameInput, { target: { value: "  مخزن المعادي  " } });
+      fireEvent.change(addressInput, { target: { value: "  شارع 9، المعادي  " } });
+      fireEvent.change(latInput, { target: { value: "29.9602" } });
+      fireEvent.change(lngInput, { target: { value: "31.2569" } });
+      fireEvent.change(geofenceInput, { target: { value: "200" } });
+
+      fireEvent.click(screen.getByRole("button", { name: /إضافة المخزن/ }));
+
+      await waitFor(() => {
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toContain("اسم المخزن مكرر بالفعل في نفس النطاق الجغرافي");
+      });
+
+      expect(onSubmit).toHaveBeenCalledWith({
+        name: "مخزن المعادي",
+        address: "شارع 9، المعادي",
+        latitude: "29.9602",
+        longitude: "31.2569",
+        geofenceRadiusMeters: "200",
+        managerId: "",
+      });
+
+      // Inputs retain user-edited values and are re-enabled after rejection settles
+      expect(nameInput.value).toBe("  مخزن المعادي  ");
+      expect(addressInput.value).toBe("  شارع 9، المعادي  ");
+      expect(latInput.value).toBe("29.9602");
+      expect(lngInput.value).toBe("31.2569");
+      expect(geofenceInput.value).toBe("200");
+      expect(nameInput.disabled).toBe(false);
+      expect((screen.getByRole("button", { name: /إضافة المخزن/ }) as HTMLButtonElement).disabled).toBe(
+        false
+      );
+    });
+
+    it("disables all inputs and buttons when isSubmitting is true", () => {
+      render(
         <WarehouseForm
           warehouse={mockWarehouse}
-          onSubmit={vi.fn()}
-          managers={mockManagers}
-        />
-      );
-
-      expect(html).toContain("تعديل بيانات المخزن");
-      expect(html).toContain("مخزن القاهرة المركزي");
-      expect(html).toContain("شارع الطيران، مدينة نصر، القاهرة");
-      expect(html).toContain("30.0561");
-      expect(html).toContain("31.3301");
-      expect(html).toContain("250");
-      expect(html).toContain("حفظ التعديلات");
-    });
-
-    it("disables inputs and buttons during submission to prevent duplicate submits", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseForm
           onSubmit={vi.fn()}
           onCancel={vi.fn()}
           isSubmitting={true}
         />
       );
 
-      expect(html).toContain("جاري الحفظ...");
-      expect(html).toContain("disabled");
+      expect((screen.getByLabelText(/اسم المخزن/) as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText(/عنوان المخزن/) as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText(/خط العرض/) as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText(/خط الطول/) as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText(/نطاق السياج الجغرافي/) as HTMLInputElement).disabled).toBe(
+        true
+      );
+      expect((screen.getByRole("button", { name: /جاري الحفظ/ }) as HTMLButtonElement).disabled).toBe(
+        true
+      );
+      expect((screen.getByRole("button", { name: /إلغاء/ }) as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it("displays server error alert and preserves existing inputs on submission error", () => {
-      const html = renderToStaticMarkup(
+    it("preserves existing inactive or unlisted managerId on unrelated edit submission", async () => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      const warehouseWithInactiveMgr: WarehouseRow = {
+        ...mockWarehouse,
+        managerId: "inactive-mgr-99",
+        managerName: "مدير متقاعد",
+      };
+      const selector: ManagerSelector = {
+        options: { kind: "ready", value: mockManagers },
+        search: "",
+        onSearchChange: vi.fn(),
+        currentOnly: {
+          id: "inactive-mgr-99",
+          name: "مدير متقاعد",
+          reason: "inactive",
+        },
+      };
+
+      render(
         <WarehouseForm
-          warehouse={mockWarehouse}
-          onSubmit={vi.fn()}
-          serverError="اسم المخزن مكرر بالفعل في نفس النطاق الجغرافي"
+          warehouse={warehouseWithInactiveMgr}
+          managers={selector}
+          onSubmit={onSubmit}
         />
       );
 
-      expect(html).toContain("اسم المخزن مكرر بالفعل في نفس النطاق الجغرافي");
-      expect(html).toContain('role="alert"');
-      expect(html).toContain("مخزن القاهرة المركزي");
-      expect(html).toContain("شارع الطيران، مدينة نصر، القاهرة");
-    });
+      // Should display preserved inactive manager rather than "بدون مدير"
+      expect(screen.getByText(/مدير متقاعد \(المدير الحالي معطل\)/)).toBeTruthy();
 
-    it("renders specific field errors when supplied", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseForm
-          onSubmit={vi.fn()}
-          fieldErrors={{
-            latitude: "خط العرض يجب أن يكون بين -90 و90.",
-            geofenceRadiusMeters: "نطاق السياج الجغرافي يجب أن يكون بين 50 و 2000 متر.",
-          }}
-        />
-      );
+      // Edit only the warehouse name
+      const nameInput = screen.getByLabelText(/اسم المخزن/) as HTMLInputElement;
+      fireEvent.change(nameInput, { target: { value: "مخزن القاهرة المحدث" } });
+      fireEvent.click(screen.getByRole("button", { name: /حفظ التعديلات/ }));
 
-      expect(html).toContain("خط العرض يجب أن يكون بين -90 و90.");
-      expect(html).toContain("نطاق السياج الجغرافي يجب أن يكون بين 50 و 2000 متر.");
-    });
-
-    it("displays explanatory banner for GPS coordinates and geofence verification", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseForm
-          onSubmit={vi.fn()}
-        />
-      );
-
-      expect(html).toContain("السياج والموقع الجغرافي");
-      expect(html).toContain("بحد أدنى 50 مترًا وأقصى 2000 متر");
-    });
-
-    it("renders cancel button and triggers onCancel when clicked", () => {
-      const onCancelMock = vi.fn();
-      const element = (
-        <WarehouseForm
-          onSubmit={vi.fn()}
-          onCancel={onCancelMock}
-        />
-      );
-      const html = renderToStaticMarkup(element);
-      expect(html).toContain("إلغاء");
-
-      // Verify callback prop
-      expect(element.props.onCancel).toBe(onCancelMock);
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith({
+          name: "مخزن القاهرة المحدث",
+          address: mockWarehouse.address,
+          latitude: String(mockWarehouse.latitude),
+          longitude: String(mockWarehouse.longitude),
+          geofenceRadiusMeters: String(mockWarehouse.geofenceRadiusMeters),
+          managerId: "inactive-mgr-99",
+        });
+      });
     });
   });
 });

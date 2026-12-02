@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WarehouseManagement } from "../warehouse-management";
 import type { WarehouseRow, WarehouseRouterRow } from "../types";
+
+afterEach(cleanup);
 
 describe("WarehouseManagement Coordinator Component", () => {
   const mockWarehouses: WarehouseRow[] = [
@@ -40,131 +43,198 @@ describe("WarehouseManagement Coordinator Component", () => {
     },
   ];
 
-  it("renders list view with top banner, search filter, and data table", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseManagement
-        warehouses={mockWarehouses}
-        capabilities={{ create: true, edit: true, deactivate: true }}
-        total={2}
-        onCreate={vi.fn()}
-        onUpdate={vi.fn()}
-        onDeactivate={vi.fn()}
-      />
-    );
+  describe("Fail-closed write capabilities", () => {
+    it("defaults to fail-closed when capabilities prop is omitted", () => {
+      render(<WarehouseManagement warehouses={mockWarehouses} />);
 
-    expect(html).toContain("إدارة المستودعات ونقاط الإمداد");
-    expect(html).toContain("البحث في المخازن");
-    expect(html).toContain("إضافة مخزن جديد");
-    expect(html).toContain("مخزن الإسماعيلية");
-    expect(html).toContain("مخزن السويس الميداني");
-    expect(html).toContain(`${(2).toLocaleString("ar-EG")} مخزن`);
-  });
-
-  describe("Fail-closed write capabilities (Review Finding B)", () => {
-    it("defaults to fail-closed when capabilities prop is omitted (default-deny)", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagement
-          warehouses={mockWarehouses}
-        />
-      );
-
-      // Add Warehouse button must not be rendered when capabilities are omitted
-      expect(html).not.toContain("إضافة مخزن جديد");
-      // Edit and deactivate buttons must not be rendered in the table
-      expect(html).not.toContain("تعديل");
-      expect(html).not.toContain("تعطيل");
-      // Read-only view action remains accessible
-      expect(html).toContain("عرض");
+      expect(screen.queryByRole("button", { name: /إضافة مخزن جديد/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /تعديل بيانات/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^تعطيل / })).toBeNull();
+      expect(screen.getAllByRole("button", { name: /عرض تفاصيل/ })).toHaveLength(2);
     });
 
-    it("enables write actions only when explicit authorized capabilities are granted", () => {
-      const html = renderToStaticMarkup(
+    it("respects fine-grained capability flags", () => {
+      render(
         <WarehouseManagement
           warehouses={mockWarehouses}
-          capabilities={{
-            create: true,
-            edit: true,
-            deactivate: true,
-          }}
+          capabilities={{ create: false, edit: true, deactivate: false }}
         />
       );
 
-      expect(html).toContain("إضافة مخزن جديد");
-      expect(html).toContain("تعديل");
-      expect(html).toContain("تعطيل");
-    });
-
-    it("respects fine-grained capability flags (e.g. edit=true, create=false, deactivate=false)", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagement
-          warehouses={mockWarehouses}
-          capabilities={{
-            create: false,
-            edit: true,
-            deactivate: false,
-          }}
-        />
-      );
-
-      expect(html).not.toContain("إضافة مخزن جديد");
-      expect(html).toContain("تعديل");
-      expect(html).not.toContain("تعطيل");
+      expect(screen.queryByRole("button", { name: /إضافة مخزن جديد/ })).toBeNull();
+      expect(screen.getAllByRole("button", { name: /تعديل بيانات/ })).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: /^تعطيل / })).toBeNull();
     });
   });
 
-  describe("Removal of misleading statistics & unsupported filters (Review Findings C & D)", () => {
-    it("does not render misleading unrequested page-scoped active/inactive stat cards", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagement
-          warehouses={mockWarehouses}
-          total={50}
-        />
-      );
+  describe("Removal of misleading stats & unsupported filters", () => {
+    it("does not render page-scoped stat cards or unsupported isActive filter", () => {
+      render(<WarehouseManagement warehouses={mockWarehouses} total={50} />);
 
-      // Review Finding C: Remove unrequested stat cards derived from page rows
-      expect(html).not.toContain("إجمالي المخازن المسجلة");
-      expect(html).not.toContain("المخازن النشطة");
-      expect(html).not.toContain("المخازن المعطلة");
-      // Authoritative total count from container is preserved in banner
-      expect(html).toContain(`${(50).toLocaleString("ar-EG")} مخزن`);
-    });
-
-    it("does not render unsupported isActive status filter dropdown", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagement
-          warehouses={mockWarehouses}
-        />
-      );
-
-      // Review Finding D: Only search is supported in wire contract; no isActive select
-      expect(html).not.toContain("كافة الحالات");
-      expect(html).not.toContain("تصفية حسب حالة المخزن");
-      expect(html).toContain("البحث في المخازن");
+      expect(screen.queryByText("إجمالي المخازن المسجلة")).toBeNull();
+      expect(screen.queryByText("المخازن النشطة")).toBeNull();
+      expect(screen.queryByText("المخازن المعطلة")).toBeNull();
+      expect(screen.queryByText("كافة الحالات")).toBeNull();
+      expect(screen.getByText(`${(50).toLocaleString("ar-EG")} مخزن`)).toBeTruthy();
+      expect(screen.getByLabelText("البحث في المخازن")).toBeTruthy();
     });
   });
 
-  describe("Router support (Review Finding A)", () => {
-    it("accepts and forwards router props to warehouse detail without errors", () => {
-      const html = renderToStaticMarkup(
+  describe("Interactive Navigation, Mutations & Filtering", () => {
+    it("navigates List -> Create -> Cancel & List -> Create -> Submit", async () => {
+      const onCreate = vi.fn().mockResolvedValue(undefined);
+      const onSelectWarehouse = vi.fn();
+
+      render(
         <WarehouseManagement
           warehouses={mockWarehouses}
+          capabilities={{ create: true, edit: true, deactivate: true }}
+          onCreate={onCreate}
+          onSelectWarehouse={onSelectWarehouse}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /إضافة مخزن جديد/ }));
+      expect(onSelectWarehouse).toHaveBeenCalledWith(null);
+      expect(screen.getByRole("heading", { name: "إضافة مخزن جديد" })).toBeTruthy();
+
+      // Cancel returns to list
+      fireEvent.click(screen.getByRole("button", { name: /إلغاء/ }));
+      expect(screen.getByText("مخزن الإسماعيلية")).toBeTruthy();
+
+      // Re-open create and submit valid form
+      fireEvent.click(screen.getByRole("button", { name: /إضافة مخزن جديد/ }));
+      fireEvent.change(screen.getByLabelText(/اسم المخزن/), { target: { value: "مخزن بورسعيد" } });
+      fireEvent.change(screen.getByLabelText(/عنوان المخزن/), {
+        target: { value: "شارع 23 يوليو" },
+      });
+      fireEvent.change(screen.getByLabelText(/خط العرض/), { target: { value: "31.2653" } });
+      fireEvent.change(screen.getByLabelText(/خط الطول/), { target: { value: "32.3019" } });
+      fireEvent.click(screen.getByRole("button", { name: /إضافة المخزن/ }));
+
+      await waitFor(() => {
+        expect(onCreate).toHaveBeenCalledWith({
+          name: "مخزن بورسعيد",
+          address: "شارع 23 يوليو",
+          latitude: "31.2653",
+          longitude: "32.3019",
+          geofenceRadiusMeters: "150",
+          managerId: "",
+        });
+      });
+
+      // Returns to list after create resolves
+      await waitFor(() => {
+        expect(screen.getByText("مخزن الإسماعيلية")).toBeTruthy();
+      });
+    });
+
+    it("navigates List -> Detail -> Back with forwarded router blockers & List -> Edit -> Submit", async () => {
+      const onUpdate = vi.fn().mockResolvedValue(undefined);
+      const onSelectWarehouse = vi.fn();
+
+      render(
+        <WarehouseManagement
+          warehouses={mockWarehouses}
+          capabilities={{ create: true, edit: true, deactivate: true }}
           selectedWarehouseRouters={mockRouters}
           totalRouters={1}
+          onUpdate={onUpdate}
+          onSelectWarehouse={onSelectWarehouse}
         />
       );
 
-      expect(html).toContain("إدارة المستودعات ونقاط الإمداد");
+      // Detail flow
+      fireEvent.click(screen.getByRole("button", { name: "عرض تفاصيل مخزن الإسماعيلية" }));
+      expect(onSelectWarehouse).toHaveBeenCalledWith(mockWarehouses[0]);
+      fireEvent.click(screen.getByRole("tab", { name: /أجهزة الراوتر بالمخزن \(1\)/ }));
+      expect(screen.getByText("SN-100")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: /العودة إلى قائمة المخازن/ }));
+      expect(onSelectWarehouse).toHaveBeenCalledWith(null);
+
+      // Edit flow
+      fireEvent.click(screen.getByRole("button", { name: "تعديل بيانات مخزن الإسماعيلية" }));
+      expect(onSelectWarehouse).toHaveBeenCalledWith(mockWarehouses[0]);
+      const nameInput = screen.getByLabelText(/اسم المخزن/) as HTMLInputElement;
+      expect(nameInput.value).toBe("مخزن الإسماعيلية");
+      fireEvent.change(nameInput, { target: { value: "مخزن الإسماعيلية المطور" } });
+      fireEvent.click(screen.getByRole("button", { name: /حفظ التعديلات/ }));
+
+      await waitFor(() => {
+        expect(onUpdate).toHaveBeenCalledWith("wh-1", {
+          name: "مخزن الإسماعيلية المطور",
+          address: mockWarehouses[0].address,
+          latitude: String(mockWarehouses[0].latitude),
+          longitude: String(mockWarehouses[0].longitude),
+          geofenceRadiusMeters: String(mockWarehouses[0].geofenceRadiusMeters),
+          managerId: "mgr-1",
+        });
+      });
     });
-  });
 
-  it("renders loading state cleanly when isLoading is true", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseManagement
-        warehouses={[]}
-        isLoading={true}
-      />
-    );
+    it("handles Deactivate dialog 409 error vs success", async () => {
+      const onDeactivate = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("يوجد مخزون نشط يمنع التعطيل"))
+        .mockResolvedValueOnce(undefined);
 
-    expect(html).toContain("animate-spin");
+      render(
+        <WarehouseManagement
+          warehouses={mockWarehouses}
+          capabilities={{ create: true, edit: true, deactivate: true }}
+          onDeactivate={onDeactivate}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "تعطيل مخزن الإسماعيلية" }));
+      const dialog = screen.getByRole("dialog");
+
+      // First attempt rejects with 409 error; dialog stays open
+      fireEvent.click(within(dialog).getByRole("button", { name: /تأكيد التعطيل/ }));
+      await waitFor(() => {
+        expect(screen.getByTestId("deactivate-conflict-alert").textContent).toContain(
+          "يوجد مخزون نشط يمنع التعطيل"
+        );
+      });
+      expect(screen.getByRole("dialog")).toBeTruthy();
+
+      // Second attempt succeeds and closes dialog
+      fireEvent.click(within(dialog).getByRole("button", { name: /تأكيد التعطيل/ }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      expect(onDeactivate).toHaveBeenCalledTimes(2);
+      expect(onDeactivate).toHaveBeenCalledWith("wh-1");
+    });
+
+    it("filters client-side when uncontrolled, and skips double-filtering when controlled", () => {
+      const onFilterChange = vi.fn();
+      const { rerender } = render(<WarehouseManagement warehouses={mockWarehouses} />);
+
+      const searchInput = screen.getByLabelText("البحث في المخازن");
+      fireEvent.change(searchInput, { target: { value: "السويس" } });
+
+      expect(screen.queryByText("مخزن الإسماعيلية")).toBeNull();
+      expect(screen.getByText("مخزن السويس الميداني")).toBeTruthy();
+      expect(screen.getByText(`${(1).toLocaleString("ar-EG")} مخزن`)).toBeTruthy();
+
+      // When controlled (filter + onFilterChange provided), container owns server filtering:
+      // all passed `warehouses` stay visible even if `filter.search` does not match name/address
+      rerender(
+        <WarehouseManagement
+          warehouses={mockWarehouses}
+          filter={{ search: "كلمة لا تطابق محليا" }}
+          onFilterChange={onFilterChange}
+        />
+      );
+
+      expect(screen.getByText("مخزن الإسماعيلية")).toBeTruthy();
+      expect(screen.getByText("مخزن السويس الميداني")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("البحث في المخازن"), {
+        target: { value: "القاهرة" },
+      });
+      expect(onFilterChange).toHaveBeenCalledWith({ search: "القاهرة" });
+    });
   });
 });

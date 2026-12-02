@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { WarehouseDetail } from "../warehouse-detail";
 import type {
   WarehouseRow,
@@ -10,7 +11,9 @@ import type {
   WarehouseRouterRow,
 } from "../types";
 
-describe("WarehouseDetail Component (Routers, Permissions & Display)", () => {
+afterEach(cleanup);
+
+describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () => {
   const mockWarehouse: WarehouseRow = {
     id: "wh-mansoura-1",
     name: "مخزن المنصورة المركزي",
@@ -38,7 +41,7 @@ describe("WarehouseDetail Component (Routers, Permissions & Display)", () => {
       model: "FBR-50M",
       category: "مستلزمات",
       quantity: 2,
-      lowStockThreshold: 5, // low stock!
+      lowStockThreshold: 5,
     },
   ];
 
@@ -89,149 +92,218 @@ describe("WarehouseDetail Component (Routers, Permissions & Display)", () => {
     },
   ];
 
-  it("renders real warehouse info with accurate coordinates and geofence", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseDetail
-        warehouse={mockWarehouse}
-        onBack={vi.fn()}
-      />
+  it("renders real warehouse coordinates, geofence, manager, low-stock banner, and back navigation", () => {
+    const onBack = vi.fn();
+    render(
+      <WarehouseDetail warehouse={mockWarehouse} stock={mockStock} onBack={onBack} />
     );
 
-    expect(html).toContain("مخزن المنصورة المركزي");
-    expect(html).toContain("شارع المشاية، المنصورة، الدقهلية");
-    expect(html).toContain("نشط");
-    expect(html).toContain("31.040900");
-    expect(html).toContain("31.378500");
-    expect(html).toContain("175 متر");
-    expect(html).toContain("طارق سليم");
-    expect(html).toContain("العودة إلى قائمة المخازن");
+    expect(screen.getByText("مخزن المنصورة المركزي")).toBeTruthy();
+    expect(screen.getByText("شارع المشاية، المنصورة، الدقهلية")).toBeTruthy();
+    expect(screen.getByText("31.040900")).toBeTruthy();
+    expect(screen.getByText("31.378500")).toBeTruthy();
+    expect(screen.getByText("175 متر")).toBeTruthy();
+    expect(screen.getByText("طارق سليم")).toBeTruthy();
+    expect(screen.getByText("تنبيه انخفاض المخزون")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /العودة إلى قائمة المخازن/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it("handles unassigned manager truthfully without inventing data", () => {
-    const warehouseNoMgr: WarehouseRow = {
-      ...mockWarehouse,
-      managerId: null,
-      managerName: null,
-    };
-
-    const html = renderToStaticMarkup(
+    render(
       <WarehouseDetail
-        warehouse={warehouseNoMgr}
+        warehouse={{ ...mockWarehouse, managerId: null, managerName: null }}
         onBack={vi.fn()}
       />
     );
 
-    expect(html).toContain("بدون مدير مخزن حاليًا");
+    expect(screen.getByText("بدون مدير مخزن حاليًا")).toBeTruthy();
   });
 
-  it("displays low stock warning banner when low-stock items are present", () => {
-    const html = renderToStaticMarkup(
-      <WarehouseDetail
-        warehouse={mockWarehouse}
-        stock={mockStock}
-        onBack={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تنبيه انخفاض المخزون");
-    expect(html).toContain("يوجد 1 صنف يحتاج إلى مراجعة مستوى المخزون");
-  });
-
-  it("renders stock, staff, and movement tabs with accurate counts", () => {
-    const html = renderToStaticMarkup(
+  it("switches tabs on click and via RTL keyboard navigation (ArrowLeft/ArrowRight/Home/End)", () => {
+    render(
       <WarehouseDetail
         warehouse={mockWarehouse}
         stock={mockStock}
         staff={mockStaff}
         movements={mockMovements}
+        routers={mockRouters}
         onBack={vi.fn()}
       />
     );
 
-    expect(html).toContain("الأصناف والمخزون (2)");
-    expect(html).toContain("الموظفون التابعون (2)");
-    expect(html).toContain("حركات المخزون (1)");
-    expect(html).toContain("أجهزة الراوتر بالمخزن");
+    const stockTab = screen.getByRole("tab", { name: /الأصناف والمخزون/ });
+    const staffTab = screen.getByRole("tab", { name: /الموظفون التابعون/ });
+    const movementsTab = screen.getByRole("tab", { name: /حركات المخزون/ });
+    const routersTab = screen.getByRole("tab", { name: /أجهزة الراوتر بالمخزن/ });
+
+    // Initial state: stock tab selected and visible
+    expect(stockTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").id).toBe("warehouse-panel-stock");
+
+    // RTL ArrowLeft moves forward: stock -> staff -> movements -> routers -> wraps to stock
+    stockTab.focus();
+    fireEvent.keyDown(stockTab, { key: "ArrowLeft" });
+    expect(staffTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(staffTab);
+    expect(screen.getByRole("tabpanel").id).toBe("warehouse-panel-staff");
+    expect(screen.getByText("أحمد عبد الله")).toBeTruthy();
+
+    fireEvent.keyDown(staffTab, { key: "ArrowLeft" });
+    expect(movementsTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(movementsTab);
+    expect(screen.getByRole("tabpanel").id).toBe("warehouse-panel-movements");
+
+    fireEvent.keyDown(movementsTab, { key: "End" });
+    expect(routersTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(routersTab);
+    expect(screen.getByRole("tabpanel").id).toBe("warehouse-panel-routers");
+
+    // ArrowRight moves backward: routers -> movements
+    fireEvent.keyDown(routersTab, { key: "ArrowRight" });
+    expect(movementsTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(movementsTab);
+
+    // Home jumps to first tab (stock)
+    fireEvent.keyDown(movementsTab, { key: "Home" });
+    expect(stockTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(stockTab);
+
+    // Clicking tab also switches
+    fireEvent.click(routersTab);
+    expect(routersTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").id).toBe("warehouse-panel-routers");
   });
 
-  describe("Warehouse Routers & Blockers Section (Review Finding A)", () => {
-    it("renders routers tab count only when authoritative count is provided", () => {
-      // When routers array supplied
-      const htmlWithRouters = renderToStaticMarkup(
+  it("does not fabricate (0) counts on tabs when forbidden, loading, or errored", () => {
+    render(
+      <WarehouseDetail
+        warehouse={mockWarehouse}
+        isLoadingStock={true}
+        isStaffForbidden={true}
+        movementsError={new Error("فشل تحميل الحركات")}
+        isRoutersForbidden={true}
+        totalRouters={0}
+        onBack={vi.fn()}
+      />
+    );
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist.textContent).not.toContain("(0)");
+    expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe("الأصناف والمخزون");
+    expect(screen.getByRole("tab", { name: "الموظفون التابعون" }).textContent).toBe(
+      "الموظفون التابعون"
+    );
+    expect(screen.getByRole("tab", { name: "حركات المخزون" }).textContent).toBe("حركات المخزون");
+    expect(screen.getByRole("tab", { name: "أجهزة الراوتر بالمخزن" }).textContent).toBe(
+      "أجهزة الراوتر بالمخزن"
+    );
+  });
+
+  describe("Warehouse Routers & Blockers Section", () => {
+    it("renders loading, forbidden, error+retry, unavailable, empty, and populated blocker states", () => {
+      const onRetryRouters = vi.fn();
+      const { rerender } = render(
+        <WarehouseDetail warehouse={mockWarehouse} isLoadingRouters={true} onBack={vi.fn()} />
+      );
+
+      fireEvent.click(screen.getByRole("tab", { name: /أجهزة الراوتر بالمخزن/ }));
+      expect(screen.getByText("جاري تحميل بيانات أجهزة الراوتر بالمخزن...")).toBeTruthy();
+
+      // Forbidden state
+      rerender(
+        <WarehouseDetail warehouse={mockWarehouse} isRoutersForbidden={true} onBack={vi.fn()} />
+      );
+      expect(screen.getByText("عرض أجهزة الراوتر بالمخزن مخصص للمستخدمين المصرح لهم فقط.")).toBeTruthy();
+
+      // Error + Retry click
+      rerender(
         <WarehouseDetail
           warehouse={mockWarehouse}
-          routers={mockRouters}
+          routersError="تعذر جلب الراوترات"
+          onRetryRouters={onRetryRouters}
           onBack={vi.fn()}
         />
       );
-      expect(htmlWithRouters).toContain("أجهزة الراوتر بالمخزن (2)");
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toContain("تعذر جلب الراوترات");
+      fireEvent.click(within(alert).getByRole("button", { name: "إعادة المحاولة" }));
+      expect(onRetryRouters).toHaveBeenCalledTimes(1);
 
-      // When authoritative totalRouters provided
-      const htmlWithTotal = renderToStaticMarkup(
+      // Unavailable state when routers omitted
+      rerender(<WarehouseDetail warehouse={mockWarehouse} onBack={vi.fn()} />);
+      expect(screen.getByText("بيانات أجهزة الراوتر غير متاحة حاليًا لهذا المخزن.")).toBeTruthy();
+      expect(screen.getByRole("tab", { name: "أجهزة الراوتر بالمخزن" }).textContent).not.toContain(
+        "(0)"
+      );
+
+      // Empty array state
+      rerender(<WarehouseDetail warehouse={mockWarehouse} routers={[]} onBack={vi.fn()} />);
+      expect(screen.getByText("لا توجد أجهزة راوتر مسجلة في هذا المخزن حاليًا.")).toBeTruthy();
+      expect(screen.getByRole("tab", { name: /أجهزة الراوتر بالمخزن \(0\)/ })).toBeTruthy();
+
+      // Populated blocker table with authoritative totalRouters count
+      rerender(
         <WarehouseDetail
           warehouse={mockWarehouse}
+          routers={mockRouters}
           totalRouters={14}
           onBack={vi.fn()}
         />
       );
-      expect(htmlWithTotal).toContain("أجهزة الراوتر بالمخزن (14)");
-
-      // When router count is unavailable, never fabricate 0
-      const htmlNoRouters = renderToStaticMarkup(
-        <WarehouseDetail
-          warehouse={mockWarehouse}
-          onBack={vi.fn()}
-        />
-      );
-      expect(htmlNoRouters).toContain("أجهزة الراوتر بالمخزن");
-      expect(htmlNoRouters).not.toContain("أجهزة الراوتر بالمخزن (0)");
+      expect(screen.getByRole("tab", { name: /أجهزة الراوتر بالمخزن \(14\)/ })).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toContain("يوجد 14 جهاز راوتر");
+      expect(screen.getByText("SN-HW-998811")).toBeTruthy();
+      expect(screen.getByText("Huawei EchoLife EG8145V5")).toBeTruthy();
+      expect(screen.getByText("SN-ZT-554422")).toBeTruthy();
     });
   });
 
-  describe("Fail-closed write capabilities (Review Finding B)", () => {
-    it("hides Edit and Deactivate buttons by default when capabilities are omitted", () => {
-      const html = renderToStaticMarkup(
+  describe("Fail-closed write capabilities", () => {
+    it("hides Edit/Deactivate by default, shows when granted, and hides Deactivate when inactive", () => {
+      const onEdit = vi.fn();
+      const onDeactivate = vi.fn();
+
+      const { rerender } = render(
         <WarehouseDetail
           warehouse={mockWarehouse}
           onBack={vi.fn()}
-          onEdit={vi.fn()}
-          onDeactivate={vi.fn()}
+          onEdit={onEdit}
+          onDeactivate={onDeactivate}
         />
       );
 
-      // Default is fail-closed: write actions must not be exposed
-      expect(html).not.toContain("تعديل المخزن");
-      expect(html).not.toContain("تعطيل المخزن");
-    });
+      expect(screen.queryByRole("button", { name: /تعديل/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /تعطيل/ })).toBeNull();
 
-    it("displays Edit and Deactivate buttons only when explicit capabilities are granted", () => {
-      const html = renderToStaticMarkup(
+      rerender(
         <WarehouseDetail
           warehouse={mockWarehouse}
           capabilities={{ create: false, edit: true, deactivate: true }}
           onBack={vi.fn()}
-          onEdit={vi.fn()}
-          onDeactivate={vi.fn()}
+          onEdit={onEdit}
+          onDeactivate={onDeactivate}
         />
       );
 
-      expect(html).toContain("تعديل المخزن");
-      expect(html).toContain("تعطيل المخزن");
-    });
+      fireEvent.click(screen.getByRole("button", { name: /تعديل/ }));
+      fireEvent.click(screen.getByRole("button", { name: /تعطيل/ }));
+      expect(onEdit).toHaveBeenCalledWith(mockWarehouse);
+      expect(onDeactivate).toHaveBeenCalledWith(mockWarehouse);
 
-    it("displays Edit button but hides Deactivate button when deactivate capability is false", () => {
-      const html = renderToStaticMarkup(
+      // Inactive warehouse hides Deactivate button even when capability is true
+      rerender(
         <WarehouseDetail
-          warehouse={mockWarehouse}
-          capabilities={{ create: false, edit: true, deactivate: false }}
+          warehouse={{ ...mockWarehouse, isActive: false }}
+          capabilities={{ create: false, edit: true, deactivate: true }}
           onBack={vi.fn()}
-          onEdit={vi.fn()}
-          onDeactivate={vi.fn()}
+          onEdit={onEdit}
+          onDeactivate={onDeactivate}
         />
       );
-
-      expect(html).toContain("تعديل المخزن");
-      expect(html).not.toContain("تعطيل المخزن");
+      expect(screen.getByRole("button", { name: /تعديل/ })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /تعطيل/ })).toBeNull();
     });
   });
 });

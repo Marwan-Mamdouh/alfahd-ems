@@ -1,12 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   WarehouseManagerSelect,
   getRoleBadgeText,
   resolveManagerDisplay,
 } from "../warehouse-manager-select";
 import type { ManagerOption, Remote } from "../types";
+
+afterEach(cleanup);
 
 describe("WarehouseManagerSelect Component & Logic", () => {
   const mockOptions: ManagerOption[] = [
@@ -55,7 +58,6 @@ describe("WarehouseManagerSelect Component & Logic", () => {
     });
 
     it("preserves existing manager when ID is not found in options and no currentOnly provided", () => {
-      // Critical Review Finding E: Never display "بدون مدير" when an ID is present!
       const res = resolveManagerDisplay("unknown-mgr-99", mockOptions);
       expect(res.label).toBe("بيانات المدير الحالي غير متاحة");
       expect(res.isUnavailable).toBe(true);
@@ -63,55 +65,148 @@ describe("WarehouseManagerSelect Component & Logic", () => {
     });
   });
 
-  describe("Component Rendering & Accessibility", () => {
-    it("renders default empty state when no manager is selected", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagerSelect
-          value=""
-          onChange={vi.fn()}
-          options={mockOptions}
-        />
-      );
+  describe("Interactive Selection, Keyboard Navigation & Accessibility", () => {
+    it("opens on click, filters by search, and excludes non-ACTIVE or non-eligible roles", () => {
+      const mixedOptions = [
+        ...mockOptions,
+        {
+          id: "mgr-inactive-3",
+          name: "موظف معطل",
+          role: "ADMIN",
+          status: "INACTIVE",
+        },
+        {
+          id: "mgr-tech-4",
+          name: "فني صيانة",
+          role: "TECHNICIAN",
+          status: "ACTIVE",
+        },
+        {
+          id: "mgr-cs-5",
+          name: "موظف خدمة عملاء",
+          role: "CS",
+          status: "ACTIVE",
+        },
+      ] as unknown as ManagerOption[];
 
-      expect(html).toContain("مدير المخزن المسؤول");
-      expect(html).toContain("بدون مدير مخزن حاليًا");
-      expect(html).toContain("يقتصر الاختيار على الموظفين النشطين بصلاحية مدير نظام أو أمين مخزن فقط");
+      const onChange = vi.fn();
+      render(<WarehouseManagerSelect value="" onChange={onChange} options={mixedOptions} />);
+
+      const trigger = screen.getByRole("button", { name: "اختيار مدير المخزن" });
+      fireEvent.click(trigger);
+
+      const listbox = screen.getByRole("listbox", { name: "قائمة المديرين المؤهلين" });
+      const searchInput = screen.getByLabelText("البحث عن مدير");
+
+      // Search input must NOT be inside role="listbox"
+      expect(listbox.contains(searchInput)).toBe(false);
+
+      // Eligible options appear; inactive/other roles are filtered out
+      expect(within(listbox).getByText("سامح إبراهيم")).toBeTruthy();
+      expect(within(listbox).getByText("كريم ممدوح")).toBeTruthy();
+      expect(within(listbox).queryByText("موظف معطل")).toBeNull();
+      expect(within(listbox).queryByText("فني صيانة")).toBeNull();
+      expect(within(listbox).queryByText("موظف خدمة عملاء")).toBeNull();
+
+      // Search filters options
+      fireEvent.change(searchInput, { target: { value: "كريم" } });
+      expect(within(listbox).queryByText("سامح إبراهيم")).toBeNull();
+      expect(within(listbox).getByText("كريم ممدوح")).toBeTruthy();
+
+      // Selecting option triggers onChange and closes dropdown
+      fireEvent.click(within(listbox).getByRole("option", { name: /كريم ممدوح/ }));
+      expect(onChange).toHaveBeenCalledWith("mgr-staff-2");
+      expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("renders selected active manager with role label and zero PII", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagerSelect
-          value="mgr-admin-1"
-          onChange={vi.fn()}
-          options={mockOptions}
-        />
-      );
+    it("supports keyboard navigation (ArrowDown/ArrowUp/Enter/Escape) and restores focus to trigger", () => {
+      const onChange = vi.fn();
+      render(<WarehouseManagerSelect value="" onChange={onChange} options={mockOptions} />);
 
-      expect(html).toContain("سامح إبراهيم");
-      expect(html).toContain("مدير نظام");
-      // Ensure no PII is exposed
-      expect(html).not.toContain("nationalId");
-      expect(html).not.toContain("@alfahd.com");
-      expect(html).not.toContain("010");
+      const trigger = screen.getByRole("button", { name: "اختيار مدير المخزن" });
+      trigger.focus();
+
+      // Open with ArrowDown
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+      const searchInput = screen.getByLabelText("البحث عن مدير");
+      expect(document.activeElement).toBe(searchInput);
+
+      // Navigate: index 0 -> unassigned, index 1 -> سامح إبراهيم, index 2 -> كريم ممدوح
+      fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+      expect(searchInput.getAttribute("aria-activedescendant")).toBe("warehouse-manager-option-0");
+
+      fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+      expect(searchInput.getAttribute("aria-activedescendant")).toBe("warehouse-manager-option-1");
+
+      fireEvent.keyDown(searchInput, { key: "ArrowDown" });
+      expect(searchInput.getAttribute("aria-activedescendant")).toBe("warehouse-manager-option-2");
+
+      fireEvent.keyDown(searchInput, { key: "ArrowUp" });
+      expect(searchInput.getAttribute("aria-activedescendant")).toBe("warehouse-manager-option-1");
+
+      // Enter selects highlighted option and restores focus to trigger
+      fireEvent.keyDown(searchInput, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith("mgr-admin-1");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      // Open with Enter on trigger, then close with Escape and restore focus to trigger
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      expect(screen.getByRole("listbox")).toBeTruthy();
+      fireEvent.keyDown(screen.getByLabelText("البحث عن مدير"), { key: "Escape" });
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      // Escape while focus stays on trigger also closes dropdown
+      fireEvent.click(trigger);
+      expect(screen.getByRole("listbox")).toBeTruthy();
+      fireEvent.keyDown(trigger, { key: "Escape" });
+      expect(screen.queryByRole("listbox")).toBeNull();
     });
 
-    it("preserves existing manager selection during unrelated edit when ID not in options", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagerSelect
-          value="unlisted-mgr-77"
-          onChange={vi.fn()}
-          options={mockOptions}
-        />
+    it("renders clear button as a valid sibling control, clears selection, and restores focus", () => {
+      const onChange = vi.fn();
+      render(
+        <WarehouseManagerSelect value="mgr-admin-1" onChange={onChange} options={mockOptions} />
       );
 
-      // Must display honest unavailable state, never claim "بدون مدير"
-      expect(html).toContain("بيانات المدير الحالي غير متاحة");
-      expect(html).toContain("بيانات المدير غير متاحة");
-      expect(html).not.toContain("بدون مدير مخزن حاليًا");
+      const trigger = screen.getByRole("button", { name: "اختيار مدير المخزن" });
+      const clearBtn = screen.getByRole("button", { name: "إلغاء اختيار المدير" });
+
+      // Not nested inside trigger
+      expect(trigger.contains(clearBtn)).toBe(false);
+
+      fireEvent.click(clearBtn);
+      expect(onChange).toHaveBeenCalledWith("");
+      expect(document.activeElement).toBe(trigger);
     });
 
-    it("supports currentOnly fallback when current manager is inactive", () => {
-      const html = renderToStaticMarkup(
+    it("surfaces remote error banner once while closed or open and invokes retry on click", () => {
+      const retryMock = vi.fn();
+      const remoteError: Remote<readonly ManagerOption[]> = {
+        kind: "error",
+        message: "فشل استرجاع قائمة المديرين من الخادم",
+        retry: retryMock,
+      };
+
+      render(<WarehouseManagerSelect value="" onChange={vi.fn()} options={remoteError} />);
+
+      const banner = screen.getByTestId("remote-error-banner");
+      expect(banner.getAttribute("role")).toBe("alert");
+      expect(banner.textContent).toContain("فشل استرجاع قائمة المديرين من الخادم");
+
+      // Open dropdown and verify no duplicate alert is rendered
+      fireEvent.click(screen.getByRole("button", { name: "اختيار مدير المخزن" }));
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
+      expect(retryMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders currentOnly inactive/unresolved badges and unknown-ID unavailable state truthfully", () => {
+      const { rerender } = render(
         <WarehouseManagerSelect
           value="inactive-mgr-9"
           onChange={vi.fn()}
@@ -124,66 +219,35 @@ describe("WarehouseManagerSelect Component & Logic", () => {
         />
       );
 
-      expect(html).toContain("عادل عبد المنعم");
-      expect(html).toContain("المدير الحالي معطل");
-    });
+      expect(screen.getByText("المدير الحالي معطل")).toBeTruthy();
+      expect(screen.getByText(/عادل عبد المنعم/)).toBeTruthy();
 
-    it("renders remote loading state when Remote options are loading", () => {
-      const remoteLoading: Remote<readonly ManagerOption[]> = {
-        kind: "loading",
-      };
-
-      const html = renderToStaticMarkup(
+      rerender(
         <WarehouseManagerSelect
-          value=""
-          onChange={vi.fn()}
-          options={remoteLoading}
-        />
-      );
-
-      expect(html).toContain("جاري تحميل قائمة المديرين...");
-      expect(html).toContain("disabled");
-    });
-
-    it("surfaces remote error message and retry button when dropdown is closed", () => {
-      const retryMock = vi.fn();
-      const remoteError: Remote<readonly ManagerOption[]> = {
-        kind: "error",
-        message: "فشل استرجاع قائمة المديرين من الخادم",
-        retry: retryMock,
-      };
-
-      const html = renderToStaticMarkup(
-        <WarehouseManagerSelect
-          value=""
-          onChange={vi.fn()}
-          options={remoteError}
-        />
-      );
-
-      // Must be rendered in testid="remote-error-banner" outside dropdown
-      expect(html).toContain('data-testid="remote-error-banner"');
-      expect(html).toContain("فشل استرجاع قائمة المديرين من الخادم");
-      expect(html).toContain("إعادة المحاولة");
-    });
-
-    it("ensures clear button is a valid sibling control without nested interactive elements", () => {
-      const html = renderToStaticMarkup(
-        <WarehouseManagerSelect
-          value="mgr-admin-1"
+          value="unlisted-mgr-77"
           onChange={vi.fn()}
           options={mockOptions}
         />
       );
 
-      // Clear button must have aria-label and be present
-      expect(html).toContain('aria-label="إلغاء اختيار المدير"');
-      // Verify no invalid nested <span role="button">
-      expect(html).not.toContain('<span role="button"');
+      expect(screen.getByText("بيانات المدير الحالي غير متاحة")).toBeTruthy();
+      expect(screen.queryByText("بدون مدير مخزن حاليًا")).toBeNull();
     });
 
-    it("disables select trigger when disabled prop is true", () => {
-      const html = renderToStaticMarkup(
+    it("disables trigger when loading or disabled", () => {
+      const { rerender } = render(
+        <WarehouseManagerSelect
+          value=""
+          onChange={vi.fn()}
+          options={{ kind: "loading" }}
+        />
+      );
+
+      const trigger = screen.getByRole("button", { name: "اختيار مدير المخزن" }) as HTMLButtonElement;
+      expect(trigger.disabled).toBe(true);
+      expect(trigger.textContent).toContain("جاري تحميل قائمة المديرين...");
+
+      rerender(
         <WarehouseManagerSelect
           value=""
           onChange={vi.fn()}
@@ -191,9 +255,9 @@ describe("WarehouseManagerSelect Component & Logic", () => {
           disabled={true}
         />
       );
-
-      expect(html).toContain("disabled");
-      expect(html).toContain("cursor-not-allowed");
+      expect(
+        (screen.getByRole("button", { name: "اختيار مدير المخزن" }) as HTMLButtonElement).disabled
+      ).toBe(true);
     });
   });
 });

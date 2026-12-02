@@ -195,7 +195,7 @@ export function WarehouseForm({
   const activeError = serverError || submitError;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">
           {isEdit ? "تعديل بيانات المخزن" : "إضافة مخزن جديد"}
@@ -355,13 +355,6 @@ export function WarehouseForm({
             isLoading={isLoadingManagers}
             disabled={loading}
             error={errors.managerId}
-            currentOnly={
-              warehouse?.managerId && !values.managerId
-                ? null
-                : warehouse?.managerId === values.managerId
-                ? managerSelector?.currentOnly
-                : null
-            }
           />
         </div>
       </div>
