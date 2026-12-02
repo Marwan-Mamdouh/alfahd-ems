@@ -38,16 +38,15 @@ export function toEmployeeDto(user: User, photoUrl: string | null = null): Emplo
 }
 
 export function toEmployeeLookupDto(user: User): EmployeeLookupDto {
-  const isTechnician = user.role === Role.TECHNICIAN;
-  const isStatusActive =
-    (user.status as UserStatus) === 'ACTIVE' || (!user.status && user.isActive);
-  const isEligible = isTechnician && isStatusActive && user.isActive !== false;
+  const effectiveStatus: UserStatus =
+    user.isActive === false ? 'INACTIVE' : ((user.status as UserStatus) ?? 'ACTIVE');
+  const isEligible = user.role === Role.TECHNICIAN && effectiveStatus === 'ACTIVE';
 
   return {
     id: user.id,
     name: user.name,
     role: user.role as Role,
-    status: (user.status as UserStatus) ?? (user.isActive ? 'ACTIVE' : 'INACTIVE'),
+    status: effectiveStatus,
     isEligible,
     assignedWarehouseId: user.assignedWarehouseId,
   };

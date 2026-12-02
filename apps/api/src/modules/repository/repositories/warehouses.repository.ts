@@ -86,7 +86,9 @@ export class WarehousesRepository extends BaseRepository<
 
   override async create(
     data: Omit<CreateWarehouseInput, 'id'> & Partial<{ id: string }>,
+    tx?: NodePgDatabase<typeof schema>,
   ): Promise<Warehouse> {
+    const client = this.getClient(tx);
     const values: NewWarehouseRow = {
       id: data.id,
       name: data.name,
@@ -97,12 +99,16 @@ export class WarehousesRepository extends BaseRepository<
       managerId: data.managerId ?? null,
     };
 
-    const [row] = await this.db.insert(schema.warehouses).values(values).returning();
+    const [row] = await client.insert(schema.warehouses).values(values).returning();
     return toWarehouse(row);
   }
 
-  async findByName(name: string): Promise<Warehouse | undefined> {
-    const [row] = await this.db
+  async findByName(
+    name: string,
+    tx?: NodePgDatabase<typeof schema>,
+  ): Promise<Warehouse | undefined> {
+    const client = this.getClient(tx);
+    const [row] = await client
       .select()
       .from(schema.warehouses)
       .where(eq(schema.warehouses.name, name.trim()))
@@ -140,7 +146,12 @@ export class WarehousesRepository extends BaseRepository<
     return { items: rows.map(toWarehouse), total: Number(total) };
   }
 
-  async updateWarehouse(id: string, updates: UpdateWarehouseInput): Promise<Warehouse | undefined> {
+  async updateWarehouse(
+    id: string,
+    updates: UpdateWarehouseInput,
+    tx?: NodePgDatabase<typeof schema>,
+  ): Promise<Warehouse | undefined> {
+    const client = this.getClient(tx);
     const values: Partial<NewWarehouseRow> = {};
 
     if (updates.name !== undefined) values.name = updates.name;
@@ -151,8 +162,9 @@ export class WarehousesRepository extends BaseRepository<
       values.geofenceRadiusMeters = updates.geofenceRadiusMeters;
     }
     if (updates.managerId !== undefined) values.managerId = updates.managerId;
+    values.updatedAt = new Date();
 
-    const [updated] = await this.db
+    const [updated] = await client
       .update(schema.warehouses)
       .set(values)
       .where(eq(schema.warehouses.id, id))

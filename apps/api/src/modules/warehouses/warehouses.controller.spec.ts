@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { Role } from '@alfahd/types';
 import { WarehousesController } from './warehouses.controller.js';
 import { WarehousesService } from './warehouses.service.js';
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator.js';
 import type { CreateWarehouseDto, UpdateWarehouseDto, QueryWarehousesDto } from './dto/index.js';
 import type { Warehouse } from './warehouse.types.js';
 
@@ -110,6 +112,27 @@ describe('WarehousesController', () => {
       await controller.remove(mockWarehouse.id);
 
       expect(mockWarehousesService.remove).toHaveBeenCalledWith(mockWarehouse.id);
+    });
+  });
+
+  describe('RBAC metadata', () => {
+    it('keeps warehouse writes strictly ADMIN-only', () => {
+      expect(Reflect.getMetadata(ROLES_KEY, controller.create)).toEqual([Role.ADMIN]);
+      expect(Reflect.getMetadata(ROLES_KEY, controller.update)).toEqual([Role.ADMIN]);
+      expect(Reflect.getMetadata(ROLES_KEY, controller.remove)).toEqual([Role.ADMIN]);
+    });
+
+    it('allows ADMIN, WAREHOUSE_STAFF, and CS on warehouse reads', () => {
+      expect(Reflect.getMetadata(ROLES_KEY, controller.findAll)).toEqual([
+        Role.ADMIN,
+        Role.WAREHOUSE_STAFF,
+        Role.CS,
+      ]);
+      expect(Reflect.getMetadata(ROLES_KEY, controller.findOne)).toEqual([
+        Role.ADMIN,
+        Role.WAREHOUSE_STAFF,
+        Role.CS,
+      ]);
     });
   });
 });

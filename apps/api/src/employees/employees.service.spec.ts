@@ -338,11 +338,14 @@ describe('EmployeesService', () => {
       usersServiceMock.findEmployeesForLookup.mockResolvedValue([
         { ...mockUser, status: 'ON_LEAVE' },
         { ...mockUser, role: 'CS', status: 'ACTIVE' },
+        { ...mockUser, role: Role.ADMIN, status: 'ACTIVE', isActive: false },
       ]);
 
       const results = await service.lookup({});
       expect(results[0].isEligible).toBe(false);
       expect(results[1].isEligible).toBe(false);
+      expect(results[2].status).toBe('INACTIVE');
+      expect(results[2].isEligible).toBe(false);
     });
   });
 });

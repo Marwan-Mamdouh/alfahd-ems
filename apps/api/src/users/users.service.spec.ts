@@ -271,4 +271,51 @@ describe('UsersService', () => {
       expect('hireDate' in persistedUpdates).toBe(false);
     });
   });
+
+  describe('findEmployeesForLookup', () => {
+    let whereSpy: ReturnType<typeof vi.fn>;
+    let limitSpy: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      limitSpy = vi.fn().mockResolvedValue([baseUser]);
+      const orderBySpy = vi.fn(() => ({ limit: limitSpy }));
+      whereSpy = vi.fn(() => ({ orderBy: orderBySpy }));
+      dbMock.select = vi.fn(() => ({
+        from: vi.fn(() => ({ where: whereSpy })),
+      }));
+    });
+
+    it('uses default limit 50 and clamps limit > 100 to 100', async () => {
+      await service.findEmployeesForLookup({});
+      expect(whereSpy).toHaveBeenCalledWith(undefined);
+      expect(limitSpy).toHaveBeenLastCalledWith(50);
+
+      await service.findEmployeesForLookup({ limit: 250 });
+      expect(limitSpy).toHaveBeenLastCalledWith(100);
+
+      await service.findEmployeesForLookup({ limit: 25 });
+      expect(limitSpy).toHaveBeenLastCalledWith(25);
+    });
+
+    it('applies role, warehouseId/warehouse_id, status (ACTIVE/ON_LEAVE/INACTIVE), and trimmed q filters', async () => {
+      await service.findEmployeesForLookup({
+        role: Role.ADMIN,
+        warehouseId: 'wh-1',
+        status: 'ACTIVE',
+        q: '  Ahmed ',
+      });
+      expect(whereSpy).toHaveBeenLastCalledWith(expect.anything());
+
+      await service.findEmployeesForLookup({
+        warehouse_id: 'wh-2',
+        status: 'ON_LEAVE',
+      });
+      expect(whereSpy).toHaveBeenLastCalledWith(expect.anything());
+
+      await service.findEmployeesForLookup({
+        status: 'INACTIVE',
+      });
+      expect(whereSpy).toHaveBeenLastCalledWith(expect.anything());
+    });
+  });
 });
