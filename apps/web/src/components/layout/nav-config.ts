@@ -24,39 +24,11 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: "LayoutDashboard",
         permission: "dashboard.view",
       },
-      {
-        label: "التتبع المباشر",
-        href: "/tracking",
-        icon: "MapPin",
-        permission: "tracking.view",
-        comingSoon: true,
-      },
     ],
   },
   {
     title: "العمليات",
     items: [
-      {
-        label: "التذاكر",
-        href: "/tickets",
-        icon: "Ticket",
-        permission: "tickets.view",
-        comingSoon: true,
-      },
-      {
-        label: "العملاء",
-        href: "/customers",
-        icon: "UserSquare",
-        permission: "customers.view",
-        comingSoon: true,
-      },
-      {
-        label: "الفنيون",
-        href: "/technicians",
-        icon: "Wrench",
-        permission: "technicians.view",
-        comingSoon: true,
-      },
       {
         label: "الحضور",
         href: "/attendance",
@@ -72,21 +44,21 @@ export const NAV_SECTIONS: NavSection[] = [
         label: "المخازن",
         href: "/warehouses",
         icon: "Warehouse",
-        permission: "warehouses.manage",
+        permission: "warehouses.view",
         comingSoon: true,
       },
       {
         label: "المخزون",
         href: "/inventory",
         icon: "Package",
-        permission: "inventory.manage",
+        permission: "inventory.view",
         comingSoon: true,
       },
       {
         label: "الراوترات",
         href: "/routers",
         icon: "Router",
-        permission: "routers.manage",
+        permission: "routers.view",
         comingSoon: true,
       },
       {
@@ -100,7 +72,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: "الإدارة",
     items: [
-      { label: "الموظفون", href: "/employees", icon: "Users", permission: "employees.manage" },
+      { label: "الموظفون", href: "/employees", icon: "Users", permission: "employees.view" },
       {
         label: "التقارير",
         href: "/reports",
