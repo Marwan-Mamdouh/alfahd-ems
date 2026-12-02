@@ -13,7 +13,7 @@ import type { RouterPhysicalCondition } from "@alfahd/types";
 
 import type { RouterRegistrationFormValues } from "./types";
 
-interface ProductOption {
+export interface ProductOption {
   id: string;
   name: string;
   sku?: string;
@@ -21,17 +21,21 @@ interface ProductOption {
   isSerialized?: boolean;
 }
 
-interface WarehouseOption {
+export interface WarehouseOption {
   id: string;
   name: string;
 }
 
-interface RouterFormProps {
+export interface RouterFormProps {
   products: ProductOption[];
   warehouses: WarehouseOption[];
   onSubmit: (values: RouterRegistrationFormValues) => void | Promise<void>;
   onCancel?: () => void;
   isSubmitting?: boolean;
+  serverError?: string | null;
+  conflict?: string | null;
+  fieldErrors?: Partial<Record<keyof RouterRegistrationFormValues, string>>;
+  initialValues?: Partial<RouterRegistrationFormValues>;
 }
 
 const INPUT_CLASS =
@@ -39,7 +43,7 @@ const INPUT_CLASS =
 
 const LABEL_CLASS = "mb-2 block text-sm font-medium text-foreground";
 
-const INITIAL_VALUES: RouterRegistrationFormValues = {
+const DEFAULT_INITIAL_VALUES: RouterRegistrationFormValues = {
   serialNumber: "",
   productId: "",
   warehouseId: "",
@@ -54,9 +58,18 @@ export function RouterForm({
   onSubmit,
   onCancel,
   isSubmitting = false,
+  serverError = null,
+  conflict = null,
+  fieldErrors = {},
+  initialValues,
 }: RouterFormProps) {
-  const [values, setValues] = useState<RouterRegistrationFormValues>(INITIAL_VALUES);
-  const [errors, setErrors] = useState<Partial<Record<keyof RouterRegistrationFormValues, string>>>({});
+  const [values, setValues] = useState<RouterRegistrationFormValues>({
+    ...DEFAULT_INITIAL_VALUES,
+    ...initialValues,
+  });
+  const [clientErrors, setClientErrors] = useState<
+    Partial<Record<keyof RouterRegistrationFormValues, string>>
+  >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
@@ -74,7 +87,7 @@ export function RouterForm({
       [field]: value,
     }));
 
-    setErrors((previous) => ({
+    setClientErrors((previous) => ({
       ...previous,
       [field]: undefined,
     }));
@@ -100,7 +113,7 @@ export function RouterForm({
       nextErrors.warehouseId = "يرجى اختيار المخزن الفعلي.";
     }
 
-    setErrors(nextErrors);
+    setClientErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   }
 
@@ -128,8 +141,11 @@ export function RouterForm({
     }
   }
 
+  const errors = { ...fieldErrors, ...clientErrors };
+  const activeError = conflict || serverError || submitError;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">تسجيل جهاز راوتر جديد</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -232,7 +248,8 @@ export function RouterForm({
             <option value="">اختر الموديل من الكتالوج</option>
             {serializedProducts.map((product) => (
               <option key={product.id} value={product.id}>
-                {product.name} {product.model ? `(${product.model})` : ""} {product.sku ? `— ${product.sku}` : ""}
+                {product.name} {product.model ? `(${product.model})` : ""}{" "}
+                {product.sku ? `— ${product.sku}` : ""}
               </option>
             ))}
           </select>
@@ -283,9 +300,16 @@ export function RouterForm({
             <option value="DAMAGED">تالف / معيب (تسجيل وحدة متضررة)</option>
             <option value="UNDER_REPAIR">قيد الصيانة / الإصلاح</option>
           </select>
-          {!values.isNewReceipt && values.physicalCondition === "DAMAGED" && (
+          {!values.isNewReceipt && values.physicalCondition !== "SERVICEABLE" && (
             <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              ملاحظة: تسجيل جهاز تالف من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن عبر تسوية جردية رقابية.
+              {values.physicalCondition === "DAMAGED"
+                ? "ملاحظة: تسجيل جهاز تالف من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن عبر تسوية جردية رقابية."
+                : "ملاحظة: تسجيل جهاز قيد الصيانة من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن عبر تسوية جردية رقابية."}
+            </p>
+          )}
+          {values.isNewReceipt && values.physicalCondition !== "SERVICEABLE" && (
+            <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+              ملاحظة: استلام شحنة جديدة بحالة غير صالحة للاستخدام يسجل تغيراً صفرياً (+0) في الرصيد الصالح وتبقى العهدة فارغة حتى تمام الإصلاح.
             </p>
           )}
         </div>
@@ -307,17 +331,17 @@ export function RouterForm({
         </div>
       </div>
 
-      {/* Server Rejection Alert Banner */}
-      {submitError && (
+      {/* Server / Conflict Rejection Alert Banner */}
+      {activeError && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
-            تعذر تسجيل الراوتر
+            {conflict ? "تعارض في البيانات" : "تعذر تسجيل الراوتر"}
           </div>
-          <p className="mt-1 text-xs leading-relaxed">{submitError}</p>
+          <p className="mt-1 text-xs leading-relaxed">{activeError}</p>
         </div>
       )}
 

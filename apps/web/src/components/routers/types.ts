@@ -5,6 +5,7 @@
  */
 
 import type {
+  JobStatusResponseDto,
   RouterStatus,
   RouterPhysicalCondition,
   RouterHolderType,
@@ -58,10 +59,65 @@ export interface RouterTransitionFormValues {
 
 export interface RouterConditionFormValues {
   physicalCondition: RouterPhysicalCondition;
-  locationType: "warehouse" | "external";
+  locationType: "warehouse" | "external" | "unchanged";
   warehouseId?: string;
   externalLocation?: string;
   reason: string;
+}
+
+export interface RouterAssignmentItem {
+  id: string;
+  routerId: string;
+  holderType: RouterHolderType;
+  warehouseId: string | null;
+  warehouseName?: string | null;
+  technicianId: string | null;
+  technicianName?: string | null;
+  customerId?: string | null;
+  customerName?: string | null;
+  previousHolderType?: RouterHolderType | null;
+  previousHolderId?: string | null;
+  previousHolderName?: string | null;
+  assignedBy: string;
+  assignedByName?: string | null;
+  assignedAt: string;
+  releasedAt: string | null;
+  notes: string | null;
+}
+
+export interface RouterConditionHistoryItem {
+  id: string;
+  routerId: string;
+  fromCondition: RouterPhysicalCondition;
+  toCondition: RouterPhysicalCondition;
+  fromWarehouseId: string | null;
+  fromWarehouseName?: string | null;
+  toWarehouseId: string | null;
+  toWarehouseName?: string | null;
+  externalLocation: string | null;
+  reason: string;
+  changedBy: string;
+  changedByName?: string | null;
+  createdAt: string;
+}
+
+export interface RouterStatusHistoryItem {
+  id: string;
+  routerId: string;
+  fromStatus: RouterStatus;
+  toStatus: RouterStatus;
+  reason: string;
+  changedBy: string;
+  changedByName?: string | null;
+  createdAt: string;
+}
+
+export interface RouterAuditFeedState<T> {
+  items: readonly T[];
+  isLoading?: boolean;
+  error?: string | Error | null;
+  isForbidden?: boolean;
+  onRetry?: () => void;
 }
 
 export interface RouterHistoryRow {
@@ -73,4 +129,14 @@ export interface RouterHistoryRow {
   performedBy: string;
   createdAt: string;
   notes: string | null;
+}
+
+export type { RouterCapabilities } from "@/phase2-handoff/interfaces";
+
+export type JobStatusType = JobStatusResponseDto["status"];
+
+export interface RouterReportJobState {
+  id?: string;
+  status: JobStatusType;
+  error?: string | null;
 }
