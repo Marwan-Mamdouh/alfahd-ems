@@ -208,8 +208,12 @@ export class UsersService {
     if (targetWarehouseId) {
       conditions.push(eq(users.assignedWarehouseId, targetWarehouseId));
     }
-    if (query.status) {
-      conditions.push(eq(users.status, query.status));
+    if (query.status === 'ACTIVE') {
+      conditions.push(and(eq(users.status, 'ACTIVE'), eq(users.isActive, true)));
+    } else if (query.status === 'INACTIVE') {
+      conditions.push(or(eq(users.status, 'INACTIVE'), eq(users.isActive, false)));
+    } else if (query.status === 'ON_LEAVE') {
+      conditions.push(and(eq(users.status, 'ON_LEAVE'), eq(users.isActive, true)));
     }
     if (query.q && query.q.trim()) {
       const search = `%${query.q.trim()}%`;

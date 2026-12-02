@@ -50,7 +50,7 @@ Example row in `items` when the same record matches:
 
 ## Warehouses (implemented)
 
-Create accepts `name`, `address`, `latitude` (-90..90), `longitude` (-180..180), optional `geofenceRadiusMeters` (50..2000, default 150) and `managerId` UUID. Patch accepts optional versions of those fields. Example create: `{"name":"Example warehouse","address":"Example street","latitude":30.0,"longitude":31.0}`. List has `search`, `limit`, `offset`; detail and writes return a warehouse object:
+Create accepts `name`, `address`, `latitude` (-90..90), `longitude` (-180..180), optional `geofenceRadiusMeters` (50..2000, default 150) and nullable `managerId` UUID. Patch accepts optional versions of those fields. New or changed non-null `managerId` assignments on create/patch are validated server-side as an existing ACTIVE `ADMIN` or `WAREHOUSE_STAFF` employee (404 missing, 400 ineligible role, 409 inactive/on-leave), while unrelated edits and unchanged `managerId` preserve existing assignments and `null` clears it. Example create: `{"name":"Example warehouse","address":"Example street","latitude":30.0,"longitude":31.0}`. List has `search`, `limit`, `offset`; detail and writes return a warehouse object:
 
 ```json
 {"data":{"id":"22222222-2222-4222-8222-222222222222","name":"Example warehouse","address":"Example street","latitude":30,"longitude":31,"geofenceRadiusMeters":150,"managerId":null,"isActive":true,"createdAt":"2026-11-08T09:00:00.000Z","updatedAt":"2026-11-08T09:00:00.000Z"}}

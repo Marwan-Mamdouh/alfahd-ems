@@ -10,6 +10,7 @@ import {
   IsInt,
 } from 'class-validator';
 import { Transform, Type, type TransformFnParams } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateWarehouseDto {
   @IsString()
@@ -46,7 +47,13 @@ export class CreateWarehouseDto {
   @Type(() => Number)
   geofenceRadiusMeters?: number = 150;
 
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    format: 'uuid',
+    description: 'Active ADMIN or WAREHOUSE_STAFF employee UUID',
+  })
   @IsUUID('4', { message: 'Manager ID must be a valid UUID' })
   @IsOptional()
-  managerId?: string;
+  managerId?: string | null;
 }

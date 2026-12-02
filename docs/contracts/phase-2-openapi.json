@@ -1590,7 +1590,8 @@
                   },
                   "managerId": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "nullable": true
                   }
                 },
                 "required": [
@@ -1644,6 +1645,16 @@
           },
           "403": {
             "description": "Forbidden where applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or authorized job not found where applicable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1804,7 +1815,8 @@
                   },
                   "managerId": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "nullable": true
                   }
                 }
               }

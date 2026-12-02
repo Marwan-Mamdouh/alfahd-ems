@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
@@ -7,6 +8,8 @@ import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { makeCreateWarehouseDto } from './fakers/index.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { RepositoryService } from '../src/modules/repository/repository.service.js';
+import { validateActiveWarehouseManager } from '../src/modules/repository/repositories/users.repository.js';
+import type { User } from '../src/database/schema/index.js';
 import type { Warehouse } from '../src/modules/warehouses/warehouse.types.js';
 
 describe('Warehouses (e2e)', () => {
@@ -15,12 +18,49 @@ describe('Warehouses (e2e)', () => {
 
   const WAREHOUSE_1_ID = '11111111-1111-4111-8111-111111111111';
   const WAREHOUSE_2_ID = '22222222-2222-4222-8222-222222222222';
+  const WAREHOUSE_INACTIVE_MGR_ID = '44444444-4444-4444-8444-444444444444';
+  const WAREHOUSE_UNKNOWN_MGR_ID = '55555555-5555-4555-8555-555555555555';
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 
+  const ACTIVE_ADMIN_ID = 'aaaa1111-1111-4111-8111-111111111111';
+  const ACTIVE_STAFF_ID = 'bbbb2222-2222-4222-8222-222222222222';
+  const ACTIVE_CS_ID = 'cccc3333-3333-4333-8333-333333333333';
+  const ACTIVE_TECH_ID = 'dddd4444-4444-4444-8444-444444444444';
+  const ON_LEAVE_ADMIN_ID = 'eeee5555-5555-4555-8555-555555555555';
+  const INACTIVE_STAFF_ID = 'ffff6666-6666-4666-8666-666666666666';
+  const DISABLED_ACTIVE_ADMIN_ID = 'aaaa7777-7777-4777-8777-777777777777';
+  const UNKNOWN_USER_ID = '88888888-8888-4888-8888-888888888888';
+
+  const makeMockUser = (id: string, overrides: Partial<User>): User => ({
+    id,
+    name: 'Mock Employee',
+    email: `${id}@alfahd.local`,
+    passwordHash: 'hash',
+    role: Role.ADMIN,
+    department: 'MANAGEMENT',
+    phone: null,
+    nationalId: null,
+    hireDate: null,
+    profilePhotoKey: null,
+    status: 'ACTIVE',
+    assignedWarehouseId: null,
+    isActive: true,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+  });
+
   let warehouseStore: Warehouse[] = [];
+  let usersStore: User[] = [];
 
   const mockRepositoryService = {
     transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({}),
+    users: {
+      ensureActiveWarehouseManager: async (managerId: string) => {
+        const user = usersStore.find((u) => u.id === managerId) ?? null;
+        return validateActiveWarehouseManager(user, managerId);
+      },
+    },
     warehouses: {
       findByName: async (name: string) => {
         return warehouseStore.find(
@@ -52,7 +92,7 @@ describe('Warehouses (e2e)', () => {
       },
       create: async (data: Partial<Warehouse>) => {
         const created: Warehouse = {
-          id: '33333333-3333-4333-8333-333333333333',
+          id: randomUUID(),
           name: data.name!,
           address: data.address!,
           latitude: data.latitude ?? 0,
@@ -97,6 +137,42 @@ describe('Warehouses (e2e)', () => {
   };
 
   beforeAll(async () => {
+    usersStore = [
+      makeMockUser(ACTIVE_ADMIN_ID, { name: 'Active Admin', role: Role.ADMIN }),
+      makeMockUser(ACTIVE_STAFF_ID, {
+        name: 'Active Staff',
+        role: Role.WAREHOUSE_STAFF,
+        department: 'WAREHOUSE',
+      }),
+      makeMockUser(ACTIVE_CS_ID, {
+        name: 'Active CS',
+        role: Role.CS,
+        department: 'CUSTOMER_SERVICE',
+      }),
+      makeMockUser(ACTIVE_TECH_ID, {
+        name: 'Active Tech',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+      }),
+      makeMockUser(ON_LEAVE_ADMIN_ID, {
+        name: 'On Leave Admin',
+        role: Role.ADMIN,
+        status: 'ON_LEAVE',
+      }),
+      makeMockUser(INACTIVE_STAFF_ID, {
+        name: 'Inactive Staff',
+        role: Role.WAREHOUSE_STAFF,
+        status: 'INACTIVE',
+        isActive: false,
+      }),
+      makeMockUser(DISABLED_ACTIVE_ADMIN_ID, {
+        name: 'Disabled Active Admin',
+        role: Role.ADMIN,
+        status: 'ACTIVE',
+        isActive: false,
+      }),
+    ];
+
     warehouseStore = [
       {
         id: WAREHOUSE_1_ID,
@@ -285,6 +361,284 @@ describe('Warehouses (e2e)', () => {
         .delete(`/warehouses/${WAREHOUSE_1_ID}`)
         .set(auth)
         .expect(204);
+    });
+  });
+
+  describe('Warehouse Manager Assignment Validation', () => {
+    beforeAll(() => {
+      warehouseStore.push(
+        {
+          id: WAREHOUSE_INACTIVE_MGR_ID,
+          name: 'Legacy Inactive Manager Hub',
+          address: 'Legacy Rd 1',
+          latitude: 30.1,
+          longitude: 31.2,
+          geofenceRadiusMeters: 150,
+          managerId: INACTIVE_STAFF_ID,
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: WAREHOUSE_UNKNOWN_MGR_ID,
+          name: 'Legacy Unknown Manager Hub',
+          address: 'Legacy Rd 2',
+          latitude: 30.2,
+          longitude: 31.3,
+          geofenceRadiusMeters: 150,
+          managerId: UNKNOWN_USER_ID,
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      );
+    });
+
+    it('allows ADMIN to create a warehouse with ACTIVE ADMIN or WAREHOUSE_STAFF manager', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const adminRes = await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(
+          makeCreateWarehouseDto({
+            name: 'Admin Managed Hub',
+            managerId: ACTIVE_ADMIN_ID,
+          }),
+        )
+        .expect(201);
+      expect(envelopeData<Warehouse>(adminRes).managerId).toBe(ACTIVE_ADMIN_ID);
+
+      const staffRes = await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(
+          makeCreateWarehouseDto({
+            name: 'Staff Managed Hub',
+            managerId: ACTIVE_STAFF_ID,
+          }),
+        )
+        .expect(201);
+      expect(envelopeData<Warehouse>(staffRes).managerId).toBe(ACTIVE_STAFF_ID);
+    });
+
+    it('allows ADMIN to create a warehouse with null managerId', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const res = await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(
+          makeCreateWarehouseDto({
+            name: 'Unassigned Hub',
+            managerId: null,
+          }),
+        )
+        .expect(201);
+
+      expect(envelopeData<Warehouse>(res).managerId).toBeNull();
+    });
+
+    it('rejects ineligible roles (TECHNICIAN, CS) on POST /warehouses with 400', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(makeCreateWarehouseDto({ name: 'Tech Manager Hub', managerId: ACTIVE_TECH_ID }))
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(makeCreateWarehouseDto({ name: 'CS Manager Hub', managerId: ACTIVE_CS_ID }))
+        .expect(400);
+    });
+
+    it('rejects ON_LEAVE, INACTIVE, or isActive=false managers on POST /warehouses with 409', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(makeCreateWarehouseDto({ name: 'Leave Manager Hub', managerId: ON_LEAVE_ADMIN_ID }))
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(
+          makeCreateWarehouseDto({ name: 'Inactive Manager Hub', managerId: INACTIVE_STAFF_ID }),
+        )
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(
+          makeCreateWarehouseDto({
+            name: 'Disabled Admin Hub',
+            managerId: DISABLED_ACTIVE_ADMIN_ID,
+          }),
+        )
+        .expect(409);
+    });
+
+    it('rejects non-existent UUID (404) and invalid UUID (400) managerId on POST /warehouses', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send(makeCreateWarehouseDto({ name: 'Missing Manager Hub', managerId: UNKNOWN_USER_ID }))
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .post('/warehouses')
+        .set(auth)
+        .send({ ...makeCreateWarehouseDto({ name: 'Invalid UUID Hub' }), managerId: 'not-a-uuid' })
+        .expect(400);
+    });
+
+    it('validates new managerId on PATCH /warehouses/:id', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const okAdmin = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: ACTIVE_ADMIN_ID })
+        .expect(200);
+      expect(envelopeData<Warehouse>(okAdmin).managerId).toBe(ACTIVE_ADMIN_ID);
+
+      const okStaff = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: ACTIVE_STAFF_ID })
+        .expect(200);
+      expect(envelopeData<Warehouse>(okStaff).managerId).toBe(ACTIVE_STAFF_ID);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: ACTIVE_TECH_ID })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: ACTIVE_CS_ID })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: ON_LEAVE_ADMIN_ID })
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: INACTIVE_STAFF_ID })
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: DISABLED_ACTIVE_ADMIN_ID })
+        .expect(409);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: UNKNOWN_USER_ID })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+        .set(auth)
+        .send({ managerId: 'invalid-uuid' })
+        .expect(400);
+    });
+
+    it('preserves existing inactive or unknown managerId on unrelated edits', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const resInactive = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_INACTIVE_MGR_ID}`)
+        .set(auth)
+        .send({ address: 'Updated Legacy Rd 1' })
+        .expect(200);
+      expect(envelopeData<Warehouse>(resInactive).managerId).toBe(INACTIVE_STAFF_ID);
+      expect(envelopeData<Warehouse>(resInactive).address).toBe('Updated Legacy Rd 1');
+
+      const resUnknown = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_UNKNOWN_MGR_ID}`)
+        .set(auth)
+        .send({ address: 'Updated Legacy Rd 2' })
+        .expect(200);
+      expect(envelopeData<Warehouse>(resUnknown).managerId).toBe(UNKNOWN_USER_ID);
+      expect(envelopeData<Warehouse>(resUnknown).address).toBe('Updated Legacy Rd 2');
+    });
+
+    it('preserves existing inactive or unknown managerId when re-submitted unchanged alongside other edits', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const resInactive = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_INACTIVE_MGR_ID}`)
+        .set(auth)
+        .send({ address: 'Re-submitted Legacy Rd 1', managerId: INACTIVE_STAFF_ID })
+        .expect(200);
+      expect(envelopeData<Warehouse>(resInactive).managerId).toBe(INACTIVE_STAFF_ID);
+      expect(envelopeData<Warehouse>(resInactive).address).toBe('Re-submitted Legacy Rd 1');
+
+      const resUnknown = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_UNKNOWN_MGR_ID}`)
+        .set(auth)
+        .send({ address: 'Re-submitted Legacy Rd 2', managerId: UNKNOWN_USER_ID })
+        .expect(200);
+      expect(envelopeData<Warehouse>(resUnknown).managerId).toBe(UNKNOWN_USER_ID);
+      expect(envelopeData<Warehouse>(resUnknown).address).toBe('Re-submitted Legacy Rd 2');
+
+      const resUppercase = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_INACTIVE_MGR_ID}`)
+        .set(auth)
+        .send({
+          address: 'Uppercase UUID Legacy Rd',
+          managerId: INACTIVE_STAFF_ID.toUpperCase(),
+        })
+        .expect(200);
+      expect(envelopeData<Warehouse>(resUppercase).managerId).toBe(INACTIVE_STAFF_ID);
+      expect(envelopeData<Warehouse>(resUppercase).address).toBe('Uppercase UUID Legacy Rd');
+    });
+
+    it('allows clearing managerId to null on PATCH /warehouses/:id', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+
+      const res = await request(app.getHttpServer())
+        .patch(`/warehouses/${WAREHOUSE_INACTIVE_MGR_ID}`)
+        .set(auth)
+        .send({ managerId: null })
+        .expect(200);
+
+      expect(envelopeData<Warehouse>(res).managerId).toBeNull();
+    });
+
+    it('keeps warehouse writes ADMIN-only even when supplying an eligible managerId', async () => {
+      for (const role of [Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN]) {
+        const auth = getAuthHeader(jwtService, role);
+
+        await request(app.getHttpServer())
+          .post('/warehouses')
+          .set(auth)
+          .send(makeCreateWarehouseDto({ name: `Forbidden ${role}`, managerId: ACTIVE_ADMIN_ID }))
+          .expect(403);
+
+        await request(app.getHttpServer())
+          .patch(`/warehouses/${WAREHOUSE_2_ID}`)
+          .set(auth)
+          .send({ managerId: ACTIVE_ADMIN_ID })
+          .expect(403);
+      }
     });
   });
 });
