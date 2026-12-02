@@ -6,7 +6,7 @@ import { EmployeesPresenter } from "@/components/employees/employees-presenter";
 
 export default function EmployeesPage() {
   return (
-    <RoleGuard permission="employees.manage">
+    <RoleGuard permission="employees.view">
       <EmployeesContainer Presenter={EmployeesPresenter} />
     </RoleGuard>
   );
