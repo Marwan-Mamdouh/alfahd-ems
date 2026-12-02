@@ -23,15 +23,7 @@ export function WarehouseDeactivateDialog({
   error = null,
   conflict = null,
 }: WarehouseDeactivateDialogProps) {
-  const [localPending, setLocalPending] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
-
-  const loading = isPending || localPending;
-  const activeError = conflict || error || localError;
 
   // Track opener element and restore focus on close
   useEffect(() => {
@@ -39,23 +31,66 @@ export function WarehouseDeactivateDialog({
       if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
         previousActiveElementRef.current = document.activeElement;
       }
-      // Focus cancel button by default for safety
-      const timer = setTimeout(() => {
-        cancelButtonRef.current?.focus();
-      }, 0);
-      return () => clearTimeout(timer);
-    } else {
-      if (previousActiveElementRef.current && typeof previousActiveElementRef.current.focus === "function") {
-        previousActiveElementRef.current.focus();
-        previousActiveElementRef.current = null;
-      }
+    } else if (
+      previousActiveElementRef.current &&
+      typeof previousActiveElementRef.current.focus === "function"
+    ) {
+      previousActiveElementRef.current.focus();
+      previousActiveElementRef.current = null;
     }
   }, [isOpen]);
 
-  const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent | KeyboardEvent) => {
-      if (!isOpen) return;
+  if (!isOpen || !warehouse) return null;
 
+  return (
+    <WarehouseDeactivateDialogContent
+      key={warehouse.id}
+      warehouse={warehouse}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      isPending={isPending}
+      error={error}
+      conflict={conflict}
+    />
+  );
+}
+
+interface WarehouseDeactivateDialogContentProps {
+  warehouse: WarehouseRow;
+  onClose: () => void;
+  onConfirm: (warehouseId: string) => Promise<void> | void;
+  isPending: boolean;
+  error: string | null;
+  conflict: string | null;
+}
+
+function WarehouseDeactivateDialogContent({
+  warehouse,
+  onClose,
+  onConfirm,
+  isPending,
+  error,
+  conflict,
+}: WarehouseDeactivateDialogContentProps) {
+  const [localPending, setLocalPending] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const loading = isPending || localPending;
+  const activeError = conflict || error || localError;
+
+  // Focus cancel button by default for safety when dialog mounts
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      cancelButtonRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (!loading) {
           event.preventDefault();
@@ -74,6 +109,12 @@ export function WarehouseDeactivateDialog({
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
 
+        if (!dialogRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+
         if (event.shiftKey) {
           if (document.activeElement === first) {
             event.preventDefault();
@@ -87,21 +128,17 @@ export function WarehouseDeactivateDialog({
         }
       }
     },
-    [isOpen, loading, onClose]
+    [loading, onClose]
   );
 
-  // Global key listener for Escape and Tab trapping when open
+  // Global key listener for Escape and Tab trapping while mounted
   useEffect(() => {
-    if (!isOpen) return;
-    const listener = (event: KeyboardEvent) => handleKeyDown(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [isOpen, handleKeyDown]);
-
-  if (!isOpen || !warehouse) return null;
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleKeyDown]);
 
   async function handleConfirm() {
-    if (!warehouse || loading) return;
+    if (loading) return;
 
     try {
       setLocalPending(true);
@@ -128,7 +165,6 @@ export function WarehouseDeactivateDialog({
       aria-labelledby="deactivate-dialog-title"
       aria-describedby="deactivate-dialog-desc"
       dir="rtl"
-      onKeyDown={handleKeyDown}
     >
       <div
         ref={dialogRef}
@@ -174,7 +210,15 @@ export function WarehouseDeactivateDialog({
               </p>
               <p>
                 <span className="font-medium text-foreground">الحالة الحالية:</span>{" "}
-                <span className="font-medium text-teal-600 dark:text-teal-400">نشط</span>
+                <span
+                  className={`font-medium ${
+                    warehouse.isActive
+                      ? "text-teal-600 dark:text-teal-400"
+                      : "text-slate-600 dark:text-slate-400"
+                  }`}
+                >
+                  {warehouse.isActive ? "نشط" : "معطل"}
+                </span>
               </p>
             </div>
           </div>

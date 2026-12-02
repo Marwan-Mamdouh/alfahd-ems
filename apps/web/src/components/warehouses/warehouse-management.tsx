@@ -39,9 +39,12 @@ export interface WarehouseManagementProps {
   onCreate?: (values: WarehouseFormValues) => Promise<void> | void;
   onUpdate?: (id: string, values: WarehouseFormValues) => Promise<void> | void;
   onDeactivate?: (id: string) => Promise<void> | void;
+  onSelectWarehouse?: (warehouse: WarehouseRow | null) => void;
   isCreating?: boolean;
   isUpdating?: boolean;
   isDeactivating?: boolean;
+  formServerError?: string | null;
+  formFieldErrors?: Partial<Record<keyof WarehouseFormValues, string>>;
   deactivateError?: string | null;
   deactivateConflict?: string | null;
   // Detail data passed when available
@@ -93,9 +96,12 @@ export function WarehouseManagement({
   onCreate,
   onUpdate,
   onDeactivate,
+  onSelectWarehouse,
   isCreating = false,
   isUpdating = false,
   isDeactivating = false,
+  formServerError = null,
+  formFieldErrors = {},
   deactivateError = null,
   deactivateConflict = null,
   selectedWarehouseStock = [],
@@ -137,8 +143,10 @@ export function WarehouseManagement({
     [warehouses, selectedWarehouseId]
   );
 
-  // Client-side search filtering when server filter not fully driving array
+  // Avoid client-side double-filtering when filter is controlled by server/container
+  const isControlledFilter = Boolean(controlledOnFilterChange);
   const filteredWarehouses = useMemo(() => {
+    if (isControlledFilter) return warehouses;
     const term = (activeFilter.search ?? "").trim().toLowerCase();
     if (!term) return warehouses;
     return warehouses.filter(
@@ -146,25 +154,29 @@ export function WarehouseManagement({
         w.name.toLowerCase().includes(term) ||
         w.address.toLowerCase().includes(term)
     );
-  }, [warehouses, activeFilter]);
+  }, [warehouses, activeFilter, isControlledFilter]);
 
   function handleCreateClick() {
     setSelectedWarehouseId(null);
+    onSelectWarehouse?.(null);
     setInternalView("create");
   }
 
   function handleEditClick(warehouse: WarehouseRow) {
     setSelectedWarehouseId(warehouse.id);
+    onSelectWarehouse?.(warehouse);
     setInternalView("edit");
   }
 
   function handleDetailClick(warehouse: WarehouseRow) {
     setSelectedWarehouseId(warehouse.id);
+    onSelectWarehouse?.(warehouse);
     setInternalView("detail");
   }
 
   function handleBackToList() {
     setSelectedWarehouseId(null);
+    onSelectWarehouse?.(null);
     setInternalView("list");
   }
 
@@ -188,7 +200,7 @@ export function WarehouseManagement({
     }
   }
 
-  const displayTotal = total ?? warehouses.length;
+  const displayTotal = total ?? filteredWarehouses.length;
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -264,7 +276,7 @@ export function WarehouseManagement({
               capabilities={capabilities}
               page={page}
               pageSize={pageSize}
-              total={total ?? warehouses.length}
+              total={displayTotal}
               onPageChange={onPageChange}
             />
           </section>
@@ -281,6 +293,8 @@ export function WarehouseManagement({
             onSubmit={handleFormSubmit}
             onCancel={handleBackToList}
             isSubmitting={isCreating || isUpdating}
+            serverError={formServerError}
+            fieldErrors={formFieldErrors}
           />
         </section>
       )}

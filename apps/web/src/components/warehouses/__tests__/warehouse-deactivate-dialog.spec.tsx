@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import React, { useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { WarehouseDeactivateDialog } from "../warehouse-deactivate-dialog";
 import type { WarehouseRow } from "../types";
+
+afterEach(cleanup);
 
 describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", () => {
   const mockWarehouse: WarehouseRow = {
@@ -16,8 +19,15 @@ describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", ()
     isActive: true,
   };
 
+  const secondWarehouse: WarehouseRow = {
+    ...mockWarehouse,
+    id: "wh-cairo-2",
+    name: "مستودع مدينة نصر",
+    isActive: false,
+  };
+
   it("returns null when isOpen is false", () => {
-    const html = renderToStaticMarkup(
+    const { container } = render(
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
         isOpen={false}
@@ -26,11 +36,11 @@ describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", ()
       />
     );
 
-    expect(html).toBe("");
+    expect(container.innerHTML).toBe("");
   });
 
-  it("renders accessible dialog with deactivate terminology and no-delete compliance", () => {
-    const html = renderToStaticMarkup(
+  it("uses deactivation terminology only (no hard-delete wording) and truthful status", () => {
+    const { rerender } = render(
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
         isOpen={true}
@@ -39,67 +49,156 @@ describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", ()
       />
     );
 
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
-    expect(html).toContain('aria-labelledby="deactivate-dialog-title"');
-    expect(html).toContain('aria-describedby="deactivate-dialog-desc"');
-    expect(html).toContain("تعطيل المخزن: مستودع سموحة بالإسكندرية");
-    expect(html).toContain("طريق 14 مايو، سموحة، الإسكندرية");
-    expect(html).toContain("تأكيد التعطيل");
-    expect(html).toContain("إلغاء");
-    // Verify soft-deactivation terminology compliance
-    expect(html).toContain("تُحفظ كافة السجلات التاريخية السابقة دون حذف");
-    expect(html).not.toContain("حذف المخزن");
-    expect(html).not.toContain("حذف نهائي");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.getAttribute("aria-labelledby")).toBe("deactivate-dialog-title");
+    expect(dialog.getAttribute("aria-describedby")).toBe("deactivate-dialog-desc");
+    expect(dialog.textContent).toContain("تعطيل المخزن: مستودع سموحة بالإسكندرية");
+    expect(dialog.textContent).toContain("تأكيد التعطيل");
+    expect(dialog.textContent).toContain("نشط");
+    expect(dialog.textContent).toContain("تُحفظ كافة السجلات التاريخية السابقة دون حذف");
+    expect(dialog.textContent).not.toContain("حذف المخزن");
+    expect(dialog.textContent).not.toContain("حذف نهائي");
+
+    rerender(
+      <WarehouseDeactivateDialog
+        warehouse={secondWarehouse}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("dialog").textContent).toContain("معطل");
   });
 
-  it("renders pending state when isPending is true to prevent duplicate submissions", () => {
-    const html = renderToStaticMarkup(
+  it("focuses Cancel button on open and restores focus to opener button on close", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            فتح التعطيل
+          </button>
+          <WarehouseDeactivateDialog
+            warehouse={mockWarehouse}
+            isOpen={open}
+            onClose={() => setOpen(false)}
+            onConfirm={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    const opener = screen.getByRole("button", { name: "فتح التعطيل" });
+    opener.focus();
+    fireEvent.click(opener);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "إلغاء" }));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "إلغاء" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("handles Escape once when idle, ignores Escape while pending, and traps Tab focus", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
         isOpen={true}
-        onClose={vi.fn()}
+        onClose={onClose}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    const closeBtn = screen.getByRole("button", { name: "إغلاق نافذة التعطيل" });
+    const cancelBtn = screen.getByRole("button", { name: "إلغاء" });
+    const confirmBtn = screen.getByRole("button", { name: /تأكيد التعطيل/ });
+
+    // Tab forward from last button wraps to first focusable (close button)
+    confirmBtn.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab backward from first focusable wraps to last button (confirm button)
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(confirmBtn);
+
+    // Tab when focus is outside dialog moves focus inside
+    const outsideBtn = document.createElement("button");
+    document.body.appendChild(outsideBtn);
+    outsideBtn.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
+    outsideBtn.remove();
+
+    // Escape calls onClose exactly once (no duplicate window+element firing)
+    cancelBtn.focus();
+    fireEvent.keyDown(cancelBtn, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // When pending, Escape does not call onClose and buttons are disabled
+    rerender(
+      <WarehouseDeactivateDialog
+        warehouse={mockWarehouse}
+        isOpen={true}
+        onClose={onClose}
         onConfirm={vi.fn()}
         isPending={true}
       />
     );
-
-    expect(html).toContain("جاري التعطيل...");
-    expect(html).toContain("disabled");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: /جاري التعطيل/ }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
   });
 
-  it("displays backend-provided HTTP 409 conflict message and preserves open dialog state", () => {
-    const conflictMessage =
-      "Cannot deactivate warehouse due to active inventory, staff, located routers, or active custody";
+  it("calls onConfirm and onClose on success, and keeps dialog open with alert on 409 rejection", async () => {
+    const onClose = vi.fn();
+    const onConfirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("لا يمكن تعطيل المخزن لوجود راوترات نشطة"))
+      .mockResolvedValueOnce(undefined);
 
-    const html = renderToStaticMarkup(
+    const { rerender } = render(
       <WarehouseDeactivateDialog
         warehouse={mockWarehouse}
         isOpen={true}
-        onClose={vi.fn()}
-        onConfirm={vi.fn()}
-        conflict={conflictMessage}
+        onClose={onClose}
+        onConfirm={onConfirm}
       />
     );
 
-    expect(html).toContain('data-testid="deactivate-conflict-alert"');
-    expect(html).toContain("تعذر إتمام التعطيل (تعارض في البيانات):");
-    expect(html).toContain(conflictMessage);
-    expect(html).toContain('role="alert"');
-  });
+    // 409 error keeps dialog open and renders alert
+    fireEvent.click(screen.getByRole("button", { name: /تأكيد التعطيل/ }));
+    await waitFor(() => {
+      const alert = screen.getByTestId("deactivate-conflict-alert");
+      expect(alert.getAttribute("role")).toBe("alert");
+      expect(alert.textContent).toContain("لا يمكن تعطيل المخزن لوجود راوترات نشطة");
+    });
+    expect(onConfirm).toHaveBeenCalledWith("wh-alex-1");
+    expect(onClose).not.toHaveBeenCalled();
 
-  it("handles keyboard events: onKeyDown handler attached to dialog container", () => {
-    const onCloseMock = vi.fn();
-    const element = (
+    // Switching target warehouse clears stale localError
+    rerender(
       <WarehouseDeactivateDialog
-        warehouse={mockWarehouse}
+        warehouse={secondWarehouse}
         isOpen={true}
-        onClose={onCloseMock}
-        onConfirm={vi.fn()}
+        onClose={onClose}
+        onConfirm={onConfirm}
       />
     );
+    expect(screen.queryByTestId("deactivate-conflict-alert")).toBeNull();
 
-    expect(element.props.isOpen).toBe(true);
-    expect(element.props.onClose).toBe(onCloseMock);
+    // Confirming second warehouse succeeds and closes
+    fireEvent.click(screen.getByRole("button", { name: /تأكيد التعطيل/ }));
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledWith("wh-cairo-2");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });
