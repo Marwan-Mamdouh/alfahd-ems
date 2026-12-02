@@ -79,6 +79,7 @@ function WarehouseDeactivateDialogContent({
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const loading = isPending || localPending;
+  const isConflict = Boolean(conflict);
   const activeError = conflict || error || localError;
 
   // Focus cancel button by default for safety when dialog mounts
@@ -247,7 +248,9 @@ function WarehouseDeactivateDialogContent({
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
                 <div className="text-xs">
-                  <p className="font-semibold">تعذر إتمام التعطيل (تعارض في البيانات):</p>
+                  <p className="font-semibold">
+                    {isConflict ? "تعذر إتمام التعطيل (تعارض في البيانات):" : "تعذر إتمام التعطيل:"}
+                  </p>
                   <p className="mt-1 leading-relaxed">{activeError}</p>
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { WarehouseForm, validateWarehouseForm } from "../warehouse-form";
+import { Role, UserStatus, type EmployeeLookupDto } from "@alfahd/types";
 import type { ManagerOption, ManagerSelector, WarehouseFormValues, WarehouseRow } from "../types";
 
 afterEach(cleanup);
@@ -341,6 +342,59 @@ describe("WarehouseForm Component & Validation", () => {
           managerId: "inactive-mgr-99",
         });
       });
+    });
+
+    it("preserves warehouse.managerName when passed an array of managers excluding the current manager and filters out non-ACTIVE managers", () => {
+      const lookupManagers: EmployeeLookupDto[] = [
+        {
+          id: "mgr-admin-1",
+          name: "أحمد عبد الله",
+          role: Role.ADMIN,
+          status: UserStatus.ACTIVE,
+          isEligible: true,
+        },
+        {
+          id: "mgr-inactive-2",
+          name: "سمير معطل",
+          role: Role.WAREHOUSE_STAFF,
+          status: UserStatus.INACTIVE,
+          isEligible: false,
+        },
+        {
+          id: "mgr-tech-3",
+          name: "فني نشط",
+          role: Role.TECHNICIAN,
+          status: UserStatus.ACTIVE,
+          isEligible: true,
+        },
+      ];
+
+      const warehouseWithUnlistedMgr: WarehouseRow = {
+        ...mockWarehouse,
+        managerId: "mgr-unlisted-99",
+        managerName: "خالد معطل",
+      };
+
+      render(
+        <WarehouseForm
+          warehouse={warehouseWithUnlistedMgr}
+          managers={lookupManagers}
+          onSubmit={vi.fn()}
+        />
+      );
+
+      // Should preserve warehouse.managerName instead of showing "بيانات المدير الحالي غير متاحة"
+      expect(screen.getByText(/خالد معطل \(المدير الحالي غير متاح\)/)).toBeTruthy();
+      expect(screen.queryByText("بيانات المدير الحالي غير متاحة")).toBeNull();
+
+      // Open selector dropdown: only ACTIVE ADMIN/WAREHOUSE_STAFF + preserved currentOnly appear
+      fireEvent.click(screen.getByRole("button", { name: "اختيار مدير المخزن" }));
+      const listbox = screen.getByRole("listbox", { name: "قائمة المديرين المؤهلين" });
+      expect(listbox.textContent).toContain("أحمد عبد الله");
+      expect(listbox.textContent).toContain("خالد معطل");
+      expect(listbox.textContent).toContain("غير مدرج");
+      expect(listbox.textContent).not.toContain("سمير معطل");
+      expect(listbox.textContent).not.toContain("فني نشط");
     });
   });
 });

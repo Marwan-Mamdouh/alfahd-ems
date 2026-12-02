@@ -143,7 +143,7 @@ export function WarehouseMovementsTable({
         key: "performedBy",
         header: "المسؤول",
         hideOnMobile: true,
-        render: (row) => row.performedBy || "—",
+        render: (row) => row.performedBy?.trim() || "الاسم غير متاح",
       },
       {
         key: "createdAt",

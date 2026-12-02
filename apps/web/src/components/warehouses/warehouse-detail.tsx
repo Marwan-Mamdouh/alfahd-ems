@@ -52,6 +52,9 @@ export interface WarehouseDetailProps {
   onRetryStock?: () => void;
   onRetryMovements?: () => void;
   onRetryRouters?: () => void;
+  totalStock?: number;
+  totalStaff?: number;
+  totalMovements?: number;
   totalRouters?: number;
   onBack: () => void;
   onEdit?: (warehouse: WarehouseRow) => void;
@@ -66,9 +69,9 @@ type DetailTab = (typeof DETAIL_TABS)[number];
 export function WarehouseDetail({
   warehouse,
   managerName,
-  staff = [],
-  stock = [],
-  movements = [],
+  staff,
+  stock,
+  movements,
   routers,
   isLoadingStaff = false,
   isLoadingStock = false,
@@ -85,6 +88,9 @@ export function WarehouseDetail({
   onRetryStock,
   onRetryMovements,
   onRetryRouters,
+  totalStock,
+  totalStaff,
+  totalMovements,
   totalRouters,
   onBack,
   onEdit,
@@ -127,9 +133,19 @@ export function WarehouseDetail({
   const resolvedRoutersError =
     typeof routersError === "string" ? new Error(routersError) : routersError;
 
-  const lowStockItems = stock.filter((item) => item.quantity <= item.lowStockThreshold);
+  const lowStockItems = (stock ?? []).filter((item) => item.quantity <= item.lowStockThreshold);
 
-  // Authoritative router count only when supplied, otherwise undefined (do not fabricate zero)
+  // Authoritative counts only when supplied (do not fabricate zero when omitted)
+  const authoritativeStockCount =
+    typeof totalStock === "number" ? totalStock : stock !== undefined ? stock.length : undefined;
+  const authoritativeStaffCount =
+    typeof totalStaff === "number" ? totalStaff : staff !== undefined ? staff.length : undefined;
+  const authoritativeMovementsCount =
+    typeof totalMovements === "number"
+      ? totalMovements
+      : movements !== undefined
+        ? movements.length
+        : undefined;
   const authoritativeRouterCount =
     typeof totalRouters === "number" ? totalRouters : routers !== undefined ? routers.length : undefined;
 
@@ -277,7 +293,10 @@ export function WarehouseDetail({
             }`}
           >
             <Package className="h-4 w-4" />
-            الأصناف والمخزون{!isLoadingStock && !resolvedStockError ? ` (${stock.length})` : ""}
+            الأصناف والمخزون
+            {authoritativeStockCount !== undefined && !isLoadingStock && !resolvedStockError
+              ? ` (${authoritativeStockCount})`
+              : ""}
           </button>
 
           <button
@@ -300,7 +319,12 @@ export function WarehouseDetail({
           >
             <Users className="h-4 w-4" />
             الموظفون التابعون
-            {!isLoadingStaff && !isStaffForbidden && !resolvedStaffError ? ` (${staff.length})` : ""}
+            {authoritativeStaffCount !== undefined &&
+            !isLoadingStaff &&
+            !isStaffForbidden &&
+            !resolvedStaffError
+              ? ` (${authoritativeStaffCount})`
+              : ""}
           </button>
 
           <button
@@ -323,8 +347,11 @@ export function WarehouseDetail({
           >
             <History className="h-4 w-4" />
             حركات المخزون
-            {!isLoadingMovements && !isMovementsForbidden && !resolvedMovementsError
-              ? ` (${movements.length})`
+            {authoritativeMovementsCount !== undefined &&
+            !isLoadingMovements &&
+            !isMovementsForbidden &&
+            !resolvedMovementsError
+              ? ` (${authoritativeMovementsCount})`
               : ""}
           </button>
 
@@ -380,7 +407,7 @@ export function WarehouseDetail({
             )}
           </div>
           <WarehouseStockTable
-            items={stock}
+            items={stock ?? []}
             isLoading={isLoadingStock}
             error={resolvedStockError}
             onRetry={onRetryStock}
@@ -414,7 +441,7 @@ export function WarehouseDetail({
             </div>
           ) : (
             <WarehouseStaffTable
-              staff={staff}
+              staff={staff ?? []}
               isLoading={isLoadingStaff}
               error={resolvedStaffError}
               onRetry={onRetryStaff}
@@ -449,7 +476,7 @@ export function WarehouseDetail({
             </div>
           ) : (
             <WarehouseMovementsTable
-              movements={movements}
+              movements={movements ?? []}
               isLoading={isLoadingMovements}
               error={resolvedMovementsError}
               onRetry={onRetryMovements}
@@ -469,7 +496,8 @@ export function WarehouseDetail({
             <div>
               <h3 className="text-base font-semibold">أجهزة الراوتر المسجلة في المخزن</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                الأجهزة الموجودة فعليًا في هذا المخزن والتي تؤثر على إمكانية تعطيله.
+                الأجهزة الموجودة فعليًا في هذا المخزن والتي تؤثر (مع العهدة النشطة والمخزون والموظفين)
+                على إمكانية تعطيله.
               </p>
             </div>
             {!isRoutersForbidden && onRetryRouters && (
@@ -559,8 +587,9 @@ export function WarehouseDetail({
                   <div className="text-xs leading-relaxed">
                     <p className="font-semibold">مانع تشغيلي متعلق بالراوترات:</p>
                     <p className="mt-1">
-                      يوجد {authoritativeRouterCount ?? routers.length} جهاز راوتر مسجل في هذا المخزن. تشكل الراوترات الموجودة مانعًا
-                      رسميًا لتعطيل المخزن حتى يتم نقلها أو إعادة تعيينها لمخزن آخر.
+                      يوجد {authoritativeRouterCount ?? routers.length} جهاز راوتر مسجل في هذا المخزن.
+                      تشكل الراوترات الموجودة بالمخزن (إلى جانب العهدة النشطة) مانعًا رسميًا لتعطيل
+                      المخزن حتى يتم نقلها أو تسوية العهد أو إعادة تعيينها لمخزن آخر.
                     </p>
                   </div>
                 </div>

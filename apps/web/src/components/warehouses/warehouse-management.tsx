@@ -67,6 +67,9 @@ export interface WarehouseManagementProps {
   onRetryStaff?: () => void;
   onRetryMovements?: () => void;
   onRetryRouters?: () => void;
+  totalStock?: number;
+  totalStaff?: number;
+  totalMovements?: number;
   totalRouters?: number;
 }
 
@@ -104,9 +107,9 @@ export function WarehouseManagement({
   formFieldErrors = {},
   deactivateError = null,
   deactivateConflict = null,
-  selectedWarehouseStock = [],
-  selectedWarehouseStaff = [],
-  selectedWarehouseMovements = [],
+  selectedWarehouseStock,
+  selectedWarehouseStaff,
+  selectedWarehouseMovements,
   selectedWarehouseRouters,
   isLoadingStock = false,
   isLoadingStaff = false,
@@ -123,6 +126,9 @@ export function WarehouseManagement({
   onRetryStaff,
   onRetryMovements,
   onRetryRouters,
+  totalStock,
+  totalStaff,
+  totalMovements,
   totalRouters,
 }: WarehouseManagementProps) {
   const [internalView, setInternalView] = useState<ManagementView>("list");
@@ -322,6 +328,9 @@ export function WarehouseManagement({
           onRetryStock={onRetryStock}
           onRetryMovements={onRetryMovements}
           onRetryRouters={onRetryRouters}
+          totalStock={totalStock}
+          totalStaff={totalStaff}
+          totalMovements={totalMovements}
           totalRouters={totalRouters}
           onBack={handleBackToList}
           onEdit={handleEditClick}

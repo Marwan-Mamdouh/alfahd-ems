@@ -50,21 +50,31 @@ export function WarehouseStaffTable({
         key: "status",
         header: "الحالة والأهلية",
         render: (row) => {
-          const isEligible = row.isEligible ?? true;
+          const hasExplicitEligibility = typeof row.isEligible === "boolean";
+          const hasStatus = Boolean(row.status?.trim());
+
+          const badgeClass =
+            row.isEligible === true
+              ? "border border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300"
+              : row.isEligible === false
+                ? "border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                : "border border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300";
+
+          const label = hasStatus
+            ? row.status!.trim()
+            : hasExplicitEligibility
+              ? row.isEligible
+                ? "مؤهل"
+                : "غير مؤهل"
+              : "غير محدد";
+
           return (
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                isEligible
-                  ? "border border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300"
-                  : "border border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
-              }`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}
             >
-              {isEligible ? (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              ) : (
-                <XCircle className="h-3.5 w-3.5" />
-              )}
-              {row.status ?? (isEligible ? "مؤهل" : "غير مؤهل")}
+              {row.isEligible === true && <CheckCircle2 className="h-3.5 w-3.5" />}
+              {row.isEligible === false && <XCircle className="h-3.5 w-3.5" />}
+              {label}
             </span>
           );
         },
