@@ -101,7 +101,7 @@ export interface WarehouseMovementRow {
   type: string;
   quantity: number;
   createdAt: string;
-  performedBy: string;
+  performedBy?: string | null;
 }
 
 export interface WarehouseRouterRow {

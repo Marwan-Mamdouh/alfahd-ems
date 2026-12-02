@@ -132,7 +132,7 @@ export function WarehouseForm({
     directManagerOptions = managers
       .filter((m) => {
         const roleMatches = m.role === "ADMIN" || m.role === "WAREHOUSE_STAFF";
-        const statusMatches = !("status" in m) || m.status === "ACTIVE";
+        const statusMatches = m.status === "ACTIVE";
         return roleMatches && statusMatches;
       })
       .map((m) => ({
@@ -142,6 +142,16 @@ export function WarehouseForm({
         status: "ACTIVE" as const,
       }));
   }
+
+  const fallbackCurrentOnly =
+    warehouse?.managerId &&
+    (!directManagerOptions || !directManagerOptions.some((o) => o.id === warehouse.managerId))
+      ? {
+          id: warehouse.managerId,
+          name: warehouse.managerName ?? null,
+          reason: "unresolved" as const,
+        }
+      : undefined;
 
   function updateField(field: keyof WarehouseFormValues, value: string) {
     setValues((previous) => ({
@@ -352,6 +362,11 @@ export function WarehouseForm({
             onChange={(val) => updateField("managerId", val)}
             selector={managerSelector}
             options={directManagerOptions}
+            currentOnly={
+              !managerSelector || managerSelector.currentOnly === undefined
+                ? fallbackCurrentOnly
+                : undefined
+            }
             isLoading={isLoadingManagers}
             disabled={loading}
             error={errors.managerId}

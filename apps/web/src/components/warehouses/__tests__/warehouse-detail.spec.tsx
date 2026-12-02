@@ -306,4 +306,66 @@ describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () 
       expect(screen.queryByRole("button", { name: /تعطيل/ })).toBeNull();
     });
   });
+
+  describe("Truthful tab counts & null/unknown lookup rendering", () => {
+    it("omits counts when stock/staff/movements are omitted, and uses authoritative total props when supplied", () => {
+      const { rerender } = render(<WarehouseDetail warehouse={mockWarehouse} onBack={vi.fn()} />);
+
+      const tablist = screen.getByRole("tablist");
+      expect(tablist.textContent).not.toContain("(0)");
+      expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe("الأصناف والمخزون");
+      expect(screen.getByRole("tab", { name: "الموظفون التابعون" }).textContent).toBe("الموظفون التابعون");
+      expect(screen.getByRole("tab", { name: "حركات المخزون" }).textContent).toBe("حركات المخزون");
+
+      rerender(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          stock={mockStock}
+          staff={mockStaff}
+          movements={mockMovements}
+          totalStock={25}
+          totalStaff={8}
+          totalMovements={120}
+          onBack={vi.fn()}
+        />
+      );
+
+      expect(screen.getByRole("tab", { name: /الأصناف والمخزون \(25\)/ })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: /الموظفون التابعون \(8\)/ })).toBeTruthy();
+      expect(screen.getByRole("tab", { name: /حركات المخزون \(120\)/ })).toBeTruthy();
+    });
+
+    it("renders unknown staff eligibility as غير محدد and unresolved movement actors as الاسم غير متاح", () => {
+      render(
+        <WarehouseDetail
+          warehouse={mockWarehouse}
+          staff={[
+            {
+              id: "emp-unknown",
+              name: "موظف بدون حالة",
+              role: "WAREHOUSE_STAFF",
+            },
+          ]}
+          movements={[
+            {
+              id: "mov-null-actor",
+              itemName: "راوتر فايبر HG8245H5",
+              type: "INBOUND",
+              quantity: 5,
+              createdAt: "2026-03-01T10:00:00.000Z",
+              performedBy: null,
+            },
+          ]}
+          onBack={vi.fn()}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("tab", { name: /الموظفون التابعون/ }));
+      expect(screen.getByText("غير محدد")).toBeTruthy();
+      expect(screen.queryByText("مؤهل")).toBeNull();
+
+      fireEvent.click(screen.getByRole("tab", { name: /حركات المخزون/ }));
+      expect(screen.getByText("الاسم غير متاح")).toBeTruthy();
+    });
+  });
 });

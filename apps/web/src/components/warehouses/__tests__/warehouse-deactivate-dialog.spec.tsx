@@ -201,4 +201,35 @@ describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", ()
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("uses conflict heading only for conflict prop and generic heading for non-conflict errors", () => {
+    const { rerender } = render(
+      <WarehouseDeactivateDialog
+        warehouse={mockWarehouse}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        conflict="لا يمكن تعطيل المخزن لوجود عهدة نشطة"
+      />
+    );
+
+    const conflictAlert = screen.getByTestId("deactivate-conflict-alert");
+    expect(conflictAlert.textContent).toContain("تعذر إتمام التعطيل (تعارض في البيانات):");
+    expect(conflictAlert.textContent).toContain("لا يمكن تعطيل المخزن لوجود عهدة نشطة");
+
+    rerender(
+      <WarehouseDeactivateDialog
+        warehouse={mockWarehouse}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        error="حدث خطأ غير متوقع في الخادم"
+      />
+    );
+
+    const genericAlert = screen.getByTestId("deactivate-conflict-alert");
+    expect(genericAlert.textContent).toContain("تعذر إتمام التعطيل:");
+    expect(genericAlert.textContent).not.toContain("تعارض في البيانات");
+    expect(genericAlert.textContent).toContain("حدث خطأ غير متوقع في الخادم");
+  });
 });
