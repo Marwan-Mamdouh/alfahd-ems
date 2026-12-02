@@ -13,13 +13,18 @@ import {
 import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
 
+import { InventoryPagination } from "./inventory-pagination";
 import type { InventoryMovementRow } from "./types";
 
-interface InventoryMovementsTableProps {
+export interface InventoryMovementsTableProps {
   movements: InventoryMovementRow[];
   isLoading?: boolean;
-  error?: Error | null;
+  error?: Error | string | null;
   onRetry?: () => void;
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  onPageChange?: (page: number) => void;
 }
 
 interface MovementStyle {
@@ -107,9 +112,15 @@ function formatDateTime(value: string): string {
 export function InventoryMovementsTable({
   movements,
   isLoading = false,
-  error,
+  error = null,
   onRetry,
+  page,
+  pageSize = 10,
+  total,
+  onPageChange,
 }: InventoryMovementsTableProps) {
+  const resolvedError = typeof error === "string" ? new Error(error) : error;
+
   const columns = useMemo<ColumnDef<InventoryMovementRow>[]>(
     () => [
       {
@@ -174,15 +185,25 @@ export function InventoryMovementsTable({
   );
 
   return (
-    <DataTable
-      columns={columns}
-      data={movements}
-      isLoading={isLoading}
-      error={error}
-      onRetry={onRetry}
-      getRowKey={(row) => row.id}
-      emptyTitle="لا توجد حركات مخزون"
-      emptyDescription="لم يتم تسجيل أي عمليات وارد أو صادر أو تحويلات بعد."
-    />
+    <div className="space-y-4">
+      <DataTable
+        columns={columns}
+        data={movements}
+        isLoading={isLoading}
+        error={resolvedError}
+        onRetry={onRetry}
+        getRowKey={(row) => row.id}
+        emptyTitle="لا توجد حركات مخزون"
+        emptyDescription="لم يتم تسجيل أي عمليات وارد أو صادر أو تحويلات بعد."
+      />
+
+      <InventoryPagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={onPageChange}
+        itemLabel="حركة"
+      />
+    </div>
   );
 }

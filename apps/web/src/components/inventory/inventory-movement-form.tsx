@@ -16,18 +16,12 @@ import {
 } from "lucide-react";
 import { Role } from "@alfahd/types";
 
-import type { InventoryMovementFormValues, InventoryMovementType } from "./types";
-
-export interface ItemSelectOption {
-  id: string;
-  name: string;
-  isSerialized?: boolean;
-}
-
-export interface SelectOption {
-  id: string;
-  name: string;
-}
+import type {
+  InventoryMovementFormValues,
+  InventoryMovementType,
+  ItemSelectOption,
+  SelectOption,
+} from "./types";
 
 interface InventoryMovementFormProps {
   items: ItemSelectOption[];
@@ -38,6 +32,8 @@ interface InventoryMovementFormProps {
   onSubmit: (values: InventoryMovementFormValues) => void | Promise<void>;
   onCancel?: () => void;
   isSubmitting?: boolean;
+  serverError?: string | null;
+  fieldErrors?: Partial<Record<keyof InventoryMovementFormValues, string>>;
 }
 
 const ALL_MOVEMENT_TYPES = [
@@ -102,13 +98,24 @@ export function InventoryMovementForm({
   onSubmit,
   onCancel,
   isSubmitting = false,
+  serverError = null,
+  fieldErrors = {},
 }: InventoryMovementFormProps) {
-  const [values, setValues] = useState<InventoryMovementFormValues>({
-    ...EMPTY_VALUES,
-    ...(initialType ? { type: initialType } : {}),
+  const isAdmin = userRole === Role.ADMIN;
+
+  const [values, setValues] = useState<InventoryMovementFormValues>(() => {
+    const safeInitialType =
+      initialType === "ADJUSTMENT" && userRole !== Role.ADMIN
+        ? EMPTY_VALUES.type
+        : (initialType ?? EMPTY_VALUES.type);
+
+    return {
+      ...EMPTY_VALUES,
+      type: safeInitialType,
+    };
   });
 
-  const [errors, setErrors] = useState<Partial<Record<keyof InventoryMovementFormValues, string>>>(
+  const [clientErrors, setClientErrors] = useState<Partial<Record<keyof InventoryMovementFormValues, string>>>(
     {}
   );
 
@@ -116,8 +123,8 @@ export function InventoryMovementForm({
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
   const loading = isSubmitting || localSubmitting;
-
-  const isAdmin = userRole ? userRole === Role.ADMIN : true;
+  const effectiveType: InventoryMovementType =
+    values.type === "ADJUSTMENT" && !isAdmin ? EMPTY_VALUES.type : values.type;
 
   const movementTypes = ALL_MOVEMENT_TYPES.filter((m) => !m.adminOnly || isAdmin);
 
@@ -130,7 +137,7 @@ export function InventoryMovementForm({
       [field]: value,
     }));
 
-    setErrors((previous) => ({
+    setClientErrors((previous) => ({
       ...previous,
       [field]: undefined,
     }));
@@ -139,6 +146,10 @@ export function InventoryMovementForm({
   }
 
   function changeType(type: InventoryMovementType) {
+    if (type === "ADJUSTMENT" && !isAdmin) {
+      return;
+    }
+
     setValues((previous) => ({
       ...previous,
       type,
@@ -148,12 +159,18 @@ export function InventoryMovementForm({
       newQuantity: "",
     }));
 
-    setErrors({});
+    setClientErrors({});
     setSubmitError(null);
   }
 
   function validate(): boolean {
     const nextErrors: Partial<Record<keyof InventoryMovementFormValues, string>> = {};
+
+    if (values.type === "ADJUSTMENT" && !isAdmin) {
+      nextErrors.type = "التسوية الجردية متاحة لمدراء النظام فقط.";
+      setClientErrors(nextErrors);
+      return false;
+    }
 
     if (!values.itemId || !items.some((item) => item.id === values.itemId)) {
       nextErrors.itemId = "يرجى اختيار صنف صحيح.";
@@ -170,7 +187,7 @@ export function InventoryMovementForm({
       nextErrors.warehouseId = "يرجى اختيار مخزن صحيح.";
     }
 
-    if (values.type === "ADJUSTMENT") {
+    if (effectiveType === "ADJUSTMENT") {
       const newQty = Number(values.newQuantity);
       if (
         values.newQuantity === undefined ||
@@ -191,15 +208,15 @@ export function InventoryMovementForm({
         nextErrors.quantity = "الكمية يجب أن تكون عددًا صحيحًا أكبر من صفر.";
       }
 
-      if (values.type === "INBOUND_SUPPLIER" || values.type === "INBOUND") {
+      if (effectiveType === "INBOUND_SUPPLIER" || effectiveType === "INBOUND") {
         if (!values.supplierName.trim()) {
           nextErrors.supplierName = "اسم المورد مطلوب عند تسجيل الوارد.";
         }
       } else if (
-        values.type === "OUTBOUND_TECHNICIAN" ||
-        values.type === "OUTBOUND" ||
-        values.type === "RETURN_TECHNICIAN" ||
-        values.type === "RETURN"
+        effectiveType === "OUTBOUND_TECHNICIAN" ||
+        effectiveType === "OUTBOUND" ||
+        effectiveType === "RETURN_TECHNICIAN" ||
+        effectiveType === "RETURN"
       ) {
         if (
           !values.technicianId ||
@@ -207,7 +224,7 @@ export function InventoryMovementForm({
         ) {
           nextErrors.technicianId = "يرجى اختيار الفني.";
         }
-      } else if (values.type === "TRANSFER_WAREHOUSE") {
+      } else if (effectiveType === "TRANSFER_WAREHOUSE") {
         if (
           !values.toWarehouseId ||
           !warehouses.some((warehouse) => warehouse.id === values.toWarehouseId)
@@ -219,7 +236,7 @@ export function InventoryMovementForm({
       }
     }
 
-    setErrors(nextErrors);
+    setClientErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   }
 
@@ -230,21 +247,22 @@ export function InventoryMovementForm({
 
     const cleanedValues: InventoryMovementFormValues = {
       ...values,
+      type: effectiveType,
       supplierName:
-        values.type === "INBOUND_SUPPLIER" || values.type === "INBOUND"
+        effectiveType === "INBOUND_SUPPLIER" || effectiveType === "INBOUND"
           ? values.supplierName.trim()
           : "",
       technicianId:
-        values.type === "OUTBOUND_TECHNICIAN" ||
-        values.type === "OUTBOUND" ||
-        values.type === "RETURN_TECHNICIAN" ||
-        values.type === "RETURN"
+        effectiveType === "OUTBOUND_TECHNICIAN" ||
+        effectiveType === "OUTBOUND" ||
+        effectiveType === "RETURN_TECHNICIAN" ||
+        effectiveType === "RETURN"
           ? values.technicianId
           : "",
-      toWarehouseId: values.type === "TRANSFER_WAREHOUSE" ? values.toWarehouseId : undefined,
-      newQuantity: values.type === "ADJUSTMENT" ? values.newQuantity?.trim() : undefined,
+      toWarehouseId: effectiveType === "TRANSFER_WAREHOUSE" ? values.toWarehouseId : undefined,
+      newQuantity: effectiveType === "ADJUSTMENT" ? values.newQuantity?.trim() : undefined,
       notes: values.notes.trim(),
-      quantity: values.type === "ADJUSTMENT" ? "0" : String(Number(values.quantity)),
+      quantity: effectiveType === "ADJUSTMENT" ? "0" : String(Number(values.quantity)),
     };
 
     try {
@@ -259,8 +277,11 @@ export function InventoryMovementForm({
     }
   }
 
+  const errors = { ...fieldErrors, ...clientErrors };
+  const activeError = serverError || submitError;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">تسجيل حركة مخزون</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -276,10 +297,10 @@ export function InventoryMovementForm({
           {movementTypes.map((movement) => {
             const Icon = movement.icon;
             const isSelected =
-              values.type === movement.value ||
-              (movement.value === "INBOUND_SUPPLIER" && values.type === "INBOUND") ||
-              (movement.value === "OUTBOUND_TECHNICIAN" && values.type === "OUTBOUND") ||
-              (movement.value === "RETURN_TECHNICIAN" && values.type === "RETURN");
+              effectiveType === movement.value ||
+              (movement.value === "INBOUND_SUPPLIER" && effectiveType === "INBOUND") ||
+              (movement.value === "OUTBOUND_TECHNICIAN" && effectiveType === "OUTBOUND") ||
+              (movement.value === "RETURN_TECHNICIAN" && effectiveType === "RETURN");
 
             return (
               <button
@@ -362,10 +383,12 @@ export function InventoryMovementForm({
 
         <div>
           <label htmlFor="movement-warehouse" className="mb-2 block text-sm font-medium">
-            {values.type === "TRANSFER_WAREHOUSE"
+            {effectiveType === "TRANSFER_WAREHOUSE"
               ? "المخزن المصدر *"
-              : values.type === "OUTBOUND_TECHNICIAN" || values.type === "OUTBOUND"
+              : effectiveType === "OUTBOUND_TECHNICIAN" || effectiveType === "OUTBOUND"
               ? "مخزن الصرف *"
+              : effectiveType === "RETURN_TECHNICIAN" || effectiveType === "RETURN"
+              ? "مخزن الاستلام *"
               : "المخزن *"}
           </label>
           <select
@@ -386,7 +409,7 @@ export function InventoryMovementForm({
         </div>
 
         {/* Transfer Destination Warehouse */}
-        {values.type === "TRANSFER_WAREHOUSE" && (
+        {effectiveType === "TRANSFER_WAREHOUSE" && (
           <div>
             <label htmlFor="movement-to-warehouse" className="mb-2 block text-sm font-medium">
               المخزن المستلم (الوجهة) *
@@ -414,7 +437,7 @@ export function InventoryMovementForm({
         )}
 
         {/* Adjustment Target Count */}
-        {values.type === "ADJUSTMENT" ? (
+        {effectiveType === "ADJUSTMENT" ? (
           <div>
             <label htmlFor="movement-new-quantity" className="mb-2 block text-sm font-medium">
               الرصيد الفعلي بعد الجرد *
@@ -438,7 +461,7 @@ export function InventoryMovementForm({
         ) : (
           <div>
             <label htmlFor="movement-quantity" className="mb-2 block text-sm font-medium">
-              {values.type === "TRANSFER_WAREHOUSE" ? "الكمية المحولة *" : "الكمية *"}
+              {effectiveType === "TRANSFER_WAREHOUSE" ? "الكمية المحولة *" : "الكمية *"}
             </label>
             <input
               id="movement-quantity"
@@ -457,7 +480,7 @@ export function InventoryMovementForm({
         )}
 
         {/* Inbound Supplier */}
-        {(values.type === "INBOUND_SUPPLIER" || values.type === "INBOUND") && (
+        {(effectiveType === "INBOUND_SUPPLIER" || effectiveType === "INBOUND") && (
           <div>
             <label htmlFor="movement-supplier" className="mb-2 block text-sm font-medium">
               اسم المورد *
@@ -479,13 +502,13 @@ export function InventoryMovementForm({
         )}
 
         {/* Technician for Outbound / Return */}
-        {(values.type === "OUTBOUND_TECHNICIAN" ||
-          values.type === "OUTBOUND" ||
-          values.type === "RETURN_TECHNICIAN" ||
-          values.type === "RETURN") && (
+        {(effectiveType === "OUTBOUND_TECHNICIAN" ||
+          effectiveType === "OUTBOUND" ||
+          effectiveType === "RETURN_TECHNICIAN" ||
+          effectiveType === "RETURN") && (
           <div>
             <label htmlFor="movement-technician" className="mb-2 block text-sm font-medium">
-              {values.type === "OUTBOUND_TECHNICIAN" || values.type === "OUTBOUND"
+              {effectiveType === "OUTBOUND_TECHNICIAN" || effectiveType === "OUTBOUND"
                 ? "الفني المستلم *"
                 : "الفني المرتجع منه *"}
             </label>
@@ -519,7 +542,7 @@ export function InventoryMovementForm({
 
         <div className="md:col-span-2">
           <label htmlFor="movement-notes" className="mb-2 block text-sm font-medium">
-            {values.type === "ADJUSTMENT"
+            {effectiveType === "ADJUSTMENT"
               ? "ملاحظات ومبررات التسوية الجردية (إجباري) *"
               : "ملاحظات"}
           </label>
@@ -527,11 +550,11 @@ export function InventoryMovementForm({
             id="movement-notes"
             rows={3}
             maxLength={1000}
-            required={values.type === "ADJUSTMENT"}
+            required={effectiveType === "ADJUSTMENT"}
             value={values.notes}
             onChange={(e) => updateField("notes", e.target.value)}
             placeholder={
-              values.type === "ADJUSTMENT"
+              effectiveType === "ADJUSTMENT"
                 ? "اذكر سبب التعديل الجردي (عجز مخزني، فائض، كسر، تدقيق دوري)..."
                 : "ملاحظات إضافية عن الحركة..."
             }
@@ -541,7 +564,7 @@ export function InventoryMovementForm({
         </div>
       </div>
 
-      {submitError && (
+      {activeError && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
@@ -550,7 +573,7 @@ export function InventoryMovementForm({
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
             فشلت العملية
           </div>
-          <p className="mt-1 text-xs">{submitError}</p>
+          <p className="mt-1 text-xs">{activeError}</p>
         </div>
       )}
 
