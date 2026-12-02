@@ -5,91 +5,36 @@ import {
   Router as RouterIcon,
   Eye,
   MapPin,
-  UserRound,
   CheckCircle2,
-  AlertTriangle,
-  Wrench,
-  Building2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
-import type { RouterRow, RouterStatus, RouterPhysicalCondition } from "./types";
+import {
+  ROUTER_CONDITION_CONFIG,
+  ROUTER_STATUS_CONFIG,
+  RouterCustodyDisplay,
+  formatRouterDate,
+  formatRouterLocation,
+} from "./router-display";
+import type { RouterRow } from "./types";
 
-interface RouterTableProps {
+export interface RouterTableProps {
   routers: RouterRow[];
   isLoading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
   onRouterClick?: (router: RouterRow) => void;
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  onPageChange?: (page: number) => void;
 }
 
-const STATUS_CONFIG: Record<
-  RouterStatus,
-  { label: string; className: string }
-> = {
-  AVAILABLE: {
-    label: "متاح بالمخزن",
-    className:
-      "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300",
-  },
-  ASSIGNED_TO_TECHNICIAN: {
-    label: "بعهدة الفني",
-    className:
-      "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
-  },
-  INSTALLED_AT_CUSTOMER: {
-    label: "مركب لدى عميل",
-    className:
-      "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300",
-  },
-  RETURNED: {
-    label: "مرتجع للمخزن",
-    className:
-      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
-  },
-  DAMAGED: {
-    label: "تالف",
-    className:
-      "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300",
-  },
-  UNDER_REPAIR: {
-    label: "قيد الصيانة",
-    className:
-      "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300",
-  },
-  LOST: {
-    label: "مفقود",
-    className:
-      "border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300",
-  },
-  DECOMMISSIONED: {
-    label: "مكهن / خارج الخدمة",
-    className:
-      "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  },
-};
-
-const CONDITION_CONFIG: Record<
-  RouterPhysicalCondition,
-  { label: string; icon: typeof CheckCircle2; className: string }
-> = {
-  SERVICEABLE: {
-    label: "سليم",
-    icon: CheckCircle2,
-    className: "text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border-teal-200",
-  },
-  DAMAGED: {
-    label: "تالف",
-    icon: AlertTriangle,
-    className: "text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200",
-  },
-  UNDER_REPAIR: {
-    label: "قيد الإصلاح",
-    icon: Wrench,
-    className: "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200",
-  },
-};
+export const STATUS_CONFIG = ROUTER_STATUS_CONFIG;
+export const CONDITION_CONFIG = ROUTER_CONDITION_CONFIG;
 
 export function RouterTable({
   routers,
@@ -97,6 +42,10 @@ export function RouterTable({
   error,
   onRetry,
   onRouterClick,
+  page,
+  pageSize,
+  total,
+  onPageChange,
 }: RouterTableProps) {
   const columns = useMemo<ColumnDef<RouterRow>[]>(
     () => [
@@ -125,7 +74,7 @@ export function RouterTable({
         key: "status",
         header: "حالة الدورة",
         render: (router) => {
-          const config = STATUS_CONFIG[router.status] ?? {
+          const config = ROUTER_STATUS_CONFIG[router.status] ?? {
             label: router.status,
             className: "border-gray-200 bg-gray-50 text-gray-700",
           };
@@ -143,7 +92,7 @@ export function RouterTable({
         key: "physicalCondition",
         header: "الحالة الفيزيائية",
         render: (router) => {
-          const config = CONDITION_CONFIG[router.physicalCondition] ?? {
+          const config = ROUTER_CONDITION_CONFIG[router.physicalCondition] ?? {
             label: router.physicalCondition,
             icon: CheckCircle2,
             className: "text-gray-700 bg-gray-50 border-gray-200",
@@ -165,8 +114,13 @@ export function RouterTable({
         header: "الموقع الفيزيائي",
         render: (router) => (
           <span className="inline-flex items-center gap-1.5 text-sm">
-            <MapPin className="h-4 w-4 text-muted-foreground" />
-            {router.warehouseName || router.externalLocation || "—"}
+            <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
+            {formatRouterLocation({
+              warehouseName: router.warehouseName,
+              warehouseId: router.warehouseId,
+              externalLocation: router.externalLocation,
+              fallback: "—",
+            })}
           </span>
         ),
       },
@@ -174,49 +128,21 @@ export function RouterTable({
         key: "currentHolderType",
         header: "العهدة الحالية",
         hideOnMobile: true,
-        render: (router) => {
-          if (!router.currentHolderType) {
-            return <span className="text-xs text-muted-foreground">بدون عهدة</span>;
-          }
-          if (router.currentHolderType === "WAREHOUSE") {
-            return (
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Building2 className="h-3.5 w-3.5 text-teal-600" />
-                عهدة المخزن ({router.warehouseName ?? "المخزن"})
-              </span>
-            );
-          }
-          if (router.currentHolderType === "TECHNICIAN") {
-            return (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-300">
-                <UserRound className="h-3.5 w-3.5" />
-                {router.currentHolderName || `فني (${router.currentHolderId?.slice(0, 8)})`}
-              </span>
-            );
-          }
-          return (
-            <span className="inline-flex items-center gap-1.5 text-xs text-purple-700 dark:text-purple-300">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              مركب لدى عميل
-            </span>
-          );
-        },
+        render: (router) => (
+          <RouterCustodyDisplay
+            holderType={router.currentHolderType}
+            holderId={router.currentHolderId}
+            holderName={router.currentHolderName}
+            warehouseName={router.warehouseName}
+            warehouseId={router.warehouseId}
+          />
+        ),
       },
       {
         key: "createdAt",
         header: "تاريخ التسجيل",
         hideOnMobile: true,
-        render: (router) => {
-          const date = new Date(router.createdAt);
-          if (Number.isNaN(date.getTime())) return "—";
-
-          return new Intl.DateTimeFormat("ar-EG", {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-            timeZone: "Africa/Cairo",
-          }).format(date);
-        },
+        render: (router) => formatRouterDate(router.createdAt),
       },
       {
         key: "actions",
@@ -241,17 +167,70 @@ export function RouterTable({
     [onRouterClick]
   );
 
+  const totalPages =
+    total !== undefined && pageSize !== undefined && pageSize > 0
+      ? Math.ceil(total / pageSize)
+      : 1;
+  const currentPage = page ?? 1;
+
   return (
-    <DataTable
-      columns={columns}
-      data={routers}
-      isLoading={isLoading}
-      error={error}
-      onRetry={onRetry}
-      getRowKey={(router) => router.id}
-      onRowClick={onRouterClick}
-      emptyTitle="لا توجد أجهزة راوتر"
-      emptyDescription="لم يتم تسجيل أي أجهزة راوتر مطابقة لمعايير البحث الحالية."
-    />
+    <div className="space-y-4" dir="rtl">
+      <DataTable
+        columns={columns}
+        data={routers}
+        isLoading={isLoading}
+        error={error}
+        onRetry={onRetry}
+        getRowKey={(router) => router.id}
+        onRowClick={onRouterClick}
+        emptyTitle="لا توجد أجهزة راوتر"
+        emptyDescription="لم يتم تسجيل أي أجهزة راوتر مطابقة لمعايير البحث الحالية."
+      />
+
+      {total !== undefined && pageSize !== undefined && totalPages > 1 && onPageChange && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
+          <p>
+            عرض {(currentPage - 1) * pageSize + 1} -{" "}
+            {Math.min(currentPage * pageSize, total)} من أصل {total.toLocaleString("ar-EG")} جهاز
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1 || isLoading}
+              onClick={() => {
+                if (currentPage > 1 && !isLoading) {
+                  onPageChange(currentPage - 1);
+                }
+              }}
+              aria-label="الصفحة السابقة"
+              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              السابق
+            </button>
+
+            <span className="font-semibold text-foreground">
+              صفحة {currentPage.toLocaleString("ar-EG")} من {totalPages.toLocaleString("ar-EG")}
+            </span>
+
+            <button
+              type="button"
+              disabled={currentPage >= totalPages || isLoading}
+              onClick={() => {
+                if (currentPage < totalPages && !isLoading) {
+                  onPageChange(currentPage + 1);
+                }
+              }}
+              aria-label="الصفحة التالية"
+              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              التالي
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

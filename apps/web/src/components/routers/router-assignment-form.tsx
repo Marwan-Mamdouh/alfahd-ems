@@ -11,20 +11,25 @@ import {
   X,
 } from "lucide-react";
 
+import { isRouterEligibleForAssignment } from "./router-display";
 import type { RouterAssignmentFormValues, RouterRow } from "./types";
 
 interface TechnicianOption {
   id: string;
   name: string;
+  isEligible?: boolean;
+  status?: string;
 }
 
-interface RouterAssignmentFormProps {
+export interface RouterAssignmentFormProps {
   routers: RouterRow[];
   technicians: TechnicianOption[];
   initialRouterId?: string;
   onSubmit: (values: RouterAssignmentFormValues) => void | Promise<void>;
   onCancel?: () => void;
   isSubmitting?: boolean;
+  serverError?: string | null;
+  conflict?: string | null;
 }
 
 const INPUT_CLASS =
@@ -39,6 +44,8 @@ export function RouterAssignmentForm({
   onSubmit,
   onCancel,
   isSubmitting = false,
+  serverError = null,
+  conflict = null,
 }: RouterAssignmentFormProps) {
   const [values, setValues] = useState<RouterAssignmentFormValues>({
     routerId: initialRouterId,
@@ -51,17 +58,21 @@ export function RouterAssignmentForm({
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
   const loading = isSubmitting || localSubmitting;
+  const activeError = conflict || submitError || serverError;
 
   // Domain rule: A router is assignable to a technician ONLY if AVAILABLE, SERVICEABLE, and in a warehouse.
   const assignableRouters = useMemo(
-    () =>
-      (routers ?? []).filter(
-        (r) =>
-          r.status === "AVAILABLE" &&
-          r.physicalCondition === "SERVICEABLE" &&
-          Boolean(r.warehouseId)
-      ),
+    () => (routers ?? []).filter((r) => isRouterEligibleForAssignment(r)),
     [routers]
+  );
+
+  // Domain rule: Only active, eligible technicians can receive router custody.
+  const eligibleTechnicians = useMemo(
+    () =>
+      (technicians ?? []).filter(
+        (tech) => tech.isEligible !== false && (!tech.status || tech.status === "ACTIVE")
+      ),
+    [technicians]
   );
 
   const selectedRouter = useMemo(
@@ -91,16 +102,14 @@ export function RouterAssignmentForm({
 
     if (!values.routerId) {
       nextErrors.routerId = "يرجى اختيار جهاز الراوتر المراد صرفه وتخصيصه.";
-    } else if (
-      selectedRouter &&
-      (selectedRouter.status !== "AVAILABLE" ||
-        selectedRouter.physicalCondition !== "SERVICEABLE" ||
-        !selectedRouter.warehouseId)
-    ) {
+    } else if (selectedRouter && !isRouterEligibleForAssignment(selectedRouter)) {
       nextErrors.routerId = "الراوتر المختار غير متاح للصرف أو غير صالح للاستخدام بالمخزن.";
     }
 
-    if (!values.technicianId || !technicians.some((tech) => tech.id === values.technicianId)) {
+    if (
+      !values.technicianId ||
+      !eligibleTechnicians.some((tech) => tech.id === values.technicianId)
+    ) {
       nextErrors.technicianId = "يرجى اختيار الفني المستلم للعهدة.";
     }
 
@@ -131,7 +140,7 @@ export function RouterAssignmentForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" dir="rtl">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">صرف وتخصيص راوتر لفني ميداني</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -210,18 +219,20 @@ export function RouterAssignmentForm({
             value={values.technicianId}
             onChange={(e) => updateField("technicianId", e.target.value)}
             className={INPUT_CLASS}
-            disabled={technicians.length === 0}
+            disabled={eligibleTechnicians.length === 0}
           >
-            <option value="" disabled={technicians.length === 0}>
-              {technicians.length === 0 ? "لا يوجد فنيين نشطين مسجلين" : "اختر الفني الميداني"}
+            <option value="" disabled={eligibleTechnicians.length === 0}>
+              {eligibleTechnicians.length === 0
+                ? "لا يوجد فنيين نشطين مسجلين"
+                : "اختر الفني الميداني"}
             </option>
-            {technicians.map((technician) => (
+            {eligibleTechnicians.map((technician) => (
               <option key={technician.id} value={technician.id}>
                 {technician.name}
               </option>
             ))}
           </select>
-          {technicians.length === 0 && (
+          {eligibleTechnicians.length === 0 && (
             <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
               لا يمكن صرف الراوتر لعدم وجود فنيين نشطين مسجلين في النظام حالياً.
             </p>
@@ -248,17 +259,17 @@ export function RouterAssignmentForm({
         </div>
       </div>
 
-      {/* Error Alert */}
-      {submitError && (
+      {/* Error / Conflict Alert */}
+      {activeError && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
-            تعذر صرف الراوتر
+            {conflict ? "تعارض في تخصيص العهدة" : "تعذر صرف الراوتر"}
           </div>
-          <p className="mt-1 text-xs leading-relaxed">{submitError}</p>
+          <p className="mt-1 text-xs leading-relaxed">{activeError}</p>
         </div>
       )}
 
