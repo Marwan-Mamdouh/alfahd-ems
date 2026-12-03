@@ -59,7 +59,6 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/warehouses",
         icon: "Warehouse",
         permission: "warehouses.read",
-        comingSoon: true,
       },
       {
         label: "المخزون",

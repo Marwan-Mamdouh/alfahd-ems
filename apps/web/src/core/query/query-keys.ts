@@ -6,6 +6,7 @@ import type {
   IpQueryDto,
   QueryWarehousesDto,
   QueryProductsDto,
+  QueryInventoryDto,
 } from "@/core/api/types";
 
 /**
@@ -58,7 +59,10 @@ export const warehousesKeys = {
   allOptions: () => [...warehousesKeys.all, "all-options"] as const,
   details: () => [...warehousesKeys.all, "detail"] as const,
   detail: (id: string) => [...warehousesKeys.details(), id] as const,
-  stock: (id: string) => [...warehousesKeys.detail(id), "stock"] as const,
+  stock: (id: string, params?: QueryInventoryDto) =>
+    params
+      ? ([...warehousesKeys.detail(id), "stock", params] as const)
+      : ([...warehousesKeys.detail(id), "stock"] as const),
 };
 
 export const productsKeys = {

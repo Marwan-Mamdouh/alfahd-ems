@@ -73,15 +73,14 @@ describe("Production Navigation & Layout (#88)", () => {
     expect(employeesLink.getAttribute("aria-current")).toBe("page");
 
     expect(screen.getByRole("link", { name: "الحضور" }).getAttribute("href")).toBe("/attendance");
+    expect(screen.getByRole("link", { name: "المخازن" }).getAttribute("href")).toBe("/warehouses");
     expect(screen.getByRole("link", { name: "عناوين IP" }).getAttribute("href")).toBe(
       "/ip-management"
     );
 
     // Unfinished supply modules remain disabled comingSoon spans, not live links
-    expect(screen.queryByRole("link", { name: "المخازن" })).toBeNull();
     expect(screen.queryByRole("link", { name: "المخزون" })).toBeNull();
     expect(screen.queryByRole("link", { name: "الراوترات" })).toBeNull();
-    expect(screen.getByText("المخازن").closest("[aria-disabled='true']")).not.toBeNull();
     expect(screen.getByText("المخزون").closest("[aria-disabled='true']")).not.toBeNull();
     expect(screen.getByText("الراوترات").closest("[aria-disabled='true']")).not.toBeNull();
   });
@@ -130,8 +129,8 @@ describe("Production Navigation & Layout (#88)", () => {
   it("computes default live route per role", () => {
     expect(getDefaultRouteForRole(Role.ADMIN)).toBe("/dashboard");
     expect(getDefaultRouteForRole(Role.TECHNICIAN)).toBe("/ip-management");
-    expect(getDefaultRouteForRole(Role.WAREHOUSE_STAFF)).toBeNull();
-    expect(getDefaultRouteForRole(Role.CS)).toBeNull();
+    expect(getDefaultRouteForRole(Role.WAREHOUSE_STAFF)).toBe("/warehouses");
+    expect(getDefaultRouteForRole(Role.CS)).toBe("/warehouses");
     expect(getDefaultRouteForRole(undefined)).toBeNull();
   });
 

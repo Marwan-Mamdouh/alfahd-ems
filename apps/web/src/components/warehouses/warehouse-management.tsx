@@ -47,6 +47,7 @@ export interface WarehouseManagementProps {
   formFieldErrors?: Partial<Record<keyof WarehouseFormValues, string>>;
   deactivateError?: string | null;
   deactivateConflict?: string | null;
+  onDeactivateDialogClose?: () => void;
   // Detail data passed when available
   selectedWarehouseStock?: WarehouseStockRow[];
   selectedWarehouseStaff?: WarehouseStaffRow[];
@@ -107,6 +108,7 @@ export function WarehouseManagement({
   formFieldErrors = {},
   deactivateError = null,
   deactivateConflict = null,
+  onDeactivateDialogClose,
   selectedWarehouseStock,
   selectedWarehouseStaff,
   selectedWarehouseMovements,
@@ -187,6 +189,7 @@ export function WarehouseManagement({
   }
 
   function handleDeactivateClick(warehouse: WarehouseRow) {
+    onDeactivateDialogClose?.();
     setWarehouseToDeactivate(warehouse);
   }
 
@@ -344,7 +347,10 @@ export function WarehouseManagement({
       <WarehouseDeactivateDialog
         warehouse={warehouseToDeactivate}
         isOpen={Boolean(warehouseToDeactivate)}
-        onClose={() => setWarehouseToDeactivate(null)}
+        onClose={() => {
+          setWarehouseToDeactivate(null);
+          onDeactivateDialogClose?.();
+        }}
         onConfirm={handleConfirmDeactivate}
         isPending={isDeactivating}
         error={deactivateError}
