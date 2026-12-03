@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import React, { type ReactNode } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
 import {
@@ -9,7 +12,7 @@ import {
   fetchWarehouseById,
   createWarehouse,
 } from "@/core/api/warehouses";
-import { extractErrorMessage } from "../use-warehouses";
+import { extractErrorMessage, useAllWarehouses } from "../use-warehouses";
 import type { WarehouseDto, CreateWarehouseDto } from "@/core/api/types";
 
 describe("Warehouses React Query Integration", () => {
@@ -164,6 +167,37 @@ describe("Warehouses React Query Integration", () => {
     expect(extractErrorMessage(plainError, "Fallback")).toBe("Generic failure");
 
     expect(extractErrorMessage(null, "Fallback message")).toBe("Fallback message");
+  });
+
+  it("useAllWarehouses excludes inactive destinations when activeOnly is true", async () => {
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      return {
+        data: {
+          data: {
+            items: [
+              mockWarehouse,
+              { ...mockWarehouse, id: "wh-inactive", name: "Closed Depot", isActive: false },
+            ],
+            total: 2,
+          },
+        },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const { result } = renderHook(() => useAllWarehouses({ activeOnly: true }), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(result.current.warehouses).toHaveLength(1);
+    expect(result.current.warehouses[0].id).toBe("wh-1");
   });
 });
 

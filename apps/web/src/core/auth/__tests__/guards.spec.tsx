@@ -66,7 +66,8 @@ describe("RoleGuard (#88)", () => {
       expect(screen.queryByTestId("protected")).toBeNull();
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toContain("غير مصرح بالوصول");
-      expect(screen.queryByRole("link")).toBeNull();
+      const fallbackLink = screen.getByRole("link", { name: "العودة إلى الصفحة المتاحة" });
+      expect(fallbackLink.getAttribute("href")).toBe("/warehouses");
 
       cleanup();
     }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import EmployeesPreviewRedirectPage from "../employees-preview/page";
 import AttendancePreviewRedirectPage from "../attendance-preview/page";
 import IpPreviewRedirectPage from "../ip-preview/page";
+import WarehousesPreviewRedirectPage from "../warehouses-preview/page";
 
 const { redirectMock } = vi.hoisted(() => ({
   redirectMock: vi.fn((target: string) => {
@@ -31,5 +32,10 @@ describe("Retired Preview Route Redirects (#88)", () => {
   it("redirects /ip-preview to /ip-management", () => {
     expect(() => IpPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/ip-management");
     expect(redirectMock).toHaveBeenCalledWith("/ip-management");
+  });
+
+  it("redirects /warehouses-preview to /warehouses", () => {
+    expect(() => WarehousesPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/warehouses");
+    expect(redirectMock).toHaveBeenCalledWith("/warehouses");
   });
 });

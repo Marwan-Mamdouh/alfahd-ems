@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchWarehouses,
@@ -25,6 +25,10 @@ export interface UseWarehousesOptions {
   enabled?: boolean;
 }
 
+export interface UseAllWarehousesOptions extends UseWarehousesOptions {
+  activeOnly?: boolean;
+}
+
 /**
  * Hook to fetch paginated warehouses.
  */
@@ -36,6 +40,7 @@ export function useWarehouses(
     queryKey: queryKeys.warehouses.list(params),
     queryFn: () => fetchWarehouses(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -47,6 +52,8 @@ export function useWarehouses(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
@@ -58,7 +65,7 @@ export function useWarehouses(
  * error state are returned so callers never mistake a failed lookup for an
  * empty option list.
  */
-export function useAllWarehouses(options?: UseWarehousesOptions) {
+export function useAllWarehouses(options?: UseAllWarehousesOptions) {
   const query = useQuery({
     queryKey: queryKeys.warehouses.allOptions(),
     queryFn: () => fetchAllWarehouses(),
@@ -66,8 +73,13 @@ export function useAllWarehouses(options?: UseWarehousesOptions) {
     staleTime: 30_000,
   });
 
+  const allWarehouses = query.data ?? [];
+  const warehouses = options?.activeOnly
+    ? allWarehouses.filter((w) => w.isActive)
+    : allWarehouses;
+
   return {
-    warehouses: query.data ?? [],
+    warehouses,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
@@ -104,9 +116,11 @@ export function useCreateWarehouse() {
 
   return useMutation({
     mutationFn: (dto: CreateWarehouseDto) => createWarehouse(dto),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }
@@ -120,12 +134,14 @@ export function useUpdateWarehouse() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateWarehouseDto }) =>
       updateWarehouse(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.warehouses.detail(variables.id),
-      });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.warehouses.detail(variables.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }
@@ -140,9 +156,14 @@ export function useDeleteWarehouse() {
 
   return useMutation({
     mutationFn: (id: string) => deleteWarehouse(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, id) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.warehouses.detail(id),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }
@@ -188,8 +209,8 @@ export function useWarehouseStock(
 ) {
   const query = useQuery({
     queryKey: warehouseId
-      ? queryKeys.warehouses.stock(warehouseId)
-      : queryKeys.warehouses.all,
+      ? queryKeys.warehouses.stock(warehouseId, params)
+      : queryKeys.warehouses.details(),
     queryFn: () => fetchWarehouseStock(warehouseId!, params),
     enabled: (options?.enabled ?? true) && Boolean(warehouseId),
     staleTime: 30_000,

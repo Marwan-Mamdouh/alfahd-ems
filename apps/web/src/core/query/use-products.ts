@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchProducts,
@@ -30,6 +30,7 @@ export function useProducts(
     queryKey: queryKeys.products.list(params),
     queryFn: () => fetchProducts(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
 
@@ -41,6 +42,8 @@ export function useProducts(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
@@ -76,9 +79,12 @@ export function useCreateProduct() {
 
   return useMutation({
     mutationFn: (dto: CreateProductDto) => createProduct(dto),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+      ]);
     },
   });
 }
@@ -93,12 +99,15 @@ export function useUpdateProduct() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateProductDto }) =>
       updateProduct(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.products.detail(variables.id),
-      });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.products.detail(variables.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+      ]);
     },
   });
 }
@@ -113,14 +122,22 @@ export function useDeleteProduct() {
 
   return useMutation({
     mutationFn: (id: string) => deleteProduct(id),
-    onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.products.detail(id),
-      });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, id) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.products.detail(id),
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+      ]);
     },
   });
 }
+
+/**
+ * User-facing error message extractor re-exported from @/core/api/errors.
+ */
+export { extractErrorMessage } from "@/core/api/errors";
 
 

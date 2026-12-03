@@ -24,6 +24,13 @@ describe("queryKeys factories", () => {
       "wh-1",
       "stock",
     ]);
+    expect(queryKeys.warehouses.stock("wh-1", { limit: 20, offset: 0 })).toEqual([
+      "warehouses",
+      "detail",
+      "wh-1",
+      "stock",
+      { limit: 20, offset: 0 },
+    ]);
   });
 
   it("generates predictable keys for inventory operations", () => {
