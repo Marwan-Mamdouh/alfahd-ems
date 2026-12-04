@@ -4,6 +4,7 @@ import type { Queue } from 'bullmq';
 import { Role } from '@alfahd/types';
 import { JobsService } from './jobs.service.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
+import type { LocalReportStorageService } from '../storage/local-report-storage.service.js';
 
 describe('JobsService', () => {
   it('throws NotFoundException when job does not exist', async () => {
@@ -147,6 +148,128 @@ describe('JobsService', () => {
           role: Role.TECHNICIAN,
         } as unknown as JwtUser),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getLocalReportDownload', () => {
+    const adminUser = {
+      userId: 'admin-1',
+      role: Role.ADMIN,
+    } as unknown as JwtUser;
+
+    const ownerUser = {
+      userId: 'owner-1',
+      role: Role.TECHNICIAN,
+    } as unknown as JwtUser;
+
+    const otherUser = {
+      userId: 'other-1',
+      role: Role.TECHNICIAN,
+    } as unknown as JwtUser;
+
+    const createLocalStorageMock = (buffer = Buffer.from('xlsx-bytes')) =>
+      ({
+        readReport: vi.fn().mockResolvedValue(buffer),
+      }) as unknown as LocalReportStorageService;
+
+    it('derives date-bounded filename for ATTENDANCE_SUMMARY', async () => {
+      const queueMock = {
+        getJob: vi.fn().mockResolvedValue({
+          id: 'att-1',
+          data: {
+            type: 'ATTENDANCE_SUMMARY',
+            params: { from: '2026-11-01', to: '2026-11-30' },
+            requestedBy: 'owner-1',
+          },
+          getState: vi.fn().mockResolvedValue('completed'),
+          returnvalue: { downloadUrl: 'local-report:att-1.xlsx' },
+        }),
+      } as unknown as Queue;
+
+      const localStorageMock = createLocalStorageMock();
+      const service = new JobsService(queueMock, undefined, localStorageMock);
+      const res = await service.getLocalReportDownload('att-1', ownerUser);
+
+      expect(res.filename).toBe('attendance-report-2026-11-01-to-2026-11-30.xlsx');
+      expect(res.buffer).toEqual(Buffer.from('xlsx-bytes'));
+    });
+
+    it('derives default attendance filename when date range is missing or invalid', async () => {
+      const queueMock = {
+        getJob: vi.fn().mockResolvedValue({
+          id: 'att-2',
+          data: {
+            type: 'ATTENDANCE_SUMMARY',
+            params: { from: '2026-11-01\r\nX-Injected: 1', to: '2026-11-30' },
+            requestedBy: 'owner-1',
+          },
+          getState: vi.fn().mockResolvedValue('completed'),
+          returnvalue: { downloadUrl: 'local-report:att-2.xlsx' },
+        }),
+      } as unknown as Queue;
+
+      const service = new JobsService(queueMock, undefined, createLocalStorageMock());
+      const res = await service.getLocalReportDownload('att-2', adminUser);
+
+      expect(res.filename).toBe('attendance-report.xlsx');
+    });
+
+    it('derives router-inventory-report.xlsx for ROUTER_INVENTORY_REPORT', async () => {
+      const queueMock = {
+        getJob: vi.fn().mockResolvedValue({
+          id: 'rtr-1',
+          data: {
+            type: 'ROUTER_INVENTORY_REPORT',
+            params: { warehouseId: 'wh-1' },
+            requestedBy: 'owner-1',
+          },
+          getState: vi.fn().mockResolvedValue('completed'),
+          returnvalue: { downloadUrl: 'local-report:rtr-1.xlsx' },
+        }),
+      } as unknown as Queue;
+
+      const service = new JobsService(queueMock, undefined, createLocalStorageMock());
+      const res = await service.getLocalReportDownload('rtr-1', adminUser);
+
+      expect(res.filename).toBe('router-inventory-report.xlsx');
+    });
+
+    it('falls back to report.xlsx for unknown job types', async () => {
+      const queueMock = {
+        getJob: vi.fn().mockResolvedValue({
+          id: 'unk-1',
+          data: {
+            type: 'OTHER_REPORT',
+            requestedBy: 'owner-1',
+          },
+          getState: vi.fn().mockResolvedValue('completed'),
+          returnvalue: { downloadUrl: 'local-report:unk-1.xlsx' },
+        }),
+      } as unknown as Queue;
+
+      const service = new JobsService(queueMock, undefined, createLocalStorageMock());
+      const res = await service.getLocalReportDownload('unk-1', adminUser);
+
+      expect(res.filename).toBe('report.xlsx');
+    });
+
+    it('throws NotFoundException for non-owner or incomplete local report jobs', async () => {
+      const queueMock = {
+        getJob: vi.fn().mockResolvedValue({
+          id: 'att-3',
+          data: { type: 'ATTENDANCE_SUMMARY', requestedBy: 'owner-1' },
+          getState: vi.fn().mockResolvedValue('active'),
+          returnvalue: { downloadUrl: 'local-report:att-3.xlsx' },
+        }),
+      } as unknown as Queue;
+
+      const service = new JobsService(queueMock, undefined, createLocalStorageMock());
+      await expect(service.getLocalReportDownload('att-3', otherUser)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.getLocalReportDownload('att-3', adminUser)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

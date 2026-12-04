@@ -42,12 +42,12 @@ export class JobsController {
     @Req() req: Request & { user: JwtUser },
     @Res() res: Response,
   ): Promise<void> {
-    const buffer = await this.jobsService.downloadLocalReport(id, req.user);
+    const { buffer, filename } = await this.jobsService.getLocalReportDownload(id, req.user);
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
-    res.setHeader('Content-Disposition', 'attachment; filename="report.xlsx"');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(buffer);
   }

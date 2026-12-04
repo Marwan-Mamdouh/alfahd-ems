@@ -92,7 +92,35 @@ export class JobsService {
     return response;
   }
 
-  async downloadLocalReport(jobId: string, currentUser: JwtUser): Promise<Buffer> {
+  private deriveReportFilename(jobData: unknown): string {
+    const data =
+      jobData && typeof jobData === 'object' ? (jobData as Record<string, unknown>) : null;
+    const type = typeof data?.type === 'string' ? data.type : '';
+    const params =
+      data?.params && typeof data.params === 'object'
+        ? (data.params as Record<string, unknown>)
+        : null;
+
+    let rawFilename = 'report.xlsx';
+    if (type === 'ATTENDANCE_SUMMARY') {
+      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+      const from = typeof params?.from === 'string' ? params.from : '';
+      const to = typeof params?.to === 'string' ? params.to : '';
+      rawFilename =
+        dateRegex.test(from) && dateRegex.test(to)
+          ? `attendance-report-${from}-to-${to}.xlsx`
+          : 'attendance-report.xlsx';
+    } else if (type === 'ROUTER_INVENTORY_REPORT') {
+      rawFilename = 'router-inventory-report.xlsx';
+    }
+
+    return /^[a-zA-Z0-9._-]+$/.test(rawFilename) ? rawFilename : 'report.xlsx';
+  }
+
+  async getLocalReportDownload(
+    jobId: string,
+    currentUser: JwtUser,
+  ): Promise<{ buffer: Buffer; filename: string }> {
     const job = await this.getAuthorizedJob(jobId, currentUser);
     const url = job.returnvalue?.downloadUrl;
     if (
@@ -103,6 +131,15 @@ export class JobsService {
     ) {
       throw new NotFoundException('Report not found');
     }
-    return this.localReports.readReport(url.slice(LOCAL_REPORT_PREFIX.length));
+    const buffer = await this.localReports.readReport(url.slice(LOCAL_REPORT_PREFIX.length));
+    return {
+      buffer,
+      filename: this.deriveReportFilename(job.data),
+    };
+  }
+
+  async downloadLocalReport(jobId: string, currentUser: JwtUser): Promise<Buffer> {
+    const { buffer } = await this.getLocalReportDownload(jobId, currentUser);
+    return buffer;
   }
 }

@@ -6,11 +6,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuthStore } from "@/core/auth/auth.store";
 import { Role } from "@alfahd/types";
-import {
-  useAttendanceReport,
-  useRouterExport,
-  useIpImport,
-} from "../use-report-jobs";
+import { useAttendanceReport, useRouterExport, useIpImport } from "../use-report-jobs";
 import * as jobsApi from "@/core/api/jobs";
 
 describe("use-report-jobs hooks RBAC & enqueue behavior", () => {
@@ -265,13 +261,82 @@ describe("use-report-jobs hooks RBAC & enqueue behavior", () => {
       });
 
       await waitFor(() => {
-        expect(importStatusSpy).toHaveBeenCalledWith("job-ip-poll-1");
+        expect(importStatusSpy).toHaveBeenCalledWith("job-ip-poll-1", expect.anything());
       });
       expect(genericStatusSpy).not.toHaveBeenCalled();
       await waitFor(() => {
         expect(hookResult?.isCompleted).toBe(true);
       });
       expect(hookResult?.summary.inserted).toBe(1);
+    });
+
+    it("prevents duplicate enqueues during concurrent calls and uses job.downloadUrl on download", async () => {
+      useAuthStore.setState({
+        user: {
+          id: "admin-1",
+          email: "admin@alfahd.local",
+          role: Role.ADMIN,
+          isActive: true,
+          createdAt: "2026-01-01",
+        },
+      });
+
+      let resolveEnqueue!: (val: { jobId: string }) => void;
+      const enqueueSpy = vi.spyOn(jobsApi, "enqueueRouterExport").mockImplementation(
+        () =>
+          new Promise<{ jobId: string }>((resolve) => {
+            resolveEnqueue = resolve;
+          })
+      );
+      vi.spyOn(jobsApi, "fetchJobStatus").mockResolvedValue({
+        id: "job-rtr-dedup",
+        status: "COMPLETED",
+        downloadUrl: "https://res.cloudinary.com/demo/raw/upload/routers.xlsx",
+        error: null,
+      });
+      const downloadSpy = vi.spyOn(jobsApi, "downloadReportFile").mockResolvedValue();
+
+      let hookResult: ReturnType<typeof useRouterExport> | undefined;
+      function TestComponent() {
+        hookResult = useRouterExport();
+        return null;
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <TestComponent />
+        </QueryClientProvider>
+      );
+
+      let p1!: Promise<string>;
+      let p2!: Promise<string>;
+      act(() => {
+        p1 = hookResult!.exportRouters({ warehouseId: "wh-1" });
+        p2 = hookResult!.exportRouters({ warehouseId: "wh-1" });
+      });
+
+      expect(enqueueSpy).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveEnqueue({ jobId: "job-rtr-dedup" });
+        const [id1, id2] = await Promise.all([p1, p2]);
+        expect(id1).toBe("job-rtr-dedup");
+        expect(id2).toBe("job-rtr-dedup");
+      });
+
+      await waitFor(() => {
+        expect(hookResult?.isCompleted).toBe(true);
+      });
+
+      await act(async () => {
+        await hookResult!.download("router-inventory-wh-1.xlsx");
+      });
+
+      expect(downloadSpy).toHaveBeenCalledWith(
+        "https://res.cloudinary.com/demo/raw/upload/routers.xlsx",
+        "router-inventory-wh-1.xlsx"
+      );
+      expect(hookResult?.isDownloading).toBe(false);
+      expect(hookResult?.downloadError).toBeNull();
     });
   });
 });

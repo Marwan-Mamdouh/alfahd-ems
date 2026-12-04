@@ -1,15 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { IpStatus, Role } from "@alfahd/types";
@@ -20,10 +12,7 @@ import { useIpImport } from "@/core/query/use-report-jobs";
 import { RoleGuard } from "@/core/auth/guards";
 import type { IpAddressDto, IpHistoryDto, UserDto } from "@/core/api/types";
 import { IpAddressesContainer } from "../ip-addresses-container";
-import {
-  IpAddressesPresenter,
-  type IpAddressesPresenterProps,
-} from "../ip-addresses-presenter";
+import { IpAddressesPresenter, type IpAddressesPresenterProps } from "../ip-addresses-presenter";
 import {
   applyIpFilterChange,
   buildIpQueryParams,
@@ -187,42 +176,24 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
         dto: { address: "192.168.1.50", notes: "Core" },
       });
 
-      expect(validateAndSanitizeCreateIpDto({ address: "192.168.1.0/24" }).error).toContain(
-        "CIDR"
-      );
-      expect(validateAndSanitizeCreateIpDto({ address: "2001:db8::1" }).error).toContain(
-        "IPv6"
-      );
-      expect(validateAndSanitizeCreateIpDto({ address: "999.168.1.1" }).error).toContain(
-        "IPv4"
-      );
+      expect(validateAndSanitizeCreateIpDto({ address: "192.168.1.0/24" }).error).toContain("CIDR");
+      expect(validateAndSanitizeCreateIpDto({ address: "2001:db8::1" }).error).toContain("IPv6");
+      expect(validateAndSanitizeCreateIpDto({ address: "999.168.1.1" }).error).toContain("IPv4");
       expect(validateAndSanitizeCreateIpDto({ address: "not-an-ip" }).error).toBeTruthy();
     });
 
     it("enforces reserve/release/archive lifecycle invariants", () => {
       expect(
-        validateIpLifecycleTransition(
-          { status: IpStatus.RESERVED, isArchived: false },
-          "archive"
-        )
+        validateIpLifecycleTransition({ status: IpStatus.RESERVED, isArchived: false }, "archive")
       ).toContain("محجوز");
       expect(
-        validateIpLifecycleTransition(
-          { status: IpStatus.FREE, isArchived: true },
-          "reserve"
-        )
+        validateIpLifecycleTransition({ status: IpStatus.FREE, isArchived: true }, "reserve")
       ).toContain("مؤرشف");
       expect(
-        validateIpLifecycleTransition(
-          { status: IpStatus.FREE, isArchived: false },
-          "release"
-        )
+        validateIpLifecycleTransition({ status: IpStatus.FREE, isArchived: false }, "release")
       ).toBeTruthy();
       expect(
-        validateIpLifecycleTransition(
-          { status: IpStatus.FREE, isArchived: false },
-          "archive"
-        )
+        validateIpLifecycleTransition({ status: IpStatus.FREE, isArchived: false }, "archive")
       ).toBeNull();
     });
 
@@ -404,26 +375,24 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
         }),
       ];
 
-      const listSpy = vi
-        .spyOn(ipApi, "fetchIpAddresses")
-        .mockImplementation(async (params) => {
-          if (params?.page === 2) {
-            return {
-              items: page2Ips,
-              total: 25,
-              page: 2,
-              pageSize: 20,
-              totalPages: 2,
-            };
-          }
+      const listSpy = vi.spyOn(ipApi, "fetchIpAddresses").mockImplementation(async (params) => {
+        if (params?.page === 2) {
           return {
-            items: page1Ips,
+            items: page2Ips,
             total: 25,
-            page: 1,
+            page: 2,
             pageSize: 20,
             totalPages: 2,
           };
-        });
+        }
+        return {
+          items: page1Ips,
+          total: 25,
+          page: 1,
+          pageSize: 20,
+          totalPages: 2,
+        };
+      });
 
       render(
         <QueryClientProvider client={queryClient}>
@@ -707,9 +676,9 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
       await waitFor(() => expect(reserveSpy).toHaveBeenCalledWith("ip-free", "VIP link"));
       await waitFor(() => expect(screen.queryByTestId("ip-action-dialog")).toBeNull());
       await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
-      expect(queryClient.getQueryState(queryKeys.ipAddresses.detail(freeIp.id))?.isInvalidated).toBe(
-        true
-      );
+      expect(
+        queryClient.getQueryState(queryKeys.ipAddresses.detail(freeIp.id))?.isInvalidated
+      ).toBe(true);
       expect(
         queryClient.getQueryState(queryKeys.ipAddresses.history(freeIp.id))?.isInvalidated
       ).toBe(true);
@@ -735,9 +704,9 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
       await waitFor(() => expect(archiveSpy).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.queryByTestId("ip-action-dialog")).toBeNull());
       await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(4));
-      expect(queryClient.getQueryState(queryKeys.ipAddresses.detail(freeIp.id))?.isInvalidated).toBe(
-        true
-      );
+      expect(
+        queryClient.getQueryState(queryKeys.ipAddresses.detail(freeIp.id))?.isInvalidated
+      ).toBe(true);
       expect(
         queryClient.getQueryState(queryKeys.ipAddresses.history(freeIp.id))?.isInvalidated
       ).toBe(true);
@@ -826,7 +795,7 @@ describe("IpAddressesContainer, Controller, Adapters & Presenter (#80)", () => {
       });
 
       await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(csvFile));
-      await waitFor(() => expect(pollSpy).toHaveBeenCalledWith("import-job-80"));
+      await waitFor(() => expect(pollSpy).toHaveBeenCalledWith("import-job-80", expect.anything()));
       expect(await within(dialog).findByTestId("ip-import-completed")).toBeDefined();
       expect(within(dialog).getByTestId("ip-import-stat-inserted").textContent).toContain("2");
       expect(within(dialog).getByTestId("ip-import-stat-skipped").textContent).toContain("1");

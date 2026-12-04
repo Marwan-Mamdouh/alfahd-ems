@@ -129,13 +129,19 @@ export async function validateCsvFile(
       };
     }
 
-    // 5. Parser limitation check: warn if any row has unmatched quotes (embedded newlines/commas)
-    for (let i = 1; i < Math.min(lines.length, 100); i++) {
+    // 5. Parser limitation check: reject unmatched quotes (embedded newlines) and quoted commas across all rows
+    for (let i = 1; i < lines.length; i++) {
       const quoteCount = (lines[i].match(/"/g) || []).length;
       if (quoteCount % 2 !== 0) {
         return {
           isValid: false,
           error: `Line ${i + 1} has unclosed quotes. The server parser does not support embedded multi-line newlines within quotes.`,
+        };
+      }
+      if (/"[^"]*,[^"]*"/.test(lines[i])) {
+        return {
+          isValid: false,
+          error: `Line ${i + 1} contains a comma inside quotes. The server parser does not support quoted commas or embedded newlines.`,
         };
       }
     }

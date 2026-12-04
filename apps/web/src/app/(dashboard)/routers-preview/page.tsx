@@ -32,6 +32,7 @@ import {
   useRouterStatusHistory,
   extractErrorMessage,
 } from "@/core/query/use-routers";
+import { useRouterExport } from "@/core/query/use-report-jobs";
 
 import {
   RouterTable,
@@ -50,6 +51,7 @@ import type {
   RouterAssignmentFormValues,
   RouterTransitionFormValues,
   RouterConditionFormValues,
+  RouterReportJobState,
 } from "@/components/routers/types";
 
 const STATUS_OPTIONS: {
@@ -75,6 +77,54 @@ function RouterPreviewContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
   const capabilities = getRouterCapabilities(userRole);
+  const routerExport = useRouterExport();
+
+  const exportJobState: RouterReportJobState | null = useMemo(() => {
+    if (routerExport.isCompleted && routerExport.job) {
+      return {
+        id: routerExport.job.id,
+        status: "COMPLETED",
+        error: null,
+      };
+    }
+    if (routerExport.isFailed) {
+      return {
+        id: routerExport.job?.id ?? routerExport.jobId ?? undefined,
+        status: "FAILED",
+        error: routerExport.error,
+      };
+    }
+    if (routerExport.isTimedOut || (routerExport.error && !routerExport.isExporting)) {
+      return {
+        id: routerExport.job?.id ?? routerExport.jobId ?? undefined,
+        status: "FAILED",
+        error: routerExport.error,
+      };
+    }
+    if (routerExport.job) {
+      return {
+        id: routerExport.job.id,
+        status: routerExport.job.status,
+        error: null,
+      };
+    }
+    if (routerExport.jobId && routerExport.isExporting) {
+      return {
+        id: routerExport.jobId,
+        status: "QUEUED",
+        error: null,
+      };
+    }
+    return null;
+  }, [
+    routerExport.error,
+    routerExport.isCompleted,
+    routerExport.isExporting,
+    routerExport.isFailed,
+    routerExport.isTimedOut,
+    routerExport.job,
+    routerExport.jobId,
+  ]);
 
   // Filter & Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -125,9 +175,7 @@ function RouterPreviewContent() {
 
   const { warehouses: liveWarehouses } = useWarehouses();
   const activeWarehouses = useMemo(() => {
-    return liveWarehouses
-      .filter((w) => w.isActive)
-      .map((w) => ({ id: w.id, name: w.name }));
+    return liveWarehouses.filter((w) => w.isActive).map((w) => ({ id: w.id, name: w.name }));
   }, [liveWarehouses]);
 
   const { technicians: lookupTechnicians } = useTechniciansLookup();
@@ -310,7 +358,8 @@ function RouterPreviewContent() {
         dto: {
           physicalCondition: values.physicalCondition,
           warehouseId: values.locationType === "warehouse" ? values.warehouseId : undefined,
-          externalLocation: values.locationType === "external" ? values.externalLocation : undefined,
+          externalLocation:
+            values.locationType === "external" ? values.externalLocation : undefined,
           reason: values.reason,
         },
       });
@@ -363,7 +412,9 @@ function RouterPreviewContent() {
         <div>
           <p className="font-semibold">نظام إدارة الأصول التسلسلية والراوترات (B4)</p>
           <p className="mt-1 text-sm">
-            متصل مباشرة بالخادم (Backend API) لإدارة أجهزة الراوتر بدورة الحالات الثمانية الرسمية، نمطي الاستلام (شحنة جديدة أو من الرصيد الحالي مع فحص السعة المتاحة)، وفصل العهدة والمواقع الفيزيائية.
+            متصل مباشرة بالخادم (Backend API) لإدارة أجهزة الراوتر بدورة الحالات الثمانية الرسمية،
+            نمطي الاستلام (شحنة جديدة أو من الرصيد الحالي مع فحص السعة المتاحة)، وفصل العهدة
+            والمواقع الفيزيائية.
           </p>
         </div>
       </div>
@@ -378,7 +429,9 @@ function RouterPreviewContent() {
 
             <div>
               <h1 className="text-2xl font-bold">إدارة الراوترات</h1>
-              <p className="mt-1 text-sm text-white/80">Real Router Lifecycle & Serialized Asset Management</p>
+              <p className="mt-1 text-sm text-white/80">
+                Real Router Lifecycle & Serialized Asset Management
+              </p>
             </div>
           </div>
 
@@ -506,7 +559,31 @@ function RouterPreviewContent() {
 
           {/* Export Report Control (ADMIN only; container wires POST /routers/export + GET /jobs/:id + authenticated download) */}
           <div className="rounded-xl border bg-muted/20 p-4">
-            <RouterReportControl canExport={capabilities.export} />
+            <RouterReportControl
+              canExport={capabilities.export}
+              job={exportJobState}
+              isExporting={routerExport.isExporting}
+              isDownloading={routerExport.isDownloading}
+              onExport={async () => {
+                if (
+                  routerExport.jobId &&
+                  !routerExport.isCompleted &&
+                  !routerExport.isFailed &&
+                  (routerExport.isTimedOut || Boolean(routerExport.error))
+                ) {
+                  routerExport.retryPolling();
+                  return;
+                }
+                await routerExport.exportRouters(
+                  warehouseFilter !== "all" ? { warehouseId: warehouseFilter } : {}
+                );
+              }}
+              onDownload={async () => {
+                const suffix = warehouseFilter !== "all" ? warehouseFilter.slice(0, 8) : "all";
+                await routerExport.download(`router-inventory-${suffix}.xlsx`);
+              }}
+              onReset={routerExport.reset}
+            />
           </div>
 
           <p className="text-sm text-muted-foreground">

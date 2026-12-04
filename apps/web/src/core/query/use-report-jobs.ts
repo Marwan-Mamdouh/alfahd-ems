@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Role } from "@alfahd/types";
 import { useAuthStore } from "@/core/auth/auth.store";
 import {
@@ -18,16 +18,33 @@ import type {
   JobStatusResponseDto,
 } from "@/core/api/types";
 
+export interface ReportJobHookOptions {
+  onSuccess?: (job: JobStatusResponseDto) => void;
+  onError?: (error: string) => void;
+}
+
 /**
  * Hook for generating and downloading Attendance Excel reports (F2).
  */
-export function useAttendanceReport(options?: {
-  onSuccess?: (job: JobStatusResponseDto) => void;
-  onError?: (error: string) => void;
-}) {
+export function useAttendanceReport(options?: ReportJobHookOptions) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const submittingRef = useRef(false);
+  const inFlightEnqueueRef = useRef<Promise<string> | null>(null);
+  const onSuccessRef = useRef(options?.onSuccess);
+  const onErrorRef = useRef(options?.onError);
+
+  useEffect(() => {
+    onSuccessRef.current = options?.onSuccess;
+  }, [options?.onSuccess]);
+
+  useEffect(() => {
+    onErrorRef.current = options?.onError;
+  }, [options?.onError]);
 
   const authUser = useAuthStore((s) => s.user);
   const userRole = authUser?.role ?? useAuthStore.getState().user?.role;
@@ -38,52 +55,81 @@ export function useAttendanceReport(options?: {
       jobId,
       enabled: Boolean(jobId),
       onSuccess: (completedJob) => {
-        options?.onSuccess?.(completedJob);
+        onSuccessRef.current?.(completedJob);
       },
       onError: (err) => {
-        options?.onError?.(err);
+        onErrorRef.current?.(err);
       },
     });
 
   const generateReport = useCallback(
-    async (query?: AttendanceQueryDto) => {
+    async (query?: AttendanceQueryDto): Promise<string> => {
       const currentRole = useAuthStore.getState().user?.role;
       if (currentRole !== Role.ADMIN) {
         const msg = "Unauthorized: Only administrators can generate attendance reports";
         setSubmitError(msg);
-        options?.onError?.(msg);
+        onErrorRef.current?.(msg);
         throw new Error(msg);
       }
 
-      try {
-        setIsSubmitting(true);
-        setSubmitError(null);
-        const result = await enqueueAttendanceReport(query);
-        setJobId(result.jobId);
-        return result.jobId;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Failed to enqueue attendance report";
-        setSubmitError(msg);
-        options?.onError?.(msg);
-        throw err;
-      } finally {
-        setIsSubmitting(false);
+      if (inFlightEnqueueRef.current) {
+        return inFlightEnqueueRef.current;
       }
+
+      if (submittingRef.current || (isPolling && jobId)) {
+        return jobId ?? "";
+      }
+
+      submittingRef.current = true;
+      const promise = (async () => {
+        try {
+          setIsSubmitting(true);
+          setSubmitError(null);
+          setDownloadError(null);
+          const result = await enqueueAttendanceReport(query);
+          setJobId(result.jobId);
+          return result.jobId;
+        } catch (err) {
+          const msg = extractErrorMessage(err, "Failed to enqueue attendance report");
+          setSubmitError(msg);
+          onErrorRef.current?.(msg);
+          throw err;
+        } finally {
+          submittingRef.current = false;
+          inFlightEnqueueRef.current = null;
+          setIsSubmitting(false);
+        }
+      })();
+
+      inFlightEnqueueRef.current = promise;
+      return promise;
     },
-    [options]
+    [isPolling, jobId]
   );
 
   const download = useCallback(
     async (filename = "attendance-report.xlsx") => {
-      if (!jobId) return;
-      await downloadReportFile(jobId, filename);
+      const target = job?.downloadUrl || jobId;
+      if (!target) return;
+      try {
+        setIsDownloading(true);
+        setDownloadError(null);
+        await downloadReportFile(target, filename);
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to download attendance report");
+        setDownloadError(msg);
+        throw err;
+      } finally {
+        setIsDownloading(false);
+      }
     },
-    [jobId]
+    [job?.downloadUrl, jobId]
   );
 
   const reset = useCallback(() => {
     setJobId(null);
     setSubmitError(null);
+    setDownloadError(null);
   }, []);
 
   return {
@@ -92,6 +138,8 @@ export function useAttendanceReport(options?: {
     status,
     isAdmin,
     isGenerating: isSubmitting || isPolling,
+    isDownloading,
+    downloadError,
     isCompleted,
     isFailed,
     isTimedOut,
@@ -106,13 +154,25 @@ export function useAttendanceReport(options?: {
 /**
  * Hook for generating and downloading Router Inventory Excel reports (F5).
  */
-export function useRouterExport(options?: {
-  onSuccess?: (job: JobStatusResponseDto) => void;
-  onError?: (error: string) => void;
-}) {
+export function useRouterExport(options?: ReportJobHookOptions) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const submittingRef = useRef(false);
+  const inFlightEnqueueRef = useRef<Promise<string> | null>(null);
+  const onSuccessRef = useRef(options?.onSuccess);
+  const onErrorRef = useRef(options?.onError);
+
+  useEffect(() => {
+    onSuccessRef.current = options?.onSuccess;
+  }, [options?.onSuccess]);
+
+  useEffect(() => {
+    onErrorRef.current = options?.onError;
+  }, [options?.onError]);
 
   const authUser = useAuthStore((s) => s.user);
   const userRole = authUser?.role ?? useAuthStore.getState().user?.role;
@@ -123,52 +183,81 @@ export function useRouterExport(options?: {
       jobId,
       enabled: Boolean(jobId),
       onSuccess: (completedJob) => {
-        options?.onSuccess?.(completedJob);
+        onSuccessRef.current?.(completedJob);
       },
       onError: (err) => {
-        options?.onError?.(err);
+        onErrorRef.current?.(err);
       },
     });
 
   const exportRouters = useCallback(
-    async (dto?: RouterReportQueryDto) => {
+    async (dto?: RouterReportQueryDto): Promise<string> => {
       const currentRole = useAuthStore.getState().user?.role;
       if (currentRole !== Role.ADMIN) {
         const msg = "Unauthorized: Only administrators can export router inventory";
         setSubmitError(msg);
-        options?.onError?.(msg);
+        onErrorRef.current?.(msg);
         throw new Error(msg);
       }
 
-      try {
-        setIsSubmitting(true);
-        setSubmitError(null);
-        const result = await enqueueRouterExport(dto);
-        setJobId(result.jobId);
-        return result.jobId;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Failed to enqueue router export";
-        setSubmitError(msg);
-        options?.onError?.(msg);
-        throw err;
-      } finally {
-        setIsSubmitting(false);
+      if (inFlightEnqueueRef.current) {
+        return inFlightEnqueueRef.current;
       }
+
+      if (submittingRef.current || (isPolling && jobId)) {
+        return jobId ?? "";
+      }
+
+      submittingRef.current = true;
+      const promise = (async () => {
+        try {
+          setIsSubmitting(true);
+          setSubmitError(null);
+          setDownloadError(null);
+          const result = await enqueueRouterExport(dto);
+          setJobId(result.jobId);
+          return result.jobId;
+        } catch (err) {
+          const msg = extractErrorMessage(err, "Failed to enqueue router export");
+          setSubmitError(msg);
+          onErrorRef.current?.(msg);
+          throw err;
+        } finally {
+          submittingRef.current = false;
+          inFlightEnqueueRef.current = null;
+          setIsSubmitting(false);
+        }
+      })();
+
+      inFlightEnqueueRef.current = promise;
+      return promise;
     },
-    [options]
+    [isPolling, jobId]
   );
 
   const download = useCallback(
     async (filename = "router-inventory-report.xlsx") => {
-      if (!jobId) return;
-      await downloadReportFile(jobId, filename);
+      const target = job?.downloadUrl || jobId;
+      if (!target) return;
+      try {
+        setIsDownloading(true);
+        setDownloadError(null);
+        await downloadReportFile(target, filename);
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to download router inventory report");
+        setDownloadError(msg);
+        throw err;
+      } finally {
+        setIsDownloading(false);
+      }
     },
-    [jobId]
+    [job?.downloadUrl, jobId]
   );
 
   const reset = useCallback(() => {
     setJobId(null);
     setSubmitError(null);
+    setDownloadError(null);
   }, []);
 
   return {
@@ -177,6 +266,8 @@ export function useRouterExport(options?: {
     status,
     isAdmin,
     isExporting: isSubmitting || isPolling,
+    isDownloading,
+    downloadError,
     isCompleted,
     isFailed,
     isTimedOut,
@@ -191,13 +282,23 @@ export function useRouterExport(options?: {
 /**
  * Hook for bulk IPv4 address CSV upload, background processing, and outcome reporting (F6).
  */
-export function useIpImport(options?: {
-  onSuccess?: (job: JobStatusResponseDto) => void;
-  onError?: (error: string) => void;
-}) {
+export function useIpImport(options?: ReportJobHookOptions) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const submittingRef = useRef(false);
+  const inFlightEnqueueRef = useRef<Promise<string> | null>(null);
+  const onSuccessRef = useRef(options?.onSuccess);
+  const onErrorRef = useRef(options?.onError);
+
+  useEffect(() => {
+    onSuccessRef.current = options?.onSuccess;
+  }, [options?.onSuccess]);
+
+  useEffect(() => {
+    onErrorRef.current = options?.onError;
+  }, [options?.onError]);
 
   const authUser = useAuthStore((s) => s.user);
   const userRole = authUser?.role ?? useAuthStore.getState().user?.role;
@@ -209,39 +310,55 @@ export function useIpImport(options?: {
       enabled: Boolean(jobId),
       fetchStatusFn: fetchIpImportStatus,
       onSuccess: (completedJob) => {
-        options?.onSuccess?.(completedJob);
+        onSuccessRef.current?.(completedJob);
       },
       onError: (err) => {
-        options?.onError?.(err);
+        onErrorRef.current?.(err);
       },
     });
 
   const importFile = useCallback(
-    async (file: File) => {
+    async (file: File): Promise<string> => {
       const currentRole = useAuthStore.getState().user?.role;
       if (currentRole !== Role.ADMIN) {
         const msg = "Unauthorized: Only administrators can import IP addresses";
         setSubmitError(msg);
-        options?.onError?.(msg);
+        onErrorRef.current?.(msg);
         throw new Error(msg);
       }
 
-      try {
-        setIsSubmitting(true);
-        setSubmitError(null);
-        const result = await uploadIpCsvFile(file);
-        setJobId(result.jobId);
-        return result.jobId;
-      } catch (err) {
-        const msg = extractErrorMessage(err, "Failed to upload IP CSV");
-        setSubmitError(msg);
-        options?.onError?.(msg);
-        throw err;
-      } finally {
-        setIsSubmitting(false);
+      if (inFlightEnqueueRef.current) {
+        return inFlightEnqueueRef.current;
       }
+
+      if (submittingRef.current || (isPolling && jobId)) {
+        return jobId ?? "";
+      }
+
+      submittingRef.current = true;
+      const promise = (async () => {
+        try {
+          setIsSubmitting(true);
+          setSubmitError(null);
+          const result = await uploadIpCsvFile(file);
+          setJobId(result.jobId);
+          return result.jobId;
+        } catch (err) {
+          const msg = extractErrorMessage(err, "Failed to upload IP CSV");
+          setSubmitError(msg);
+          onErrorRef.current?.(msg);
+          throw err;
+        } finally {
+          submittingRef.current = false;
+          inFlightEnqueueRef.current = null;
+          setIsSubmitting(false);
+        }
+      })();
+
+      inFlightEnqueueRef.current = promise;
+      return promise;
     },
-    [options]
+    [isPolling, jobId]
   );
 
   const reset = useCallback(() => {
@@ -269,4 +386,3 @@ export function useIpImport(options?: {
     reset,
   };
 }
-

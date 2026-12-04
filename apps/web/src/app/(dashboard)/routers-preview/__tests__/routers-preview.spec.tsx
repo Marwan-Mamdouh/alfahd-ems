@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Role, type RouterDto, type UserDto } from "@alfahd/types";
 import * as useRoutersModule from "@/core/query/use-routers";
 import * as useProductsModule from "@/core/query/use-products";
 import * as useWarehousesModule from "@/core/query/use-warehouses";
 import * as useLookupModule from "@/core/query/use-employee-lookup";
+import * as useReportJobsModule from "@/core/query/use-report-jobs";
 import RoutersPreviewPage from "../page";
 
 const authState: { user: UserDto | null } = { user: null };
 
 vi.mock("@/core/auth/auth.store", () => ({
-  useAuthStore: <T,>(selector: (state: { user: UserDto | null }) => T) =>
-    selector(authState),
+  useAuthStore: <T,>(selector: (state: { user: UserDto | null }) => T) => selector(authState),
 }));
 
 vi.mock("@/core/query/use-routers", async (importOriginal) => {
@@ -52,6 +52,14 @@ vi.mock("@/core/query/use-employee-lookup", async (importOriginal) => {
   return {
     ...actual,
     useTechniciansLookup: vi.fn(),
+  };
+});
+
+vi.mock("@/core/query/use-report-jobs", async (importOriginal) => {
+  const actual = await importOriginal<typeof useReportJobsModule>();
+  return {
+    ...actual,
+    useRouterExport: vi.fn(),
   };
 });
 
@@ -170,9 +178,27 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       error: null,
       refetch: vi.fn(),
     });
+
+    vi.mocked(useReportJobsModule.useRouterExport).mockReturnValue({
+      jobId: null,
+      job: null,
+      status: null,
+      isAdmin: true,
+      isExporting: false,
+      isDownloading: false,
+      downloadError: null,
+      isCompleted: false,
+      isFailed: false,
+      isTimedOut: false,
+      error: null,
+      exportRouters: vi.fn().mockResolvedValue("job-rtr-1"),
+      download: vi.fn().mockResolvedValue(undefined),
+      retryPolling: vi.fn(),
+      reset: vi.fn(),
+    });
   });
 
-  it("allows export control only for ADMIN (disabled without real job hook) and renders single pagination", () => {
+  it("allows export control only for ADMIN, wires warehouseFilter/download, and renders single pagination", async () => {
     authState.user = {
       id: "admin-1",
       email: "admin@example.invalid",
@@ -181,15 +207,79 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       createdAt: "2026-01-01T00:00:00Z",
     };
 
+    const exportRouters = vi.fn().mockResolvedValue("job-rtr-1");
+    const download = vi.fn().mockResolvedValue(undefined);
+
+    vi.mocked(useWarehousesModule.useWarehouses).mockReturnValue({
+      data: undefined,
+      warehouses: [
+        {
+          id: "wh-1",
+          name: "المخزن الرئيسي",
+          address: "Cairo",
+          latitude: 30,
+          longitude: 31,
+          geofenceRadiusMeters: 100,
+          managerId: null,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      isLoading: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useReportJobsModule.useRouterExport).mockReturnValue({
+      jobId: "job-rtr-1",
+      job: {
+        id: "job-rtr-1",
+        status: "COMPLETED",
+        downloadUrl: "/jobs/job-rtr-1/download",
+        error: null,
+      },
+      status: "COMPLETED",
+      isAdmin: true,
+      isExporting: false,
+      isDownloading: false,
+      downloadError: null,
+      isCompleted: true,
+      isFailed: false,
+      isTimedOut: false,
+      error: null,
+      exportRouters,
+      download,
+      retryPolling: vi.fn(),
+      reset: vi.fn(),
+    });
+
     render(<RoutersPreviewPage />);
+
+    const warehouseSelect = screen.getByLabelText("تصفية حسب المخزن");
+    fireEvent.change(warehouseSelect, { target: { value: "wh-1" } });
 
     const exportBtn = screen.getByRole("button", {
       name: "تصدير تقرير الراوترات",
     }) as HTMLButtonElement;
-    expect(exportBtn.disabled).toBe(true);
-    expect(
-      screen.getByText(/تصدير التقارير غير مفعّل في هذا العرض حتى يتم ربط واجهة الوظائف الخلفية/)
-    ).toBeTruthy();
+    expect(exportBtn.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(exportBtn);
+    });
+    expect(exportRouters).toHaveBeenCalledWith({ warehouseId: "wh-1" });
+
+    const downloadBtn = screen.getByRole("button", { name: "تحميل التقرير" });
+    await act(async () => {
+      fireEvent.click(downloadBtn);
+    });
+    expect(download).toHaveBeenCalledWith("router-inventory-wh-1.xlsx");
 
     // Only one pagination footer exists (inside RouterTable, not duplicated)
     expect(screen.getAllByRole("button", { name: "الصفحة السابقة" })).toHaveLength(1);
@@ -281,5 +371,54 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       enabled: true,
     });
     expect(screen.getByText("سجل عهدة حقيقي من الحاوية")).toBeTruthy();
+  });
+
+  it("surfaces mid-job polling error instead of spinning and retries polling without re-enqueuing", async () => {
+    authState.user = {
+      id: "admin-1",
+      email: "admin@example.invalid",
+      role: Role.ADMIN,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    const exportRouters = vi.fn().mockResolvedValue("job-rtr-err");
+    const retryPolling = vi.fn();
+
+    vi.mocked(useReportJobsModule.useRouterExport).mockReturnValue({
+      jobId: "job-rtr-err",
+      job: {
+        id: "job-rtr-err",
+        status: "RUNNING",
+        downloadUrl: null,
+        error: null,
+      },
+      status: "RUNNING",
+      isAdmin: true,
+      isExporting: false,
+      isDownloading: false,
+      downloadError: null,
+      isCompleted: false,
+      isFailed: false,
+      isTimedOut: false,
+      error: "Job not found or has expired.",
+      exportRouters,
+      download: vi.fn(),
+      retryPolling,
+      reset: vi.fn(),
+    });
+
+    render(<RoutersPreviewPage />);
+
+    expect(screen.getByText("فشل تجهيز التقرير (FAILED)")).toBeTruthy();
+    expect(screen.getByText("Job not found or has expired.")).toBeTruthy();
+
+    const retryBtn = screen.getByRole("button", { name: /إعادة المحاولة/ });
+    await act(async () => {
+      fireEvent.click(retryBtn);
+    });
+
+    expect(retryPolling).toHaveBeenCalledTimes(1);
+    expect(exportRouters).not.toHaveBeenCalled();
   });
 });

@@ -71,13 +71,24 @@ describe("CSV Validator Utilities", () => {
     });
 
     it("rejects rows with unclosed quotes communicating parser limitation", async () => {
-      const malformedContent = 'address,notes\n192.168.1.1,"unclosed quote notes\n192.168.1.2,Valid';
+      const malformedContent =
+        'address,notes\n192.168.1.1,"unclosed quote notes\n192.168.1.2,Valid';
       const file = new File([malformedContent], "malformed.csv", { type: "text/csv" });
 
       const result = await validateCsvFile(file);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toContain("unclosed quotes");
+    });
+
+    it("rejects rows with quoted commas communicating parser limitation", async () => {
+      const quotedCommaContent = 'address,notes\n192.168.1.1,"Office, Floor 2"';
+      const file = new File([quotedCommaContent], "quoted-comma.csv", { type: "text/csv" });
+
+      const result = await validateCsvFile(file, { requiredHeaders: ["address"] });
+
+      expect(result.isValid).toBe(false);
+      expect(result.error).toContain("comma inside quotes");
     });
 
     it("rejects non-csv file extensions", async () => {
