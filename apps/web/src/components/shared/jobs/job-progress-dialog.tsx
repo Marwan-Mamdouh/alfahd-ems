@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
-import { Loader2, Download, AlertCircle, CheckCircle2, Upload } from "lucide-react";
+import {
+  Loader2,
+  Download,
+  AlertCircle,
+  CheckCircle2,
+  Upload,
+  Clock,
+  RotateCw,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,10 +21,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Role } from "@alfahd/types";
 import { useAuthStore } from "@/core/auth/auth.store";
+import { ENDPOINTS } from "@/core/api/endpoints";
 import { CsvDropzone } from "@/components/shared/csv/csv-dropzone";
 import { ImportSummary } from "@/components/shared/csv/import-summary";
 import { useJobPolling } from "@/core/query/use-job-polling";
-import { uploadCsvFile, downloadReportFile } from "@/core/api/jobs";
+import {
+  uploadCsvFile,
+  downloadReportFile,
+  fetchJobStatus,
+  fetchIpImportStatus,
+} from "@/core/api/jobs";
 import type { JobStatusResponseDto } from "@/core/api/types";
 
 export type JobDialogMode = "import" | "export";
@@ -31,6 +45,7 @@ export interface JobProgressDialogProps {
   requiredCsvHeaders?: string[];
   initialJobId?: string | null;
   downloadFilename?: string;
+  fetchStatusFn?: (jobId: string, signal?: AbortSignal) => Promise<JobStatusResponseDto>;
   onJobComplete?: (job: JobStatusResponseDto) => void;
 }
 
@@ -44,12 +59,14 @@ export function JobProgressDialog({
   requiredCsvHeaders,
   initialJobId = null,
   downloadFilename = "report.xlsx",
+  fetchStatusFn,
   onJobComplete,
 }: JobProgressDialogProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedJobId, setUploadedJobId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
   const authUser = useAuthStore((s) => s.user);
@@ -58,24 +75,34 @@ export function JobProgressDialog({
 
   const activeJobId = uploadedJobId ?? initialJobId;
 
+  const resolvedFetchStatusFn =
+    fetchStatusFn ??
+    (uploadEndpoint === ENDPOINTS.ipAddresses.import ||
+    uploadEndpoint?.endsWith("/ip-addresses/import")
+      ? fetchIpImportStatus
+      : fetchJobStatus);
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setSelectedFile(null);
       setUploadedJobId(null);
       setIsSubmitting(false);
       setSubmitError(null);
+      setDownloadError(null);
       setIsDownloading(false);
     }
     onOpenChange(nextOpen);
   };
 
-  const { job, status, isPolling, isCompleted, isFailed, error } = useJobPolling({
-    jobId: activeJobId,
-    enabled: open && Boolean(activeJobId),
-    onSuccess: (completedJob) => {
-      onJobComplete?.(completedJob);
-    },
-  });
+  const { job, status, isPolling, isCompleted, isFailed, isTimedOut, error, retryPolling } =
+    useJobPolling({
+      jobId: activeJobId,
+      enabled: open && Boolean(activeJobId),
+      fetchStatusFn: resolvedFetchStatusFn,
+      onSuccess: (completedJob) => {
+        onJobComplete?.(completedJob);
+      },
+    });
 
   const handleStartUpload = async () => {
     if (!selectedFile || !uploadEndpoint) return;
@@ -101,12 +128,14 @@ export function JobProgressDialog({
   };
 
   const handleDownload = async () => {
-    if (!activeJobId) return;
+    const target = job?.downloadUrl || activeJobId;
+    if (!target) return;
     try {
       setIsDownloading(true);
-      await downloadReportFile(activeJobId, downloadFilename);
+      setDownloadError(null);
+      await downloadReportFile(target, downloadFilename);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Download failed");
+      setDownloadError(err instanceof Error ? err.message : "Download failed");
     } finally {
       setIsDownloading(false);
     }
@@ -116,7 +145,10 @@ export function JobProgressDialog({
     setSelectedFile(null);
     setUploadedJobId(null);
     setSubmitError(null);
+    setDownloadError(null);
   };
+
+  const showPollingError = Boolean(error) && !isPolling && !isCompleted && !isFailed && !isTimedOut;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -177,6 +209,57 @@ export function JobProgressDialog({
             </div>
           )}
 
+          {/* STEP 2.5: Polling Timeout / Recoverable Polling Error */}
+          {isTimedOut && (
+            <div
+              className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 text-sm space-y-3 text-amber-900 dark:text-amber-200"
+              data-testid="job-timeout-state"
+            >
+              <div className="flex items-center gap-2 font-medium">
+                <Clock className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>{error}</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={retryPolling}
+                className="gap-2"
+                data-testid="retry-polling-btn"
+              >
+                <RotateCw className="size-3.5" />
+                <span>Retry Status Check</span>
+              </Button>
+            </div>
+          )}
+
+          {showPollingError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive space-y-3"
+              data-testid="job-polling-error-state"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="size-5 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-semibold">Unable to check job status</p>
+                  <p className="text-xs text-destructive/90">{error}</p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={retryPolling}
+                className="gap-2"
+                data-testid="retry-polling-error-btn"
+              >
+                <RotateCw className="size-3.5" />
+                <span>Retry Status Check</span>
+              </Button>
+            </div>
+          )}
+
           {/* STEP 3: Job Completed */}
           {isCompleted && (
             <div className="space-y-4" data-testid="job-completed-state">
@@ -190,11 +273,7 @@ export function JobProgressDialog({
               </div>
 
               {mode === "import" && job && (
-                <ImportSummary
-                  inserted={job.inserted}
-                  skipped={job.skipped}
-                  errors={job.errors}
-                />
+                <ImportSummary inserted={job.inserted} skipped={job.skipped} errors={job.errors} />
               )}
 
               {mode === "export" && (
@@ -216,6 +295,16 @@ export function JobProgressDialog({
                     )}
                     <span>Download Report (.xlsx)</span>
                   </Button>
+                  {downloadError && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 p-2.5 text-xs text-destructive rounded-lg bg-destructive/10 border border-destructive/20 w-full text-left"
+                      data-testid="job-download-error"
+                    >
+                      <AlertCircle className="size-4 shrink-0" />
+                      <span>{downloadError}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -230,7 +319,9 @@ export function JobProgressDialog({
               <AlertCircle className="size-5 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="font-semibold">Operation failed</p>
-                <p className="text-xs text-destructive/90">{error || "The background job encountered an error."}</p>
+                <p className="text-xs text-destructive/90">
+                  {error || "The background job encountered an error."}
+                </p>
               </div>
             </div>
           )}
@@ -260,7 +351,11 @@ export function JobProgressDialog({
             </Button>
           )}
 
-          {(isCompleted || isFailed || (!activeJobId && mode === "import")) && (
+          {(isCompleted ||
+            isFailed ||
+            isTimedOut ||
+            showPollingError ||
+            (!activeJobId && mode === "import")) && (
             <Button
               type="button"
               variant="outline"

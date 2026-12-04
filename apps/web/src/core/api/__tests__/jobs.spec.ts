@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import axios, { type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { api } from "../axios-instance";
 import {
   fetchJobStatus,
@@ -8,6 +8,7 @@ import {
   enqueueRouterExport,
   uploadIpCsvFile,
   downloadReportFile,
+  isApprovedExternalDownloadUrl,
   parseContentDispositionFilename,
 } from "../jobs";
 import type { JobStatusResponseDto } from "../types";
@@ -229,9 +230,138 @@ describe("Jobs API Client Functions", () => {
 
       await downloadReportFile(externalUrl, "external-report.xlsx");
 
-      // Verifies axios.get was called directly rather than through the authenticated api instance
-      expect(axiosGetSpy).toHaveBeenCalledWith(externalUrl, { responseType: "blob" });
+      // Verifies axios.get was called directly without credentials rather than through the authenticated api instance
+      expect(axiosGetSpy).toHaveBeenCalledWith(externalUrl, {
+        responseType: "blob",
+        withCredentials: false,
+      });
       expect(mockAnchor.download).toBe("external-report.xlsx");
+    });
+
+    it("rejects unapproved external origins without dispatching any network request", async () => {
+      const axiosGetSpy = vi.spyOn(axios, "get");
+      const apiGetSpy = vi.spyOn(api, "get");
+
+      await expect(
+        downloadReportFile("https://evil.example.com/malicious.xlsx", "report.xlsx")
+      ).rejects.toThrow("Blocked download from unapproved external origin");
+      await expect(
+        downloadReportFile("http://res.cloudinary.com/insecure.xlsx", "report.xlsx")
+      ).rejects.toThrow("Blocked download from unapproved external origin");
+      await expect(downloadReportFile("javascript:alert(1)", "report.xlsx")).rejects.toThrow(
+        "Blocked download from unapproved external origin"
+      );
+
+      expect(axiosGetSpy).not.toHaveBeenCalled();
+      expect(apiGetSpy).not.toHaveBeenCalled();
+    });
+
+    it("maps 401/403/404 download failures and parses Blob JSON errors safely", async () => {
+      const makeAxiosError = (status: number, data?: unknown) =>
+        new AxiosError(
+          `Request failed with status code ${status}`,
+          "ERR_BAD_REQUEST",
+          {} as InternalAxiosRequestConfig,
+          {},
+          {
+            status,
+            statusText: "Error",
+            headers: {},
+            config: {} as InternalAxiosRequestConfig,
+            data,
+          }
+        );
+
+      vi.spyOn(api, "get").mockRejectedValueOnce(makeAxiosError(401));
+      await expect(downloadReportFile("job-401", "report.xlsx")).rejects.toThrow(
+        "Unauthorized: Your session has expired. Please sign in again."
+      );
+
+      vi.spyOn(api, "get").mockRejectedValueOnce(makeAxiosError(403));
+      await expect(downloadReportFile("job-403", "report.xlsx")).rejects.toThrow(
+        "Forbidden: Only administrators or the report owner can download this file."
+      );
+
+      vi.spyOn(api, "get").mockRejectedValueOnce(makeAxiosError(404));
+      await expect(downloadReportFile("job-404", "report.xlsx")).rejects.toThrow(
+        "Report file not found or has expired. Please generate a new report."
+      );
+
+      const jsonBlob = new Blob(
+        [JSON.stringify({ error: { message: "Storage backend timeout" } })],
+        {
+          type: "application/json",
+        }
+      );
+      vi.spyOn(api, "get").mockRejectedValueOnce(makeAxiosError(500, jsonBlob));
+      await expect(downloadReportFile("job-500", "report.xlsx")).rejects.toThrow(
+        "Storage backend timeout"
+      );
+    });
+
+    it("rejects empty blobs and non-Excel HTML/JSON payloads", async () => {
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
+        data: new Blob([], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      });
+
+      await expect(downloadReportFile("job-empty", "report.xlsx")).rejects.toThrow(
+        "Downloaded report file is empty."
+      );
+
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
+        data: new Blob(["<html>error</html>"], { type: "text/html" }),
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      });
+
+      await expect(downloadReportFile("job-html", "report.xlsx")).rejects.toThrow(
+        "Unexpected non-Excel response received while downloading report."
+      );
+    });
+
+    it("prefers specific caller fallback when server returns generic report.xlsx", async () => {
+      const mockBlob = new Blob(["excel-content"], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
+        data: mockBlob,
+        status: 200,
+        statusText: "OK",
+        headers: {
+          "content-disposition": 'attachment; filename="report.xlsx"',
+        },
+        config,
+      });
+
+      const mockAnchor = { href: "", download: "", click: vi.fn() };
+      vi.stubGlobal("window", {
+        URL: {
+          createObjectURL: vi.fn().mockReturnValue("blob:mock-uuid"),
+          revokeObjectURL: vi.fn(),
+        },
+      });
+      vi.stubGlobal("document", {
+        createElement: vi.fn().mockReturnValue(mockAnchor),
+        body: { appendChild: vi.fn(), removeChild: vi.fn() },
+      });
+
+      await downloadReportFile("job-generic", "router-inventory-all.xlsx");
+      expect(mockAnchor.download).toBe("router-inventory-all.xlsx");
     });
     it("uses filename from Content-Disposition header when present on server response", async () => {
       const mockBlob = new Blob(["excel-content"], {
@@ -340,7 +470,7 @@ describe("Jobs API Client Functions", () => {
 
     it("prioritizes RFC 5987 filename* over standard filename attribute", () => {
       const header =
-        'attachment; filename="ascii-fallback.xlsx"; filename*=UTF-8\'\'arabic-%D8%AA%D9%82%D8%B1%D9%8A%D8%B1.xlsx';
+        "attachment; filename=\"ascii-fallback.xlsx\"; filename*=UTF-8''arabic-%D8%AA%D9%82%D8%B1%D9%8A%D8%B1.xlsx";
       expect(parseContentDispositionFilename(header)).toBe("arabic-تقرير.xlsx");
     });
 
@@ -350,6 +480,29 @@ describe("Jobs API Client Functions", () => {
 
       const winHeader = 'attachment; filename="C:\\Windows\\System32\\calc.xlsx"';
       expect(parseContentDispositionFilename(winHeader)).toBe("calc.xlsx");
+    });
+  });
+
+  describe("isApprovedExternalDownloadUrl", () => {
+    it("allows approved HTTPS storage providers and rejects untrusted origins", () => {
+      expect(
+        isApprovedExternalDownloadUrl("https://res.cloudinary.com/demo/raw/upload/report.xlsx")
+      ).toBe(true);
+      expect(
+        isApprovedExternalDownloadUrl("https://storage.googleapis.com/alfahd/report.xlsx")
+      ).toBe(true);
+      expect(
+        isApprovedExternalDownloadUrl("https://alfahd-reports.s3.amazonaws.com/report.xlsx")
+      ).toBe(true);
+
+      expect(isApprovedExternalDownloadUrl("http://res.cloudinary.com/demo/report.xlsx")).toBe(
+        false
+      );
+      expect(isApprovedExternalDownloadUrl("https://evil.example.com/report.xlsx")).toBe(false);
+      expect(isApprovedExternalDownloadUrl("https://cloudinary.com.evil.com/report.xlsx")).toBe(
+        false
+      );
+      expect(isApprovedExternalDownloadUrl("javascript:alert(1)")).toBe(false);
     });
   });
 });
