@@ -12,6 +12,15 @@ import {
   ParseUUIDPipe,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOperation,
+  ApiParam,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { Role } from '@alfahd/types';
 import { ProductsService } from './products.service.js';
 import { CreateProductDto, UpdateProductDto, QueryProductsDto } from './dto/index.js';
@@ -54,5 +63,19 @@ export class ProductsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.productsService.remove(id);
+  }
+
+  @Post(routes.products.reactivate)
+  @Roles(Role.ADMIN)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Reactivate a deactivated product' })
+  @ApiParam({ name: 'id', description: 'Product UUID' })
+  @ApiNoContentResponse({ description: 'Product is active (reactivated or already active)' })
+  @ApiBadRequestResponse({ description: 'Invalid product UUID' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin role' })
+  @ApiNotFoundResponse({ description: 'Product not found' })
+  async reactivate(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.productsService.reactivate(id);
   }
 }

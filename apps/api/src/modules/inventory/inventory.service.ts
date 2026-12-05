@@ -61,12 +61,21 @@ export class InventoryService {
     }
   }
 
+  private assertActiveProduct(product: Product): void {
+    if (!product.isActive) {
+      throw new BadRequestException(
+        `Cannot perform stock-creating inventory operations on deactivated product "${product.name}" (${product.sku})`,
+      );
+    }
+  }
+
   async receiveInbound(
     dto: InboundStockDto,
   ): Promise<{ inventory: WarehouseInventory; movement: StockMovement }> {
     return this.repo.transaction(async (tx) => {
       const product = await this.ensureProductExists(dto.productId, tx);
       this.assertNonSerializedProduct(product);
+      this.assertActiveProduct(product);
       await this.ensureWarehouseExists(dto.warehouseId, tx);
 
       const current = await this.repo.inventory.getStock(dto.warehouseId, dto.productId, tx);
@@ -127,6 +136,7 @@ export class InventoryService {
     return this.repo.transaction(async (tx) => {
       const product = await this.ensureProductExists(dto.productId, tx);
       this.assertNonSerializedProduct(product);
+      this.assertActiveProduct(product);
       await this.ensureWarehouseExists(dto.warehouseId, tx);
       await this.repo.users.ensureActiveTechnician(dto.technicianId, tx, 'issue or return stock');
 
@@ -222,6 +232,9 @@ export class InventoryService {
 
       const current = await this.repo.inventory.getStock(dto.warehouseId, dto.productId, tx);
       const currentQty = current?.quantity ?? 0;
+      if (!product.isActive && dto.newQuantity > currentQty) {
+        this.assertActiveProduct(product);
+      }
       const delta = dto.newQuantity - currentQty;
 
       const movement: NewStockMovement = {

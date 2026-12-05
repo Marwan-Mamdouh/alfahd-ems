@@ -142,8 +142,8 @@ describe("ProductsContainer (#76)", () => {
     expect(screen.getByText(`${(32).toLocaleString("ar-EG")} صنف`)).toBeTruthy();
     expect(screen.getByText("صفحة 1 من 2 (الإجمالي: 32)")).toBeTruthy();
 
-    // Product removal stays gated by B7
-    expect(screen.queryByRole("button", { name: /تعطيل صنف/ })).toBeNull();
+    // ADMIN sees soft-deactivation actions for active products
+    expect(screen.getAllByRole("button", { name: /تعطيل صنف/ }).length).toBeGreaterThan(0);
 
     // Opening low-stock product detail displays real totalStock and low-stock badge
     fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل كابل ألياف ضوئية/ }));
@@ -351,11 +351,14 @@ describe("ProductsContainer (#76)", () => {
     expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
 
-    // Edit flow from detail view
+    // Edit flow from detail view; WAREHOUSE_STAFF still cannot deactivate or reactivate
+    expect(screen.queryByRole("button", { name: /تعطيل صنف/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل راوتر واي فاي 6/ }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /تعديل الصنف/ })).toBeTruthy();
     });
+    expect(screen.queryByRole("button", { name: /تعطيل الصنف/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /إعادة تفعيل الصنف/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /تعديل الصنف/ }));
 
     fireEvent.change(screen.getByLabelText(/اسم الصنف/), { target: { value: "راوتر محدث" } });
@@ -371,5 +374,130 @@ describe("ProductsContainer (#76)", () => {
         lowStockThreshold: 5,
       });
     });
+  });
+
+  it("allows ADMIN to deactivate (with 409 conflict surfacing) and reactivate inactive products while refreshing selectors", async () => {
+    const inactiveProduct: ProductDto = {
+      ...sampleProducts[1],
+      isActive: false,
+      totalStock: 0,
+      isLowStock: false,
+    };
+    let product2Active = true;
+    let shouldConflictOnDeactivate = true;
+    let reactivateRequestBody: unknown = "sentinel";
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      const method = config.method?.toUpperCase();
+      if (config.url === "/products" && method === "GET") {
+        const activeOnly = (config.params as { activeOnly?: boolean } | undefined)?.activeOnly;
+        const items = activeOnly
+          ? product2Active
+            ? sampleProducts
+            : [sampleProducts[0]]
+          : [sampleProducts[0], { ...inactiveProduct, isActive: product2Active }];
+        return {
+          data: { data: { items, total: items.length } },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === "/products/prod-2" && method === "GET") {
+        return {
+          data: { data: { ...inactiveProduct, isActive: product2Active } },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === "/products/prod-2" && method === "DELETE") {
+        if (shouldConflictOnDeactivate) {
+          throw makeAxiosError(
+            409,
+            "Cannot deactivate product holding active inventory (4 units in stock)",
+            config
+          );
+        }
+        product2Active = false;
+        return {
+          data: undefined,
+          status: 204,
+          statusText: "No Content",
+          headers: {},
+          config,
+        };
+      }
+      if (config.url === "/products/prod-2/reactivate" && method === "POST") {
+        reactivateRequestBody = config.data;
+        product2Active = true;
+        return {
+          data: undefined,
+          status: 204,
+          statusText: "No Content",
+          headers: {},
+          config,
+        };
+      }
+      throw new Error(`Unexpected: ${method} ${config.url}`);
+    };
+
+    renderContainer();
+
+    await waitFor(() => {
+      expect(screen.getByText("كابل ألياف ضوئية")).toBeTruthy();
+    });
+
+    // Open deactivation dialog from list and observe 409 error
+    fireEvent.click(screen.getByRole("button", { name: /تعطيل صنف كابل ألياف ضوئية/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /تأكيد التعطيل/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain("active inventory");
+    });
+
+    // Retry deactivation succeeds (204) and invalidates product, inventory, warehouse, and router caches
+    shouldConflictOnDeactivate = false;
+    const invKey = queryKeys.inventory.all;
+    const whKey = queryKeys.warehouses.all;
+    const routersKey = queryKeys.routers.all;
+    queryClient.setQueryData(invKey, { items: [] });
+    queryClient.setQueryData(whKey, { items: [] });
+    queryClient.setQueryData(routersKey, { items: [] });
+
+    fireEvent.click(screen.getByRole("button", { name: /تأكيد التعطيل/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(routersKey)?.isInvalidated).toBe(true);
+
+    // Uncheck "activeOnly" to view inactive product and reactivate it from detail view
+    fireEvent.click(screen.getByLabelText("الأصناف النشطة فقط"));
+    await waitFor(() => {
+      expect(screen.getByText("كابل ألياف ضوئية")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل كابل ألياف ضوئية/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /إعادة تفعيل الصنف/ })).toBeTruthy();
+    });
+
+    queryClient.setQueryData(invKey, { items: [] });
+    queryClient.setQueryData(whKey, { items: [] });
+    queryClient.setQueryData(routersKey, { items: [] });
+
+    fireEvent.click(screen.getByRole("button", { name: /إعادة تفعيل الصنف/ }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /تعطيل الصنف/ })).toBeTruthy();
+    });
+    expect(reactivateRequestBody).toBeUndefined();
+    expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(routersKey)?.isInvalidated).toBe(true);
   });
 });

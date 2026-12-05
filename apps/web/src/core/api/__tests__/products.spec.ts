@@ -7,6 +7,7 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  reactivateProduct,
 } from "../products";
 import type { ProductDto, CreateProductDto, UpdateProductDto } from "../types";
 
@@ -149,6 +150,30 @@ describe("Products API Client Functions", () => {
     await deleteProduct("prod-1");
     expect(capturedUrl).toBe("/products/prod-1");
     expect(capturedMethod.toLowerCase()).toBe("delete");
+  });
+
+  it("reactivateProduct calls POST /products/:id/reactivate with no body", async () => {
+    let capturedUrl = "";
+    let capturedMethod = "";
+    let capturedData: unknown = "sentinel";
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      capturedUrl = config.url ?? "";
+      capturedMethod = config.method ?? "";
+      capturedData = config.data;
+      return {
+        data: undefined,
+        status: 204,
+        statusText: "No Content",
+        headers: {},
+        config,
+      };
+    };
+
+    await reactivateProduct("prod-1");
+    expect(capturedUrl).toBe("/products/prod-1/reactivate");
+    expect(capturedMethod.toLowerCase()).toBe("post");
+    expect(capturedData).toBeUndefined();
   });
 });
 

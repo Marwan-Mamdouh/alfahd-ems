@@ -391,6 +391,14 @@ export class RoutersService {
           );
         }
 
+        // Lock product before warehouse to match create/inventory lock ordering
+        const product = await this.repo.products.findByIdForUpdate(router.productId, tx);
+        if (product && !product.isActive) {
+          throw new BadRequestException(
+            'Cannot return a router to available stock for a deactivated product; reactivate the product first',
+          );
+        }
+
         // Validate and lock destination warehouse
         const targetWh = await this.repo.warehouses.findByIdForUpdate(newWarehouseId, tx);
         if (!targetWh) {
@@ -495,21 +503,6 @@ export class RoutersService {
         newExternalLocation = null;
       }
 
-      // Lock all involved warehouses in deterministic order to prevent deadlocks
-      const warehouseIdsToLock = Array.from(
-        new Set([router.warehouseId, newWarehouseId].filter(Boolean) as string[]),
-      ).sort();
-
-      for (const whId of warehouseIdsToLock) {
-        const wh = await this.repo.warehouses.findByIdForUpdate(whId, tx);
-        if (!wh) {
-          throw new NotFoundException(`Warehouse with ID "${whId}" was not found`);
-        }
-        if (whId === newWarehouseId && !wh.isActive) {
-          throw new BadRequestException('Cannot place router in a deactivated warehouse');
-        }
-      }
-
       // Usable contribution rule (Contract §5.1):
       // A serialized router contributes exactly one usable unit to warehouse W iff:
       // 1. Lifecycle is AVAILABLE
@@ -529,6 +522,31 @@ export class RoutersService {
         Boolean(newWarehouseId)
           ? newWarehouseId
           : null;
+
+      // Lock product before warehouses when restoring serviceability into usable stock
+      if (!oldUsableWarehouseId && newUsableWarehouseId) {
+        const product = await this.repo.products.findByIdForUpdate(router.productId, tx);
+        if (product && !product.isActive) {
+          throw new BadRequestException(
+            'Cannot restore a router to serviceable warehouse stock for a deactivated product; reactivate the product first',
+          );
+        }
+      }
+
+      // Lock all involved warehouses in deterministic order to prevent deadlocks
+      const warehouseIdsToLock = Array.from(
+        new Set([router.warehouseId, newWarehouseId].filter(Boolean) as string[]),
+      ).sort();
+
+      for (const whId of warehouseIdsToLock) {
+        const wh = await this.repo.warehouses.findByIdForUpdate(whId, tx);
+        if (!wh) {
+          throw new NotFoundException(`Warehouse with ID "${whId}" was not found`);
+        }
+        if (whId === newWarehouseId && !wh.isActive) {
+          throw new BadRequestException('Cannot place router in a deactivated warehouse');
+        }
+      }
 
       // Record condition and location audit history
       await this.repo.routers.createConditionHistory(

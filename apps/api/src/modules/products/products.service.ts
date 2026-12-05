@@ -95,7 +95,7 @@ export class ProductsService {
 
   async remove(id: string): Promise<void> {
     return this.repo.transaction(async (tx) => {
-      const existing = await this.repo.products.findById(id);
+      const existing = await this.repo.products.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`Product with ID "${id}" was not found`);
       }
@@ -107,7 +107,24 @@ export class ProductsService {
         );
       }
 
-      await this.repo.products.softDeactivate(id, tx);
+      if (existing.isActive) {
+        await this.repo.products.softDeactivate(id, tx);
+      }
+    });
+  }
+
+  async reactivate(id: string): Promise<void> {
+    return this.repo.transaction(async (tx) => {
+      const existing = await this.repo.products.findByIdForUpdate(id, tx);
+      if (!existing) {
+        throw new NotFoundException(`Product with ID "${id}" was not found`);
+      }
+
+      if (existing.isActive) {
+        return;
+      }
+
+      await this.repo.products.softReactivate(id, tx);
     });
   }
 }

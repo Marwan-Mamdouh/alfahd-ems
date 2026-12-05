@@ -41,6 +41,7 @@ describe('InventoryService', () => {
     name: 'Drop Cable 1-Core',
     sku: 'CAB-DROP-1C',
     lowStockThreshold: 10,
+    isActive: true,
   };
 
   const mockInventory: WarehouseInventory = {
@@ -556,6 +557,74 @@ describe('InventoryService', () => {
           notes: 'Trying to zero out box with 5 registered routers',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('Protection of deactivated products against stock-creating writes', () => {
+    const inactiveProduct = {
+      ...mockProduct,
+      isActive: false,
+    };
+
+    beforeEach(() => {
+      mockWarehousesRepo.findById.mockResolvedValue(mockWarehouse);
+      mockProductsRepo.findById.mockResolvedValue(inactiveProduct);
+    });
+
+    it('rejects receiveInbound on deactivated product with BadRequestException', async () => {
+      await expect(
+        service.receiveInbound({
+          warehouseId: mockWarehouseId,
+          productId: mockProductId,
+          quantity: 10,
+          supplierName: 'El-Sewedy',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockInventoryRepo.recordMovementInTransaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects receiveReturn on deactivated product with BadRequestException', async () => {
+      await expect(
+        service.receiveReturn({
+          warehouseId: mockWarehouseId,
+          productId: mockProductId,
+          quantity: 5,
+          technicianId: mockTechId,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockInventoryRepo.recordMovementInTransaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects upward adjustStock on deactivated product with BadRequestException', async () => {
+      mockInventoryRepo.getStock.mockResolvedValue({ ...mockInventory, quantity: 10 });
+
+      await expect(
+        service.adjustStock({
+          warehouseId: mockWarehouseId,
+          productId: mockProductId,
+          newQuantity: 25,
+          notes: 'Trying to increase stock on deactivated product',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockInventoryRepo.recordMovementInTransaction).not.toHaveBeenCalled();
+    });
+
+    it('allows downward or equal adjustStock cleanup on deactivated product', async () => {
+      mockInventoryRepo.getStock.mockResolvedValue({ ...mockInventory, quantity: 10 });
+      mockInventoryRepo.recordMovementInTransaction.mockResolvedValue({
+        inventory: { ...mockInventory, quantity: 0 },
+        movement: { ...mockStockMovement, movementType: 'ADJUSTMENT', quantity: -10 },
+      });
+
+      const result = await service.adjustStock({
+        warehouseId: mockWarehouseId,
+        productId: mockProductId,
+        newQuantity: 0,
+        notes: 'Cleaning up legacy stock before archival',
+      });
+
+      expect(result.inventory.quantity).toBe(0);
+      expect(mockInventoryRepo.recordMovementInTransaction).toHaveBeenCalledTimes(1);
     });
   });
 });

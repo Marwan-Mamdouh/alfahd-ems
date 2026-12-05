@@ -161,6 +161,7 @@ describe('RoutersService', () => {
     mockUsersRepo.findById.mockResolvedValue(mockTechnicianUser);
     mockUsersRepo.findByIdForUpdate.mockResolvedValue(mockTechnicianUser);
 
+    mockProductsRepo.findById.mockResolvedValue(mockProduct);
     mockProductsRepo.findByIdForUpdate.mockImplementation((id: string) =>
       mockProductsRepo.findById(id),
     );
@@ -1659,6 +1660,79 @@ describe('RoutersService', () => {
 
       await expect(service.getStatusHistory('non-existent-id')).rejects.toThrow(NotFoundException);
       expect(mockRoutersRepo.findStatusHistory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Inactive product stock-restoring transition guards', () => {
+    it('rejects transition to AVAILABLE for a deactivated product', async () => {
+      const returnedRouter = { ...mockRouter, status: 'RETURNED' as const };
+      mockRoutersRepo.findByIdForUpdate.mockResolvedValue(returnedRouter);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue({ ...mockProduct, isActive: false });
+
+      await expect(
+        service.transition(
+          mockRouter.id,
+          {
+            status: 'AVAILABLE',
+            reason: 'Inspection passed',
+            targetWarehouseId: mockWarehouse.id,
+          },
+          'admin-id',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockInventoryRepo.recordMovementWithDelta).not.toHaveBeenCalled();
+      expect(mockRoutersRepo.updateRouter).not.toHaveBeenCalled();
+    });
+
+    it('allows terminal transition to DECOMMISSIONED even when product is deactivated', async () => {
+      const damagedRouter = { ...mockRouter, status: 'DAMAGED' as const };
+      mockRoutersRepo.findByIdForUpdate.mockResolvedValue(damagedRouter);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue({ ...mockProduct, isActive: false });
+      mockRoutersRepo.releaseActiveAssignment.mockResolvedValue(null);
+      mockRoutersRepo.updateRouter.mockResolvedValue({
+        ...damagedRouter,
+        status: 'DECOMMISSIONED',
+      });
+      mockRoutersRepo.createStatusHistory.mockResolvedValue(mockStatusHistory);
+      mockRoutersRepo.findActiveAssignment.mockResolvedValue(null);
+
+      const result = await service.transition(
+        mockRouter.id,
+        {
+          status: 'DECOMMISSIONED',
+          reason: 'End of life retirement',
+        },
+        'admin-id',
+      );
+
+      expect(result.status).toBe('DECOMMISSIONED');
+      expect(mockRoutersRepo.updateRouter).toHaveBeenCalled();
+    });
+
+    it('rejects updateCondition restoring SERVICEABLE warehouse stock for a deactivated product', async () => {
+      const damagedRouter = {
+        ...mockRouter,
+        status: 'AVAILABLE' as const,
+        physicalCondition: 'DAMAGED' as const,
+      };
+      mockRoutersRepo.findByIdForUpdate.mockResolvedValue(damagedRouter);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue({ ...mockProduct, isActive: false });
+
+      await expect(
+        service.updateCondition(
+          mockRouter.id,
+          {
+            physicalCondition: 'SERVICEABLE',
+            reason: 'Repaired and ready for stock',
+            warehouseId: mockWarehouse.id,
+          },
+          'admin-id',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockInventoryRepo.recordMovementWithDelta).not.toHaveBeenCalled();
+      expect(mockRoutersRepo.updateRouter).not.toHaveBeenCalled();
     });
   });
 });

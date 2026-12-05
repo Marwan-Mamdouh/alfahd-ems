@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  Archive,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
 } from "lucide-react";
 
@@ -19,12 +21,15 @@ import {
   useProduct,
   useCreateProduct,
   useUpdateProduct,
+  useDeleteProduct,
+  useReactivateProduct,
   extractErrorMessage,
 } from "@/core/query/use-products";
 import type { CreateProductDto, UpdateProductDto } from "@/core/api/types";
 
 import { InventoryItemsTable } from "./inventory-items-table";
 import { InventoryItemForm } from "./inventory-item-form";
+import { ProductDeactivateDialog } from "./product-deactivate-dialog";
 import type { InventoryItemFormValues, InventoryItemRow } from "./types";
 
 type ProductsViewMode = "list" | "create" | "edit" | "detail";
@@ -50,9 +55,13 @@ export function ProductsContainer() {
   );
   const canCreate = capabilities.create;
   const canEdit = capabilities.edit;
+  const canDeactivate = capabilities.deactivate;
+  const canReactivate = capabilities.reactivate;
 
   const [viewMode, setViewMode] = useState<ProductsViewMode>("list");
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [deactivatingItem, setDeactivatingItem] = useState<InventoryItemRow | null>(null);
+  const [reactivateError, setReactivateError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [isLowStock, setIsLowStock] = useState(false);
@@ -91,6 +100,8 @@ export function ProductsContainer() {
 
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
+  const deleteMutation = useDeleteProduct();
+  const reactivateMutation = useReactivateProduct();
 
   const items: InventoryItemRow[] = useMemo(
     () =>
@@ -159,7 +170,25 @@ export function ProductsContainer() {
 
   function handleBackToList() {
     setSelectedProductId(null);
+    setReactivateError(null);
     setViewMode("list");
+  }
+
+  async function handleDeactivateConfirm(item: InventoryItemRow) {
+    try {
+      await deleteMutation.mutateAsync(item.id);
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, "تعذر تعطيل الصنف."));
+    }
+  }
+
+  async function handleReactivate(id: string) {
+    setReactivateError(null);
+    try {
+      await reactivateMutation.mutateAsync(id);
+    } catch (err) {
+      setReactivateError(extractErrorMessage(err, "تعذر إعادة تفعيل الصنف."));
+    }
   }
 
   async function handleCreateSubmit(values: InventoryItemFormValues) {
@@ -279,7 +308,6 @@ export function ProductsContainer() {
           </div>
 
           <section className="rounded-2xl border bg-card p-5 shadow-sm">
-            {/* Product removal remains gated by B7 (#81) */}
             <InventoryItemsTable
               items={items}
               isLoading={isLoading}
@@ -288,10 +316,12 @@ export function ProductsContainer() {
                 void refetch();
               }}
               onItemClick={(item) => {
+                setReactivateError(null);
                 setSelectedProductId(item.id);
                 setViewMode("detail");
               }}
-              canDeactivate={false}
+              onDeactivate={canDeactivate ? (item) => setDeactivatingItem(item) : undefined}
+              canDeactivate={canDeactivate}
             />
 
             {total > 0 && (
@@ -361,17 +391,53 @@ export function ProductsContainer() {
               العودة للقائمة
             </button>
 
-            {canEdit && activeProduct && (
-              <button
-                type="button"
-                onClick={() => setViewMode("edit")}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
-              >
-                <Pencil className="h-4 w-4" />
-                تعديل الصنف
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {canEdit && activeProduct && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode("edit")}
+                  className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+                >
+                  <Pencil className="h-4 w-4" />
+                  تعديل الصنف
+                </button>
+              )}
+
+              {canDeactivate && activeProduct && activeProduct.isActive !== false && (
+                <button
+                  type="button"
+                  onClick={() => setDeactivatingItem(activeProduct)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50"
+                >
+                  <Archive className="h-4 w-4" />
+                  تعطيل الصنف
+                </button>
+              )}
+
+              {canReactivate && activeProduct && activeProduct.isActive === false && (
+                <button
+                  type="button"
+                  disabled={reactivateMutation.isPending}
+                  onClick={() => {
+                    void handleReactivate(activeProduct.id);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  {reactivateMutation.isPending ? "جاري إعادة التفعيل..." : "إعادة تفعيل الصنف"}
+                </button>
+              )}
+            </div>
           </div>
+
+          {reactivateError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            >
+              {reactivateError}
+            </div>
+          )}
 
           {detailError && (
             <div
@@ -453,6 +519,15 @@ export function ProductsContainer() {
             </div>
           ) : null}
         </section>
+      )}
+      {deactivatingItem && (
+        <ProductDeactivateDialog
+          item={deactivatingItem}
+          isOpen={Boolean(deactivatingItem)}
+          onClose={() => setDeactivatingItem(null)}
+          onConfirm={handleDeactivateConfirm}
+          isSubmitting={deleteMutation.isPending}
+        />
       )}
     </div>
   );

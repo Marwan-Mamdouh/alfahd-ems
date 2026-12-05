@@ -7,6 +7,7 @@ import {
   fetchProducts,
   fetchProductById,
   createProduct,
+  reactivateProduct,
 } from "@/core/api/products";
 import type { ProductDto, CreateProductDto } from "@/core/api/types";
 
@@ -130,6 +131,47 @@ describe("Products React Query Integration", () => {
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+  });
+
+  it("invalidates products, detail, inventory, warehouses, and routers caches on reactivation", async () => {
+    const listKey = queryKeys.products.list();
+    const detailKey = queryKeys.products.detail("prod-1");
+    const invKey = queryKeys.inventory.all;
+    const whKey = queryKeys.warehouses.all;
+    const routersKey = queryKeys.routers.all;
+
+    queryClient.setQueryData(listKey, { items: [mockProduct], total: 1 });
+    queryClient.setQueryData(detailKey, { ...mockProduct, isActive: false });
+    queryClient.setQueryData(invKey, { items: [] });
+    queryClient.setQueryData(whKey, { items: [] });
+    queryClient.setQueryData(routersKey, { items: [] });
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      return {
+        data: undefined,
+        status: 204,
+        statusText: "No Content",
+        headers: {},
+        config,
+      };
+    };
+
+    await reactivateProduct("prod-1");
+
+    // Mimic useReactivateProduct onSuccess:
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.products.detail("prod-1") }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+    ]);
+
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(routersKey)?.isInvalidated).toBe(true);
   });
 });
 

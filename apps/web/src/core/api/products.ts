@@ -107,4 +107,11 @@ export async function deleteProduct(id: string): Promise<void> {
   await api.delete(ENDPOINTS.products.byId(id));
 }
 
+/**
+ * Reactivate a deactivated product (ADMIN only).
+ */
+export async function reactivateProduct(id: string): Promise<void> {
+  await api.post(ENDPOINTS.products.reactivate(id));
+}
+
 
