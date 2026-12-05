@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
 import { eq, and, desc, count, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../../../database/schema/index.js';
 import {
@@ -39,11 +40,30 @@ export interface InventoryItemWithDetails extends WarehouseInventory {
     model: string;
     category: string;
     lowStockThreshold: number;
+    isSerialized: boolean;
   };
   warehouse: {
     id: string;
     name: string;
   };
+}
+
+export interface StockMovementWithDetails extends StockMovement {
+  responsibleUserName: string | null;
+  technicianName: string | null;
+  product?: {
+    id: string;
+    name: string;
+    sku: string;
+  };
+  warehouse?: {
+    id: string;
+    name: string;
+  };
+}
+
+function normalizeOptionalName(name: string | null | undefined): string | null {
+  return name?.trim() || null;
 }
 
 @Injectable()
@@ -125,6 +145,7 @@ export class InventoryRepository extends BaseRepository<
             model: schema.products.model,
             category: schema.products.category,
             lowStockThreshold: schema.products.lowStockThreshold,
+            isSerialized: schema.products.isSerialized,
           },
           warehouse: {
             id: schema.warehouses.id,
@@ -378,9 +399,51 @@ export class InventoryRepository extends BaseRepository<
     return this.db.transaction(run);
   }
 
+  private mapMovementRow(row: {
+    movement: StockMovement;
+    responsibleUserName: string | null;
+    technicianName: string | null;
+    product: { id: string; name: string; sku: string } | null;
+    warehouse: { id: string; name: string } | null;
+  }): StockMovementWithDetails {
+    return {
+      ...row.movement,
+      responsibleUserName: normalizeOptionalName(row.responsibleUserName),
+      technicianName: normalizeOptionalName(row.technicianName),
+      ...(row.product ? { product: row.product } : {}),
+      ...(row.warehouse ? { warehouse: row.warehouse } : {}),
+    };
+  }
+
+  private buildMovementSelectQuery() {
+    const responsibleUser = alias(schema.users, 'responsible_user');
+    const technicianUser = alias(schema.users, 'technician_user');
+
+    return this.db
+      .select({
+        movement: schema.stockMovements,
+        responsibleUserName: responsibleUser.name,
+        technicianName: technicianUser.name,
+        product: {
+          id: schema.products.id,
+          name: schema.products.name,
+          sku: schema.products.sku,
+        },
+        warehouse: {
+          id: schema.warehouses.id,
+          name: schema.warehouses.name,
+        },
+      })
+      .from(schema.stockMovements)
+      .leftJoin(responsibleUser, eq(schema.stockMovements.responsibleUserId, responsibleUser.id))
+      .leftJoin(technicianUser, eq(schema.stockMovements.technicianId, technicianUser.id))
+      .leftJoin(schema.products, eq(schema.stockMovements.productId, schema.products.id))
+      .leftJoin(schema.warehouses, eq(schema.stockMovements.warehouseId, schema.warehouses.id));
+  }
+
   async findManyMovements(
     params: QueryStockMovementsParams,
-  ): Promise<{ items: StockMovement[]; total: number }> {
+  ): Promise<{ items: StockMovementWithDetails[]; total: number }> {
     const conditions: (SQL | undefined)[] = [];
     if (params.warehouseId) {
       conditions.push(eq(schema.stockMovements.warehouseId, params.warehouseId));
@@ -397,10 +460,8 @@ export class InventoryRepository extends BaseRepository<
 
     const whereClause = conditions.length ? and(...conditions) : undefined;
 
-    const [items, [{ total }]] = await Promise.all([
-      this.db
-        .select()
-        .from(schema.stockMovements)
+    const [rows, [{ total }]] = await Promise.all([
+      this.buildMovementSelectQuery()
         .where(whereClause)
         .orderBy(desc(schema.stockMovements.createdAt))
         .limit(params.limit)
@@ -408,16 +469,17 @@ export class InventoryRepository extends BaseRepository<
       this.db.select({ total: count() }).from(schema.stockMovements).where(whereClause),
     ]);
 
-    return { items, total: Number(total) };
+    return {
+      items: rows.map((row) => this.mapMovementRow(row)),
+      total: Number(total),
+    };
   }
 
-  async findMovementById(id: string): Promise<StockMovement | undefined> {
-    const [movement] = await this.db
-      .select()
-      .from(schema.stockMovements)
+  async findMovementById(id: string): Promise<StockMovementWithDetails | undefined> {
+    const [row] = await this.buildMovementSelectQuery()
       .where(eq(schema.stockMovements.id, id))
       .limit(1);
 
-    return movement;
+    return row ? this.mapMovementRow(row) : undefined;
   }
 }

@@ -253,11 +253,12 @@ export function WarehousesContainer() {
     () =>
       rawMovements.map((m) => ({
         id: m.id,
-        itemName: productNameById.get(m.productId) ?? m.productId,
+        itemName: m.product?.name ?? productNameById.get(m.productId) ?? m.productId,
         type: m.movementType,
         quantity: m.quantity,
         createdAt: m.createdAt,
-        performedBy: staffNameById.get(m.responsibleUserId) ?? null,
+        performedBy:
+          m.responsibleUserName?.trim() || staffNameById.get(m.responsibleUserId) || null,
       })),
     [rawMovements, productNameById, staffNameById]
   );
