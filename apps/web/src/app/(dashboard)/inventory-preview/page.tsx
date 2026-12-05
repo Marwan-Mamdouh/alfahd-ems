@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowLeftRight,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Package,
   PackagePlus,
@@ -17,14 +19,20 @@ import {
 
 import { RoleGuard } from "@/core/auth/guards";
 import { useAuthStore } from "@/core/auth/auth.store";
+import {
+  getInventoryCapabilities,
+  getProductCapabilities,
+} from "@/core/permissions/permissions";
 import { useTechniciansLookup } from "@/core/query/use-employee-lookup";
 import {
   useProducts,
+  useAllProducts,
   useCreateProduct,
   useUpdateProduct,
   useDeleteProduct,
 } from "@/core/query/use-products";
-import { useWarehouses } from "@/core/query/use-warehouses";
+import { useAllWarehouses } from "@/core/query/use-warehouses";
+import type { StockMovementType } from "@alfahd/types";
 import {
   useInventoryStock,
   useInventoryMovements,
@@ -54,6 +62,8 @@ import type {
 
 type InventoryTab = "items" | "stocks" | "movements";
 type PageMode = "overview" | "create-item" | "edit-item" | "movement";
+
+const PAGE_SIZE = 20;
 
 const TAB_OPTIONS: {
   value: InventoryTab;
@@ -86,47 +96,150 @@ function getStockStatus(stock: InventoryStockRow) {
   return "available";
 }
 
+interface PaginationFooterProps {
+  page: number;
+  totalPages: number;
+  total: number;
+  isDisabled?: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}
+
+function PaginationFooter({
+  page,
+  totalPages,
+  total,
+  isDisabled = false,
+  onPrevious,
+  onNext,
+}: PaginationFooterProps) {
+  if (total <= 0) return null;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
+      <span className="text-muted-foreground">
+        صفحة {page} من {Math.max(1, totalPages)} (إجمالي {total})
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={page <= 1 || isDisabled}
+          onClick={onPrevious}
+          className="inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <ChevronRight className="h-4 w-4" />
+          السابق
+        </button>
+        <button
+          type="button"
+          disabled={page >= totalPages || isDisabled}
+          onClick={onNext}
+          className="inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          التالي
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function InventoryPreviewContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
+  const productCapabilities = useMemo(
+    () => getProductCapabilities(userRole),
+    [userRole]
+  );
+  const inventoryCapabilities = useMemo(
+    () => getInventoryCapabilities(userRole),
+    [userRole]
+  );
+
+  const [activeTab, setActiveTab] = useState<InventoryTab>("items");
+  const [pageMode, setPageMode] = useState<PageMode>("overview");
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [warehouseFilter, setWarehouseFilter] = useState("all");
+  const [movementTypeFilter, setMovementTypeFilter] = useState("all");
+  const [stockPage, setStockPage] = useState(1);
+  const [movementsPage, setMovementsPage] = useState(1);
+
+  const [notification, setNotification] = useState<string | null>(null);
 
   // Live queries
   const {
     products: liveProducts,
+    total: productsTotal,
     isLoading: isProductsLoading,
     error: productsError,
     refetch: refetchProducts,
   } = useProducts();
+  const { products: activeCatalogProducts } = useAllProducts({
+    activeOnly: true,
+  });
   const createProductMutation = useCreateProduct();
   const updateProductMutation = useUpdateProduct();
   const deleteProductMutation = useDeleteProduct();
 
   const [deactivatingItem, setDeactivatingItem] = useState<InventoryItemRow | null>(null);
 
-  const { warehouses: liveWarehouses } = useWarehouses();
+  const { warehouses: allWarehouses } = useAllWarehouses();
+  const { warehouses: activeWarehouseDtos } = useAllWarehouses({
+    activeOnly: true,
+  });
   const activeWarehouses = useMemo(() => {
-    return liveWarehouses
-      .filter((w) => w.isActive)
-      .map((w) => ({ id: w.id, name: w.name }));
-  }, [liveWarehouses]);
+    return activeWarehouseDtos.map((w) => ({ id: w.id, name: w.name }));
+  }, [activeWarehouseDtos]);
 
-  const { technicians: lookupTechnicians } = useTechniciansLookup();
+  const { technicians: lookupTechnicians } = useTechniciansLookup(undefined, {
+    enabled: inventoryCapabilities.move,
+  });
   const activeTechnicians = lookupTechnicians;
+
+  const stockQueryParams = useMemo(
+    () => ({
+      warehouseId: warehouseFilter !== "all" ? warehouseFilter : undefined,
+      limit: PAGE_SIZE,
+      offset: (stockPage - 1) * PAGE_SIZE,
+    }),
+    [warehouseFilter, stockPage]
+  );
 
   const {
     stockItems: liveStocks,
+    total: stocksTotal,
+    totalPages: stocksTotalPages,
     isLoading: isStocksLoading,
+    isPlaceholderData: isStocksPlaceholderData,
     error: stocksError,
     refetch: refetchStocks,
-  } = useInventoryStock();
+  } = useInventoryStock(stockQueryParams);
+
+  const movementsQueryParams = useMemo(
+    () => ({
+      warehouseId: warehouseFilter !== "all" ? warehouseFilter : undefined,
+      movementType:
+        movementTypeFilter !== "all"
+          ? (movementTypeFilter as StockMovementType)
+          : undefined,
+      limit: PAGE_SIZE,
+      offset: (movementsPage - 1) * PAGE_SIZE,
+    }),
+    [warehouseFilter, movementTypeFilter, movementsPage]
+  );
 
   const {
     movements: liveMovements,
+    total: movementsTotal,
+    totalPages: movementsTotalPages,
     isLoading: isMovementsLoading,
+    isPlaceholderData: isMovementsPlaceholderData,
     error: movementsError,
     isForbidden: isMovementsForbidden,
     refetch: refetchMovements,
-  } = useInventoryMovements(undefined, userRole);
+  } = useInventoryMovements(movementsQueryParams, userRole);
 
   // Live mutations
   const inboundMutation = useRecordInbound();
@@ -178,31 +291,26 @@ function InventoryPreviewContent() {
   const movements = useMemo<InventoryMovementRow[]>(() => {
     return liveMovements.map((m) => {
       const prod = items.find((p) => p.id === m.productId);
-      const wh = liveWarehouses.find((w) => w.id === m.warehouseId);
+      const wh = allWarehouses.find((w) => w.id === m.warehouseId);
       return {
         id: m.id,
         itemId: m.productId,
-        itemName: prod?.name ?? "صنف غير معروف",
+        itemName: m.product?.name ?? prod?.name ?? "صنف غير معروف",
         warehouseId: m.warehouseId,
-        warehouseName: wh?.name ?? "مخزن",
+        warehouseName: m.warehouse?.name ?? wh?.name ?? "مخزن غير معروف",
         type: m.movementType as InventoryMovementType,
         quantity: m.quantity,
-        performedBy: m.responsibleUserId ? `مستخدم (${m.responsibleUserId.slice(0, 8)})` : "النظام",
+        performedBy: m.responsibleUserName?.trim() || "الاسم غير متاح",
         createdAt: m.createdAt,
         notes: m.notes ?? null,
+        supplierName: m.supplierName ?? null,
+        technicianId: m.technicianId ?? null,
+        technicianName: m.technicianId
+          ? m.technicianName?.trim() || "الاسم غير متاح"
+          : null,
       };
     });
-  }, [liveMovements, items, liveWarehouses]);
-
-  const [activeTab, setActiveTab] = useState<InventoryTab>("items");
-  const [pageMode, setPageMode] = useState<PageMode>("overview");
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-
-  const [search, setSearch] = useState("");
-  const [warehouseFilter, setWarehouseFilter] = useState("all");
-  const [movementTypeFilter, setMovementTypeFilter] = useState("all");
-
-  const [notification, setNotification] = useState<string | null>(null);
+  }, [liveMovements, items, allWarehouses]);
 
   const selectedItem = useMemo(
     () => items.find((item) => item.id === selectedItemId) ?? null,
@@ -211,26 +319,24 @@ function InventoryPreviewContent() {
 
   const itemOptions = useMemo(
     () =>
-      items
-        .filter((item) => item.isActive !== false)
-        .map((item) => ({
-          id: item.id,
-          name: `${item.name} — ${item.model}`,
-          isSerialized: item.isSerialized,
-        })),
-    [items]
+      activeCatalogProducts.map((item) => ({
+        id: item.id,
+        name: `${item.name} — ${item.model}`,
+        isSerialized: item.isSerialized,
+      })),
+    [activeCatalogProducts]
   );
 
   const statistics = useMemo(() => {
     const lowStock = stocks.filter((stock) => getStockStatus(stock) !== "available");
 
     return {
-      totalItems: items.length,
-      totalUnits: stocks.reduce((total, stock) => total + stock.quantity, 0),
+      totalItems: productsTotal,
+      totalStocks: stocksTotal,
       lowStock: lowStock.length,
-      totalMovements: movements.length,
+      totalMovements: movementsTotal,
     };
-  }, [items, stocks, movements]);
+  }, [productsTotal, stocksTotal, stocks, movementsTotal]);
 
   const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -284,8 +390,21 @@ function InventoryPreviewContent() {
     setSearch("");
     setWarehouseFilter("all");
     setMovementTypeFilter("all");
+    setStockPage(1);
+    setMovementsPage(1);
     setNotification(null);
     setSelectedItemId(null);
+  }
+
+  function handleWarehouseFilterChange(value: string) {
+    setWarehouseFilter(value);
+    setStockPage(1);
+    setMovementsPage(1);
+  }
+
+  function handleMovementTypeFilterChange(value: string) {
+    setMovementTypeFilter(value);
+    setMovementsPage(1);
   }
 
   function openCreateItem() {
@@ -374,7 +493,9 @@ function InventoryPreviewContent() {
   }
 
   async function handleMovementSubmit(values: InventoryMovementFormValues) {
-    const item = items.find((entry) => entry.id === values.itemId);
+    const item =
+      activeCatalogProducts.find((entry) => entry.id === values.itemId) ??
+      items.find((entry) => entry.id === values.itemId);
     const warehouse = activeWarehouses.find((entry) => entry.id === values.warehouseId);
 
     if (!item || !warehouse) {
@@ -452,23 +573,27 @@ function InventoryPreviewContent() {
       color: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
     },
     {
-      title: "إجمالي الوحدات",
-      value: statistics.totalUnits,
+      title: "سجلات المخزون",
+      value: statistics.totalStocks,
       icon: Boxes,
       color: "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
     },
     {
-      title: "سجلات تحتاج انتباه",
+      title: "تنبيهات الصفحة الحالية",
       value: statistics.lowStock,
       icon: AlertTriangle,
       color: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
     },
-    {
-      title: "حركات المخزون",
-      value: statistics.totalMovements,
-      icon: ArrowLeftRight,
-      color: "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300",
-    },
+    ...(!isMovementsForbidden
+      ? [
+          {
+            title: "حركات المخزون",
+            value: statistics.totalMovements,
+            icon: ArrowLeftRight,
+            color: "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -588,7 +713,7 @@ function InventoryPreviewContent() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {activeTab === "items" && (
+              {activeTab === "items" && productCapabilities.create && (
                 <button
                   type="button"
                   onClick={openCreateItem}
@@ -599,14 +724,16 @@ function InventoryPreviewContent() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={openMovementForm}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-teal-600 px-4 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950/40"
-              >
-                <ArrowLeftRight className="h-4 w-4" />
-                تسجيل حركة
-              </button>
+              {inventoryCapabilities.move && (
+                <button
+                  type="button"
+                  onClick={openMovementForm}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-teal-600 px-4 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950/40"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  تسجيل حركة
+                </button>
+              )}
             </div>
           </div>
 
@@ -628,12 +755,12 @@ function InventoryPreviewContent() {
             {activeTab !== "items" && (
               <select
                 value={warehouseFilter}
-                onChange={(event) => setWarehouseFilter(event.target.value)}
+                onChange={(event) => handleWarehouseFilterChange(event.target.value)}
                 aria-label="تصفية حسب المخزن"
                 className={`${inputClass} w-full sm:w-52`}
               >
                 <option value="all">جميع المخازن</option>
-                {activeWarehouses.map((warehouse) => (
+                {allWarehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name}
                   </option>
@@ -644,7 +771,7 @@ function InventoryPreviewContent() {
             {activeTab === "movements" && !isMovementsForbidden && (
               <select
                 value={movementTypeFilter}
-                onChange={(event) => setMovementTypeFilter(event.target.value)}
+                onChange={(event) => handleMovementTypeFilterChange(event.target.value)}
                 aria-label="تصفية حسب نوع الحركة"
                 className={`${inputClass} w-full sm:w-52`}
               >
@@ -665,19 +792,34 @@ function InventoryPreviewContent() {
               isLoading={isProductsLoading}
               error={productsError ? new Error(productsError) : null}
               onRetry={refetchProducts}
-              onItemClick={openEditItem}
-              onDeactivate={(item) => setDeactivatingItem(item)}
-              canDeactivate={userRole === "ADMIN"}
+              onItemClick={productCapabilities.edit ? openEditItem : undefined}
+              onDeactivate={
+                productCapabilities.deactivate
+                  ? (item) => setDeactivatingItem(item)
+                  : undefined
+              }
+              canDeactivate={productCapabilities.deactivate}
             />
           )}
 
           {activeTab === "stocks" && (
-            <InventoryStockTable
-              stocks={filteredStocks}
-              isLoading={isStocksLoading}
-              error={stocksError ? new Error(stocksError) : null}
-              onRetry={refetchStocks}
-            />
+            <>
+              <InventoryStockTable
+                stocks={filteredStocks}
+                isLoading={isStocksLoading}
+                error={stocksError ? new Error(stocksError) : null}
+                onRetry={refetchStocks}
+              />
+
+              <PaginationFooter
+                page={stockPage}
+                totalPages={stocksTotalPages}
+                total={stocksTotal}
+                isDisabled={isStocksPlaceholderData}
+                onPrevious={() => setStockPage((p) => Math.max(1, p - 1))}
+                onNext={() => setStockPage((p) => Math.min(stocksTotalPages, p + 1))}
+              />
+            </>
           )}
 
           {activeTab === "movements" && (
@@ -691,12 +833,23 @@ function InventoryPreviewContent() {
                   </p>
                 </div>
               ) : (
-                <InventoryMovementsTable
-                  movements={filteredMovements}
-                  isLoading={isMovementsLoading}
-                  error={movementsError ? new Error(movementsError) : null}
-                  onRetry={refetchMovements}
-                />
+                <>
+                  <InventoryMovementsTable
+                    movements={filteredMovements}
+                    isLoading={isMovementsLoading}
+                    error={movementsError ? new Error(movementsError) : null}
+                    onRetry={refetchMovements}
+                  />
+
+                  <PaginationFooter
+                    page={movementsPage}
+                    totalPages={movementsTotalPages}
+                    total={movementsTotal}
+                    isDisabled={isMovementsPlaceholderData}
+                    onPrevious={() => setMovementsPage((p) => Math.max(1, p - 1))}
+                    onNext={() => setMovementsPage((p) => Math.min(movementsTotalPages, p + 1))}
+                  />
+                </>
               )}
             </>
           )}
@@ -782,7 +935,7 @@ function InventoryPreviewContent() {
 
 export default function InventoryPreviewPage() {
   return (
-    <RoleGuard permission="inventory.move">
+    <RoleGuard permission="inventory.read">
       <InventoryPreviewContent />
     </RoleGuard>
   );

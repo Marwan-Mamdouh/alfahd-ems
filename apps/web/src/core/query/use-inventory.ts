@@ -1,11 +1,17 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchInventoryStock,
   fetchWarehouseStock,
   fetchWarehouseMovements,
+  fetchInventoryMovementById,
   recordInboundStock,
   recordOutboundStock,
   recordReturnStock,
@@ -40,9 +46,10 @@ export function useInventoryStock(
   options?: UseInventoryOptions
 ) {
   const query = useQuery({
-    queryKey: queryKeys.inventory.balances(params as Record<string, unknown>),
+    queryKey: queryKeys.inventory.balances(params),
     queryFn: () => fetchInventoryStock(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -54,6 +61,8 @@ export function useInventoryStock(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
@@ -70,10 +79,11 @@ export function useWarehouseInventoryStock(
 ) {
   const query = useQuery({
     queryKey: warehouseId
-      ? queryKeys.inventory.warehouseStock(warehouseId)
+      ? queryKeys.inventory.warehouseStock(warehouseId, params)
       : queryKeys.inventory.all,
     queryFn: () => fetchWarehouseStock(warehouseId!, params),
     enabled: (options?.enabled ?? true) && Boolean(warehouseId),
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -85,10 +95,16 @@ export function useWarehouseInventoryStock(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
   };
+}
+
+function isMovementReadAuthorized(role?: Role | null): boolean {
+  return role === Role.ADMIN || role === Role.WAREHOUSE_STAFF;
 }
 
 /**
@@ -101,13 +117,13 @@ export function useInventoryMovements(
   userRole?: Role | null,
   options?: UseInventoryOptions
 ) {
-  const isAuthorized =
-    userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
+  const isAuthorized = isMovementReadAuthorized(userRole);
 
   const query = useQuery({
-    queryKey: queryKeys.inventory.movements(params as Record<string, unknown>),
+    queryKey: queryKeys.inventory.movements(params),
     queryFn: () => fetchWarehouseMovements(params),
     enabled: (options?.enabled ?? true) && isAuthorized,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -119,6 +135,38 @@ export function useInventoryMovements(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: isAuthorized && query.isLoading,
+    isFetching: isAuthorized && query.isFetching,
+    isPlaceholderData: isAuthorized && query.isPlaceholderData,
+    isError: isAuthorized && query.isError,
+    error: isAuthorized && query.error instanceof Error ? query.error.message : null,
+    refetch: query.refetch,
+    isForbidden: !isAuthorized,
+  };
+}
+
+/**
+ * Hook to fetch a single stock movement record by ID.
+ * Enforces least-privilege network scoping: only enabled for ADMIN and WAREHOUSE_STAFF.
+ */
+export function useInventoryMovement(
+  id?: string,
+  userRole?: Role | null,
+  options?: UseInventoryOptions
+) {
+  const isAuthorized = isMovementReadAuthorized(userRole);
+
+  const query = useQuery({
+    queryKey: id
+      ? queryKeys.inventory.movementDetail(id)
+      : queryKeys.inventory.movements(),
+    queryFn: () => fetchInventoryMovementById(id!),
+    enabled: (options?.enabled ?? true) && isAuthorized && Boolean(id),
+    staleTime: 30_000,
+  });
+
+  return {
+    movement: query.data ?? null,
+    isLoading: isAuthorized && query.isLoading,
     isError: isAuthorized && query.isError,
     error: isAuthorized && query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
@@ -128,12 +176,14 @@ export function useInventoryMovements(
 
 /**
  * Shared helper to invalidate inventory balances, movements, warehouse lists, and products
- * following any stock mutation. Preserves non-awaited invocation behavior.
+ * following any stock mutation.
  */
 function invalidateStockQueries(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-  queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+  ]);
 }
 
 /**

@@ -18,7 +18,10 @@ import type {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from './dto/index.js';
-import type { InventoryItemWithDetails } from '../repository/repositories/inventory.repository.js';
+import type {
+  InventoryItemWithDetails,
+  StockMovementWithDetails,
+} from '../repository/repositories/inventory.repository.js';
 
 const DEFAULT_SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -263,7 +266,7 @@ export class InventoryService {
 
   async findMovements(
     query: QueryStockMovementsDto,
-  ): Promise<{ items: StockMovement[]; total: number }> {
+  ): Promise<{ items: StockMovementWithDetails[]; total: number }> {
     return this.repo.inventory.findManyMovements({
       warehouseId: query.warehouseId,
       productId: query.productId,
@@ -274,7 +277,7 @@ export class InventoryService {
     });
   }
 
-  async findMovementById(id: string): Promise<StockMovement> {
+  async findMovementById(id: string): Promise<StockMovementWithDetails> {
     const movement = await this.repo.inventory.findMovementById(id);
     if (!movement) {
       throw new NotFoundException(`Stock movement with ID "${id}" was not found`);

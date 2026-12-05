@@ -70,14 +70,33 @@ export async function fetchWarehouseMovements(
 }
 
 /**
+ * Fetch a single stock movement record by ID (ADMIN, WAREHOUSE_STAFF only).
+ */
+export async function fetchInventoryMovementById(
+  id: string
+): Promise<StockMovementDto> {
+  const response = await api.get<{ data: StockMovementDto }>(
+    ENDPOINTS.inventory.movementById(id)
+  );
+  return unwrap(response);
+}
+
+/**
  * Record an inbound stock receipt from a supplier (ADMIN, WAREHOUSE_STAFF).
  */
 export async function recordInboundStock(
   dto: InboundStockDto
 ): Promise<{ inventory: WarehouseInventoryDto; movement: StockMovementDto }> {
+  const payload: InboundStockDto = {
+    warehouseId: dto.warehouseId,
+    productId: dto.productId,
+    quantity: dto.quantity,
+    supplierName: dto.supplierName,
+    notes: dto.notes,
+  };
   const response = await api.post<{
     data: { inventory: WarehouseInventoryDto; movement: StockMovementDto };
-  }>(ENDPOINTS.inventory.inbound, dto);
+  }>(ENDPOINTS.inventory.inbound, payload);
   return unwrap(response);
 }
 
@@ -87,9 +106,16 @@ export async function recordInboundStock(
 export async function recordOutboundStock(
   dto: OutboundStockDto
 ): Promise<{ inventory: WarehouseInventoryDto; movement: StockMovementDto }> {
+  const payload: OutboundStockDto = {
+    warehouseId: dto.warehouseId,
+    productId: dto.productId,
+    quantity: dto.quantity,
+    technicianId: dto.technicianId,
+    notes: dto.notes,
+  };
   const response = await api.post<{
     data: { inventory: WarehouseInventoryDto; movement: StockMovementDto };
-  }>(ENDPOINTS.inventory.outbound, dto);
+  }>(ENDPOINTS.inventory.outbound, payload);
   return unwrap(response);
 }
 
@@ -99,9 +125,16 @@ export async function recordOutboundStock(
 export async function recordReturnStock(
   dto: ReturnStockDto
 ): Promise<{ inventory: WarehouseInventoryDto; movement: StockMovementDto }> {
+  const payload: ReturnStockDto = {
+    warehouseId: dto.warehouseId,
+    productId: dto.productId,
+    quantity: dto.quantity,
+    technicianId: dto.technicianId,
+    notes: dto.notes,
+  };
   const response = await api.post<{
     data: { inventory: WarehouseInventoryDto; movement: StockMovementDto };
-  }>(ENDPOINTS.inventory.returns, dto);
+  }>(ENDPOINTS.inventory.returns, payload);
   return unwrap(response);
 }
 

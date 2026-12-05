@@ -5,6 +5,7 @@ import {
   fetchWarehouseStock,
   fetchInventoryStock,
   fetchWarehouseMovements,
+  fetchInventoryMovementById,
   recordInboundStock,
   recordOutboundStock,
   recordReturnStock,
@@ -277,6 +278,98 @@ describe("Inventory API Client Functions", () => {
     expect(capturedUrl).toBe("/inventory/adjust");
     expect(capturedData).toEqual(dto);
     expect(result.inventory).toEqual(mockStock);
+  });
+
+  it("fetchInventoryMovementById queries /inventory/movements/:id", async () => {
+    let capturedUrl = "";
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      capturedUrl = config.url ?? "";
+      return {
+        data: {
+          data: {
+            ...mockMovement,
+            responsibleUserName: "Former Staff",
+            technicianName: null,
+          },
+        },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    const result = await fetchInventoryMovementById("mov-1");
+    expect(capturedUrl).toBe("/inventory/movements/mov-1");
+    expect(result.responsibleUserName).toBe("Former Staff");
+    expect(result.technicianName).toBeNull();
+  });
+
+  it("strips responsibleUserId from all five stock mutation payloads", async () => {
+    const payloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      payloads.push({
+        url: config.url ?? "",
+        body: JSON.parse(config.data as string) as Record<string, unknown>,
+      });
+      return {
+        data: {
+          data: {
+            inventory: mockStock,
+            movement: mockMovement,
+            sourceInventory: mockStock,
+            destInventory: { ...mockStock, warehouseId: "wh-2" },
+          },
+        },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    await recordInboundStock({
+      warehouseId: "wh-1",
+      productId: "prod-1",
+      quantity: 5,
+      supplierName: "Supplier",
+      responsibleUserId: "spoofed-actor",
+    });
+    await recordOutboundStock({
+      warehouseId: "wh-1",
+      productId: "prod-1",
+      quantity: 2,
+      technicianId: "tech-1",
+      responsibleUserId: "spoofed-actor",
+    });
+    await recordReturnStock({
+      warehouseId: "wh-1",
+      productId: "prod-1",
+      quantity: 1,
+      technicianId: "tech-1",
+      responsibleUserId: "spoofed-actor",
+    });
+    await transferStock({
+      fromWarehouseId: "wh-1",
+      toWarehouseId: "wh-2",
+      productId: "prod-1",
+      quantity: 3,
+      responsibleUserId: "spoofed-actor",
+    });
+    await adjustStock({
+      warehouseId: "wh-1",
+      productId: "prod-1",
+      newQuantity: 10,
+      notes: "Count check",
+      responsibleUserId: "spoofed-actor",
+    });
+
+    expect(payloads).toHaveLength(5);
+    for (const entry of payloads) {
+      expect(entry.body).not.toHaveProperty("responsibleUserId");
+    }
   });
 });
 

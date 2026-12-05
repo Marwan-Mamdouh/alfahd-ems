@@ -7,6 +7,7 @@ import type {
   QueryWarehousesDto,
   QueryProductsDto,
   QueryInventoryDto,
+  QueryStockMovementsDto,
 } from "@/core/api/types";
 
 /**
@@ -77,12 +78,16 @@ export const productsKeys = {
 
 export const inventoryKeys = {
   all: ["inventory"] as const,
-  balances: (params?: Record<string, unknown>) =>
+  balances: (params?: QueryInventoryDto) =>
     [...inventoryKeys.all, "balances", params] as const,
-  warehouseStock: (warehouseId: string) =>
-    [...inventoryKeys.all, "warehouse-stock", warehouseId] as const,
-  movements: (params?: Record<string, unknown>) =>
+  warehouseStock: (warehouseId: string, params?: QueryInventoryDto) =>
+    params
+      ? ([...inventoryKeys.all, "warehouse-stock", warehouseId, params] as const)
+      : ([...inventoryKeys.all, "warehouse-stock", warehouseId] as const),
+  movements: (params?: QueryStockMovementsDto) =>
     [...inventoryKeys.all, "movements", params] as const,
+  movementDetail: (id: string) =>
+    [...inventoryKeys.all, "movement-detail", id] as const,
 };
 
 export const routersKeys = {

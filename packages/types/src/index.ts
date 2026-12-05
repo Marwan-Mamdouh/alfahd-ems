@@ -698,9 +698,20 @@ export interface StockMovementDto {
   quantity: number;
   supplierName?: string | null;
   technicianId?: string | null;
+  technicianName?: string | null;
   responsibleUserId: string;
+  responsibleUserName?: string | null;
   notes?: string | null;
   createdAt: string;
+  product?: {
+    id: string;
+    name: string;
+    sku: string;
+  };
+  warehouse?: {
+    id: string;
+    name: string;
+  };
 }
 
 export interface InventoryBalanceDto {

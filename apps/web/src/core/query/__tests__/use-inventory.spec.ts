@@ -1,6 +1,10 @@
+// @vitest-environment jsdom
+import { createElement, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor, act } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
 import {
@@ -10,7 +14,14 @@ import {
   transferStock,
   adjustStock,
 } from "@/core/api/inventory";
-import { extractErrorMessage } from "../use-inventory";
+import {
+  extractErrorMessage,
+  useInventoryMovements,
+  useInventoryMovement,
+  useWarehouseInventoryStock,
+  useRecordInbound,
+  useRecordOutbound,
+} from "../use-inventory";
 import type {
   WarehouseInventoryDto,
   StockMovementDto,
@@ -225,6 +236,144 @@ describe("Inventory React Query Integration", () => {
         "Local validation error"
       );
       expect(extractErrorMessage({}, "Fallback")).toBe("Fallback");
+    });
+  });
+
+  describe("React Query hooks role gating, parameterized keys, and cache invalidation", () => {
+    function createWrapper() {
+      return function Wrapper({ children }: { children: ReactNode }) {
+        return createElement(QueryClientProvider, { client: queryClient }, children);
+      };
+    }
+
+    it("does not request /inventory/movements or /inventory/movements/:id for CS or TECHNICIAN", async () => {
+      const adapterSpy = vi.fn<
+        (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>
+      >();
+      api.defaults.adapter = adapterSpy;
+
+      const { result: csMovements } = renderHook(
+        () => useInventoryMovements(undefined, Role.CS),
+        { wrapper: createWrapper() }
+      );
+      const { result: techDetail } = renderHook(
+        () => useInventoryMovement("mov-1", Role.TECHNICIAN),
+        { wrapper: createWrapper() }
+      );
+
+      expect(csMovements.current.isForbidden).toBe(true);
+      expect(csMovements.current.isLoading).toBe(false);
+      expect(techDetail.current.isForbidden).toBe(true);
+      expect(techDetail.current.isLoading).toBe(false);
+      expect(adapterSpy).not.toHaveBeenCalled();
+    });
+
+    it("fetches movement detail for ADMIN and WAREHOUSE_STAFF", async () => {
+      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+        data: {
+          data: {
+            ...mockMovement,
+            responsibleUserName: "Archived Staff",
+          },
+        },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      });
+
+      const { result } = renderHook(
+        () => useInventoryMovement("mov-1", Role.WAREHOUSE_STAFF),
+        { wrapper: createWrapper() }
+      );
+
+      await waitFor(() => {
+        expect(result.current.movement?.id).toBe("mov-1");
+      });
+      expect(result.current.isForbidden).toBe(false);
+      expect(result.current.movement?.responsibleUserName).toBe("Archived Staff");
+    });
+
+    it("caches useWarehouseInventoryStock under parameterized query keys", async () => {
+      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+        data: { data: { items: [mockStock], total: 1 } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      });
+
+      const params = { limit: 20, offset: 20 };
+      const { result } = renderHook(
+        () => useWarehouseInventoryStock("wh-1", params),
+        { wrapper: createWrapper() }
+      );
+
+      await waitFor(() => {
+        expect(result.current.stockItems).toHaveLength(1);
+      });
+
+      expect(
+        queryClient.getQueryData(queryKeys.inventory.warehouseStock("wh-1", params))
+      ).toBeDefined();
+    });
+
+    it("invalidates inventory, warehouses, and products on mutation success and leaves caches untouched on failure", async () => {
+      const invKey = queryKeys.inventory.balances();
+      const whKey = queryKeys.warehouses.list();
+      const prodKey = queryKeys.products.list();
+
+      queryClient.setQueryData(invKey, { items: [mockStock], total: 1, page: 1, pageSize: 20, totalPages: 1 });
+      queryClient.setQueryData(whKey, { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 });
+      queryClient.setQueryData(prodKey, { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 });
+
+      api.defaults.adapter = async () => {
+        throw new Error("Insufficient stock");
+      };
+
+      const { result: outbound } = renderHook(() => useRecordOutbound(), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await expect(
+          outbound.current.mutateAsync({
+            warehouseId: "wh-1",
+            productId: "prod-1",
+            quantity: 999,
+            technicianId: "tech-1",
+          })
+        ).rejects.toThrow("Insufficient stock");
+      });
+
+      expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(prodKey)?.isInvalidated).toBe(false);
+
+      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+        data: { data: { inventory: mockStock, movement: mockMovement } },
+        status: 201,
+        statusText: "Created",
+        headers: {},
+        config,
+      });
+
+      const { result: inbound } = renderHook(() => useRecordInbound(), {
+        wrapper: createWrapper(),
+      });
+
+      await act(async () => {
+        await inbound.current.mutateAsync({
+          warehouseId: "wh-1",
+          productId: "prod-1",
+          quantity: 10,
+          supplierName: "El Sewedy",
+        });
+      });
+
+      expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(prodKey)?.isInvalidated).toBe(true);
     });
   });
 });
