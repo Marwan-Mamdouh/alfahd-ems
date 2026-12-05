@@ -1,5 +1,11 @@
 "use client";
 
+/**
+ * @deprecated Superseded by the separate F1 employee management components:
+ * `EmployeeCreateForm`, `EmployeeEditForm`, `EmployeeStatusDialog`, and `EmployeePhotoDialog`.
+ * Retained temporarily for backward compatibility with `EmployeesPresenter`.
+ */
+
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { DEPARTMENTS, Role, USER_STATUSES, type Department, type UserStatus } from "@alfahd/types";
 import { Loader2, RotateCw, Save, Upload, X } from "lucide-react";

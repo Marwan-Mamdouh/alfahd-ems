@@ -1,106 +1,150 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { EmployeeEditForm } from "../employee-edit-form";
 import type { EmployeeRow } from "../types";
 
-describe("EmployeeEditForm Component (Task F1 / Issue #82)", () => {
-  const mockEmployee: EmployeeRow = {
-    id: "emp-edit-1",
-    name: "طارق سليم",
-    email: "tarek@company.local",
-    phone: "01099887766",
-    nationalId: "29402031234567",
-    hireDate: "2024-02-01",
+function makeEmployee(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
+  return {
+    id: "emp-1",
+    name: "عمر علي",
+    email: "omar@alfahd.local",
+    role: Role.TECHNICIAN,
     department: "TECHNICAL",
-    role: "TECHNICIAN",
-    assignedWarehouseId: "wh-1",
-    warehouseId: "wh-1",
-    warehouseName: "المخزن الرئيسي",
+    phone: "01012345678",
+    nationalId: "29901011234567",
+    hireDate: "2024-03-01",
     status: "ACTIVE",
+    assignedWarehouseId: "wh-1",
+    warehouseName: "المخزن الرئيسي",
+    photoUrl: null,
+    createdAt: "2024-03-01T00:00:00Z",
+    ...overrides,
   };
+}
 
-  const mockWarehouses = [
+describe("EmployeeEditForm", () => {
+  const warehouses = [
     { id: "wh-1", name: "المخزن الرئيسي" },
-    { id: "wh-2", name: "مخزن الإسكندرية" },
+    { id: "wh-2", name: "مخزن الجيزة" },
   ];
 
-  it("renders editable fields with initial employee values", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeEditForm
-        employee={mockEmployee}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تعديل بيانات الموظف");
-    expect(html).toContain("طارق سليم");
-    expect(html).toContain("01099887766");
-    expect(html).toContain("المخزن الرئيسي");
-    expect(html).toContain("حفظ التعديلات");
+  afterEach(() => {
+    cleanup();
   });
 
-  it("displays read-only security card for identity fields (email, role, nationalId, hireDate)", () => {
-    const html = renderToStaticMarkup(
+  it("renders read-only identity card and editable fields with accessible validation", () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    render(
       <EmployeeEditForm
-        employee={mockEmployee}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
+        employee={makeEmployee()}
+        warehouses={warehouses}
+        onSubmit={onSubmit}
       />
     );
 
-    expect(html).toContain("بيانات الهوية والصلاحيات (غير قابلة للتعديل المباشر)");
-    expect(html).toContain("tarek@company.local");
-    expect(html).toContain("TECHNICIAN");
-    expect(html).toContain("29402031234567");
-    expect(html).toContain("البريد الإلكتروني والدور والرقم القومي محمية لمنع اختراق الهوية");
+    expect(screen.getByText("omar@alfahd.local")).toBeDefined();
+    expect(screen.getByText("فني")).toBeDefined();
+    expect(screen.getByText("29901011234567")).toBeDefined();
+
+    const nameInput = screen.getByLabelText(/اسم الموظف/);
+    const phoneInput = screen.getByLabelText(/رقم الهاتف/);
+    const whSelect = screen.getByLabelText(/المخزن التابع له/);
+
+    fireEvent.change(nameInput, { target: { value: "   " } });
+    fireEvent.change(phoneInput, {
+      target: { value: "01234567890123456789012345678901" },
+    });
+    fireEvent.change(whSelect, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /حفظ التعديلات/ }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(nameInput.getAttribute("aria-describedby")).toBe("edit-emp-name-error");
+    expect(phoneInput.getAttribute("aria-invalid")).toBe("true");
+    expect(phoneInput.getAttribute("aria-describedby")).toBe("edit-emp-phone-error");
+    expect(whSelect.getAttribute("aria-invalid")).toBe("true");
+    expect(whSelect.getAttribute("aria-describedby")).toBe("edit-emp-wh-error");
   });
 
-  it("does not offer editable inputs for email or role", () => {
-    const html = renderToStaticMarkup(
+  it("resets form values and errors when employee prop changes", () => {
+    const firstEmployee = makeEmployee();
+    const secondEmployee = makeEmployee({
+      id: "emp-2",
+      name: "منى إبراهيم",
+      email: "mona@alfahd.local",
+      role: Role.CS,
+      department: "CUSTOMER_SERVICE",
+      phone: "01199887766",
+      assignedWarehouseId: null,
+    });
+
+    const { rerender } = render(
       <EmployeeEditForm
-        employee={mockEmployee}
-        warehouses={mockWarehouses}
+        employee={firstEmployee}
+        warehouses={warehouses}
         onSubmit={vi.fn()}
       />
     );
 
-    // There should NOT be an <input name="email"> or editable email field in the editable section
-    expect(html).not.toContain("name=\"email\"");
-    expect(html).not.toContain("id=\"edit-emp-email\"");
+    const nameInput = screen.getByLabelText(/اسم الموظف/) as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /حفظ التعديلات/ }));
+    expect(screen.getByText("اسم الموظف مطلوب.")).toBeDefined();
+
+    rerender(
+      <EmployeeEditForm
+        employee={secondEmployee}
+        warehouses={warehouses}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    expect((screen.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe("منى إبراهيم");
+    expect((screen.getByLabelText(/رقم الهاتف/) as HTMLInputElement).value).toBe("01199887766");
+    expect(screen.queryByText("اسم الموظف مطلوب.")).toBeNull();
   });
 
-  it("initializes warehouse selection from backend assignedWarehouseId field", () => {
-    const employeeWithAssignedWarehouse: EmployeeRow = {
-      ...mockEmployee,
-      warehouseId: undefined,
-      assignedWarehouseId: "wh-2",
-      warehouseName: "مخزن الإسكندرية",
-    };
+  it("prevents double submission and preserves edits when onSubmit rejects", async () => {
+    let rejectUpdate!: (err: Error) => void;
+    const onSubmit = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectUpdate = reject;
+        })
+    );
 
-    const html = renderToStaticMarkup(
+    render(
       <EmployeeEditForm
-        employee={employeeWithAssignedWarehouse}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
+        employee={makeEmployee()}
+        warehouses={warehouses}
+        onSubmit={onSubmit}
       />
     );
 
-    expect(html).toContain("wh-2");
-  });
+    const nameInput = screen.getByLabelText(/اسم الموظف/) as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "عمر علي المعدل" } });
 
-  it("prevents double submission by disabling buttons when isSubmitting is true", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeEditForm
-        employee={mockEmployee}
-        warehouses={mockWarehouses}
-        onSubmit={vi.fn()}
-        isSubmitting={true}
-      />
-    );
+    const submitBtn = screen.getByRole("button", { name: /حفظ التعديلات/ });
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
 
-    expect(html).toContain("جاري الحفظ...");
-    expect(html).toContain("disabled");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: "عمر علي المعدل",
+      department: "TECHNICAL",
+      phone: "01012345678",
+      assignedWarehouseId: "wh-1",
+    });
+
+    rejectUpdate(new Error("تعذر تحديث البيانات"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain("تعذر تحديث البيانات");
+    });
+    expect(nameInput.value).toBe("عمر علي المعدل");
   });
 });

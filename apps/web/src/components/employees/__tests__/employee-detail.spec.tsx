@@ -1,113 +1,127 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { EmployeeDetail } from "../employee-detail";
-import type { EmployeeRow } from "../types";
+import type { EmployeeAttendanceHistoryProps, EmployeeRow } from "../types";
 
-describe("EmployeeDetail Component (Task F1 / Issue #82)", () => {
-  const mockEmployee: EmployeeRow = {
-    id: "emp-det-1",
-    name: "مروان محمود",
-    email: "marwan@company.local",
-    phone: "01033221100",
-    nationalId: "29201011234567",
-    hireDate: "2023-05-10",
-    department: "TECHNICAL",
-    role: "TECHNICIAN",
-    warehouseId: "wh-1",
-    warehouseName: "المخزن الرئيسي (القاهرة)",
-    status: "ACTIVE",
-    createdAt: "2023-05-10T09:00:00Z",
-    statusChanges: [
-      {
-        from: "ON_LEAVE",
-        to: "ACTIVE",
-        reason: "العودة من إجازة الحج السنوية",
-        changedAt: "2024-07-01T08:00:00Z",
-      },
-    ],
-  };
+const mockEmployee: EmployeeRow = {
+  id: "emp-1",
+  name: "يوسف طارق",
+  email: "youssef@alfahd.local",
+  role: Role.TECHNICIAN,
+  department: "TECHNICAL",
+  phone: "01055555555",
+  nationalId: "29805051234567",
+  hireDate: "2024-06-01",
+  status: "ACTIVE",
+  assignedWarehouseId: "wh-1",
+  warehouseName: "مخزن المعادي",
+  photoUrl: "https://cdn.example.com/youssef.jpg",
+  createdAt: "2024-06-01T00:00:00Z",
+};
 
-  it("renders loading state when isLoading is true", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeDetail employee={null} isLoading={true} />
-    );
+const baseAttendance: EmployeeAttendanceHistoryProps = {
+  data: {
+    kind: "ready",
+    value: {
+      page: { items: [], total: 0, page: 1, pageSize: 20 },
+      totals: { total: 0, onTime: 0, late: 0 },
+    },
+  },
+  filter: {},
+  capabilities: { view: true, override: false },
+  override: { pending: false, error: null, fieldErrors: {}, conflict: null },
+  onFilterChange: vi.fn(),
+  onPageChange: vi.fn(),
+  onOverride: vi.fn().mockResolvedValue(undefined),
+};
 
-    expect(html).toContain("animate-spin");
+describe("EmployeeDetail", () => {
+  afterEach(() => {
+    cleanup();
   });
 
-  it("renders error state when error is passed", () => {
-    const html = renderToStaticMarkup(
+  it("renders loading, error with retry, and empty Remote states", () => {
+    const retry = vi.fn();
+
+    const { rerender } = render(
       <EmployeeDetail
-        employee={null}
-        error={new Error("تعذر تحميل ملف الموظف")}
-        onRetry={vi.fn()}
+        employee={{ kind: "loading" }}
+        photo={{ photoUrl: null }}
+        attendance={baseAttendance}
+      />
+    );
+    expect(screen.getByText("جارٍ التحميل...")).toBeDefined();
+
+    rerender(
+      <EmployeeDetail
+        employee={{ kind: "error", message: "تعذر تحميل ملف الموظف", retry }}
+        photo={{ photoUrl: null }}
+        attendance={baseAttendance}
+      />
+    );
+    expect(screen.getByText("تعذر تحميل ملف الموظف")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <EmployeeDetail
+        employee={{ kind: "empty" }}
+        photo={{ photoUrl: null }}
+        attendance={baseAttendance}
+      />
+    );
+    expect(screen.getByText("لم يتم العثور على الموظف")).toBeDefined();
+  });
+
+  it("renders photoUrl or placeholder, attendance history when permitted, and capability-gated actions", () => {
+    const onBack = vi.fn();
+    const onEdit = vi.fn();
+    const onChangeStatus = vi.fn();
+    const onUploadPhoto = vi.fn();
+
+    const { rerender } = render(
+      <EmployeeDetail
+        employee={{ kind: "ready", value: mockEmployee }}
+        photo={{ photoUrl: mockEmployee.photoUrl }}
+        attendance={baseAttendance}
+        capabilities={{ create: false, edit: true, changeStatus: false, uploadPhoto: true }}
+        onBack={onBack}
+        onEdit={onEdit}
+        onChangeStatus={onChangeStatus}
+        onUploadPhoto={onUploadPhoto}
       />
     );
 
-    expect(html).toContain("تعذر تحميل ملف الموظف");
-    expect(html).toContain("إعادة المحاولة");
-  });
+    const img = screen.getByRole("img", { name: "يوسف طارق" }) as HTMLImageElement;
+    expect(img.src).toBe("https://cdn.example.com/youssef.jpg");
+    expect(screen.getByText("سجل الحضور والانصراف")).toBeDefined();
+    expect(screen.getByText("مخزن المعادي")).toBeDefined();
 
-  it("renders empty state when employee is null", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeDetail employee={null} />
-    );
+    fireEvent.click(screen.getByRole("button", { name: /العودة لقائمة الموظفين/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
 
-    expect(html).toContain("لم يتم العثور على الموظف");
-  });
+    fireEvent.click(screen.getByRole("button", { name: /تعديل البيانات/ }));
+    expect(onEdit).toHaveBeenCalledWith(mockEmployee);
 
-  it("renders full profile information with identity, assignment, and status badges", () => {
-    const html = renderToStaticMarkup(
+    fireEvent.click(screen.getByRole("button", { name: /تحديث الصورة/ }));
+    expect(onUploadPhoto).toHaveBeenCalledWith(mockEmployee);
+
+    expect(screen.queryByRole("button", { name: /تغيير الحالة/ })).toBeNull();
+
+    rerender(
       <EmployeeDetail
-        employee={mockEmployee}
-        onBack={vi.fn()}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
+        employee={{ kind: "ready", value: { ...mockEmployee, photoUrl: null } }}
+        photo={{ photoUrl: null }}
+        attendance={{
+          ...baseAttendance,
+          capabilities: { view: false, override: false },
+        }}
       />
     );
 
-    expect(html).toContain("مروان محمود");
-    expect(html).toContain("marwan@company.local");
-    expect(html).toContain("01033221100");
-    expect(html).toContain("29201011234567");
-    expect(html).toContain("فني ميداني");
-    expect(html).toContain("القسم الفني");
-    expect(html).toContain("المخزن الرئيسي (القاهرة)");
-    expect(html).toContain("نشط");
-    expect(html).toContain("سجل تدقيق تغييرات الحالة");
-    expect(html).toContain("العودة من إجازة الحج السنوية");
-    expect(html).toContain("العودة لقائمة الموظفين");
-  });
-
-  it("respects permission flags by hiding edit and status action buttons when restricted", () => {
-    const htmlWithPermissions = renderToStaticMarkup(
-      <EmployeeDetail
-        employee={mockEmployee}
-        canEdit={true}
-        canChangeStatus={true}
-        canUploadPhoto={true}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
-      />
-    );
-    expect(htmlWithPermissions).toContain("تعديل البيانات");
-    expect(htmlWithPermissions).toContain("تغيير الحالة");
-
-    const htmlWithoutPermissions = renderToStaticMarkup(
-      <EmployeeDetail
-        employee={mockEmployee}
-        canEdit={false}
-        canChangeStatus={false}
-        canUploadPhoto={false}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
-      />
-    );
-    expect(htmlWithoutPermissions).not.toContain("تعديل البيانات");
-    expect(htmlWithoutPermissions).not.toContain("تغيير الحالة");
+    expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
+    expect(screen.queryByText("سجل الحضور والانصراف")).toBeNull();
   });
 });

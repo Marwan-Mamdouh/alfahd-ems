@@ -1,68 +1,108 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { EmployeeFilters } from "../employee-filters";
+import type { EmployeeFilter } from "../types";
 
-describe("EmployeeFilters Component (Task F1 / Issue #82)", () => {
-  const mockWarehouses = [
+describe("EmployeeFilters", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const warehouses = [
     { id: "wh-1", name: "المخزن الرئيسي" },
     { id: "wh-2", name: "مخزن الإسكندرية" },
   ];
 
-  it("renders filter controls with search and dropdown selectors", () => {
-    const html = renderToStaticMarkup(
+  it("renders all dropdowns including ON_LEAVE and warehouses in contract mode", () => {
+    render(
       <EmployeeFilters
-        value={{ search: "", department: "", role: "", status: "", warehouseId: "" }}
-        onChange={vi.fn()}
-        warehouses={mockWarehouses}
+        filter={{ page: 1, pageSize: 20 }}
+        onFilterChange={vi.fn()}
+        warehouses={warehouses}
       />
     );
 
-    expect(html).toContain("بحث بالاسم، البريد، أو الرقم القومي...");
-    expect(html).toContain("كل الأقسام");
-    expect(html).toContain("القسم الفني");
-    expect(html).toContain("كل الأدوار");
-    expect(html).toContain("فني ميداني (TECHNICIAN)");
-    expect(html).toContain("كل الحالات");
-    expect(html).toContain("في إجازة");
-    expect(html).toContain("كل المخازن");
-    expect(html).toContain("المخزن الرئيسي");
+    expect(screen.getByLabelText("البحث عن موظف")).toBeDefined();
+    expect(screen.getByLabelText("تصفية حسب القسم")).toBeDefined();
+    expect(screen.getByLabelText("تصفية حسب الدور")).toBeDefined();
+    expect(screen.getByLabelText("تصفية حسب الحالة")).toBeDefined();
+    expect(screen.getByLabelText("تصفية حسب المخزن")).toBeDefined();
+    expect(screen.getByRole("option", { name: "في إجازة" })).toBeDefined();
+    expect(screen.getByRole("option", { name: "المخزن الرئيسي" })).toBeDefined();
   });
 
-  it("renders reset button when at least one filter has a value", () => {
-    const html = renderToStaticMarkup(
+  it("updates EmployeeFilter via onFilterChange and resets page to 1", () => {
+    const onFilterChange = vi.fn();
+    const initial: EmployeeFilter = { page: 3, pageSize: 20 };
+
+    render(
       <EmployeeFilters
-        value={{ search: "أحمد", department: "", role: "", status: "", warehouseId: "" }}
-        onChange={vi.fn()}
-        warehouses={mockWarehouses}
+        filter={initial}
+        onFilterChange={onFilterChange}
+        warehouses={warehouses}
       />
     );
 
-    expect(html).toContain("مسح جميع الفلاتر");
+    fireEvent.change(screen.getByLabelText("البحث عن موظف"), {
+      target: { value: "أحمد" },
+    });
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      q: "أحمد",
+    });
+
+    fireEvent.change(screen.getByLabelText("تصفية حسب القسم"), {
+      target: { value: "TECHNICAL" },
+    });
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      department: "TECHNICAL",
+    });
+
+    fireEvent.change(screen.getByLabelText("تصفية حسب الدور"), {
+      target: { value: Role.TECHNICIAN },
+    });
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      role: Role.TECHNICIAN,
+    });
+
+    fireEvent.change(screen.getByLabelText("تصفية حسب الحالة"), {
+      target: { value: "ON_LEAVE" },
+    });
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      status: "ON_LEAVE",
+    });
+
+    fireEvent.change(screen.getByLabelText("تصفية حسب المخزن"), {
+      target: { value: "wh-2" },
+    });
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 20,
+      warehouse_id: "wh-2",
+    });
   });
 
-  it("does not render reset button when all filters are empty", () => {
-    const html = renderToStaticMarkup(
+  it("resets filters when clear button is clicked", () => {
+    const onFilterChange = vi.fn();
+
+    render(
       <EmployeeFilters
-        value={{ search: "", department: "", role: "", status: "", warehouseId: "" }}
-        onChange={vi.fn()}
-        warehouses={mockWarehouses}
+        filter={{ q: "عمر", status: "INACTIVE", page: 2, pageSize: 25 }}
+        onFilterChange={onFilterChange}
+        warehouses={warehouses}
       />
     );
 
-    expect(html).not.toContain("مسح جميع الفلاتر");
-  });
-
-  it("disables all filter inputs when isLoading is true", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeFilters
-        value={{ search: "test", department: "", role: "", status: "", warehouseId: "" }}
-        onChange={vi.fn()}
-        warehouses={mockWarehouses}
-        isLoading={true}
-      />
-    );
-
-    expect(html).toContain("disabled");
+    fireEvent.click(screen.getByRole("button", { name: /مسح الفلاتر/ }));
+    expect(onFilterChange).toHaveBeenCalledWith({ page: 1, pageSize: 25 });
   });
 });

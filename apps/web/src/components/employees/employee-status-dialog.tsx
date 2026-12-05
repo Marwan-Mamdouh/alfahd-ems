@@ -1,105 +1,116 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Info, Loader2, ShieldAlert, UserCheck, X } from "lucide-react";
-import type { UserStatus } from "@alfahd/types";
+import { USER_STATUSES, type UserStatus } from "@alfahd/types";
 
 import { Button } from "@/components/ui/button";
-import type { EmployeeRow } from "./types";
-import {
-  EmployeeStatusBadge,
-  EMPLOYEE_STATUS_OPTIONS,
-  getEmployeeStatusLabel,
-} from "./employee-status-badge";
+import { statusLabel } from "@/core/auth/employee-labels";
+import { SELECT_FIELD_CLASS, useDialogA11y } from "./employee-form-helpers";
+import { EmployeeStatusBadge } from "./employee-status-badge";
+import type { EmployeeRow, Mutation, UpdateEmployeeStatusDto } from "./types";
 
-interface EmployeeStatusDialogProps {
+export interface EmployeeStatusDialogProps {
   employee: EmployeeRow | null;
   isOpen: boolean;
   initialNewStatus?: UserStatus;
+  mutation?: Mutation<UpdateEmployeeStatusDto>;
   isSubmitting?: boolean;
   errorMessage?: string | null;
   onClose: () => void;
-  onSubmit: (status: UserStatus, reason: string) => Promise<void> | void;
+  onSubmit: (value: UpdateEmployeeStatusDto) => Promise<void> | void;
 }
 
-export function EmployeeStatusDialog({
+function resolveDefaultStatus(employee: EmployeeRow, initialNewStatus?: UserStatus): UserStatus {
+  if (initialNewStatus) return initialNewStatus;
+  return employee.status === "ACTIVE" ? "ON_LEAVE" : "ACTIVE";
+}
+
+function EmployeeStatusDialogContent({
   employee,
-  isOpen,
   initialNewStatus,
+  mutation,
   isSubmitting = false,
   errorMessage,
   onClose,
   onSubmit,
-}: EmployeeStatusDialogProps) {
-  const getInitialStatus = (): UserStatus => {
-    if (initialNewStatus) return initialNewStatus;
-    if (!employee) return "ACTIVE";
-    return employee.status === "ACTIVE" ? "ON_LEAVE" : "ACTIVE";
-  };
-
-  const [newStatus, setNewStatus] = useState<UserStatus>(getInitialStatus);
+}: Omit<EmployeeStatusDialogProps, "isOpen" | "employee"> & { employee: EmployeeRow }) {
+  const [newStatus, setNewStatus] = useState<UserStatus>(() =>
+    resolveDefaultStatus(employee, initialNewStatus)
+  );
   const [reason, setReason] = useState("");
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
-  const [prevEmployeeId, setPrevEmployeeId] = useState<string | null>(employee?.id ?? null);
 
-  // Sync state during render when employee identity changes (React recommended pattern)
-  if (employee && employee.id !== prevEmployeeId) {
-    setPrevEmployeeId(employee.id);
-    setNewStatus(initialNewStatus ?? (employee.status === "ACTIVE" ? "ON_LEAVE" : "ACTIVE"));
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
+
+  const isBusy = isSubmitting || Boolean(mutation?.pending) || localSubmitting;
+
+  const handleClose = useCallback(() => {
     setReason("");
-    setValidationError(null);
-  }
+    setStatusError(null);
+    setReasonError(null);
+    setSubmitError(null);
+    onClose();
+  }, [onClose]);
 
-  if (!isOpen || !employee) return null;
+  useDialogA11y({
+    isOpen: true,
+    onClose: handleClose,
+    disabled: isBusy,
+    dialogRef,
+  });
 
-  const isBusy = isSubmitting || localSubmitting;
   const isInactive = newStatus === "INACTIVE";
   const isSameStatus = newStatus === employee.status;
-
-  const handleClose = () => {
-    setReason("");
-    setValidationError(null);
-    onClose();
-  };
+  const resolvedStatusError = statusError ?? mutation?.fieldErrors?.status ?? null;
+  const resolvedReasonError = reasonError ?? mutation?.fieldErrors?.reason ?? null;
+  const displayedAlertError =
+    submitError ?? errorMessage ?? mutation?.conflict ?? mutation?.error ?? null;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isBusy) return;
+    if (isBusy || submittingRef.current) return;
+
+    setStatusError(null);
+    setReasonError(null);
+    setSubmitError(null);
 
     if (isSameStatus) {
-      setValidationError("يرجى اختيار حالة مختلفة عن الحالة الحالية للموظف.");
+      setStatusError("يرجى اختيار حالة مختلفة عن الحالة الحالية للموظف.");
       return;
     }
 
     const trimmedReason = reason.trim();
     if (!trimmedReason) {
-      setValidationError("سبب تغيير الحالة إلزامي لتوثيق سجل التدقيق والرقابة.");
+      setReasonError("سبب تغيير الحالة إلزامي لتوثيق سجل التدقيق والرقابة.");
       return;
     }
 
     if (trimmedReason.length < 3) {
-      setValidationError("يرجى كتابة سبب مفصل لتغيير الحالة (3 أحرف على الأقل).");
+      setReasonError("يرجى كتابة سبب مفصل لتغيير الحالة (3 أحرف على الأقل).");
       return;
     }
 
     try {
+      submittingRef.current = true;
       setLocalSubmitting(true);
-      setValidationError(null);
-      await onSubmit(newStatus, trimmedReason);
+      await onSubmit({ status: newStatus, reason: trimmedReason });
     } catch (err) {
-      setValidationError(err instanceof Error ? err.message : "حدث خطأ أثناء تحديث حالة الموظف.");
+      setSubmitError(err instanceof Error ? err.message : "حدث خطأ أثناء تحديث حالة الموظف.");
     } finally {
+      submittingRef.current = false;
       setLocalSubmitting(false);
     }
   };
 
-  const selectClass =
-    "h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none " +
-    "focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
-
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="status-dialog-title"
@@ -117,7 +128,7 @@ export function EmployeeStatusDialog({
           <X className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-4">
+        <div className="mb-4 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
             <UserCheck className="h-6 w-6" />
           </div>
@@ -131,7 +142,6 @@ export function EmployeeStatusDialog({
           </div>
         </div>
 
-        {/* Current Employee Info */}
         <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/40">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-foreground">{employee.name}</span>
@@ -145,10 +155,12 @@ export function EmployeeStatusDialog({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* New Status Selection */}
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="new-status-select" className="mb-1.5 block text-sm font-medium text-foreground">
+            <label
+              htmlFor="new-status-select"
+              className="mb-1.5 block text-sm font-medium text-foreground"
+            >
               الحالة الجديدة <span className="text-destructive">*</span>
             </label>
             <select
@@ -156,20 +168,28 @@ export function EmployeeStatusDialog({
               value={newStatus}
               onChange={(e) => {
                 setNewStatus(e.target.value as UserStatus);
-                setValidationError(null);
+                setStatusError(null);
+                setSubmitError(null);
               }}
               disabled={isBusy}
-              className={selectClass}
+              className={SELECT_FIELD_CLASS}
+              aria-invalid={Boolean(resolvedStatusError)}
+              aria-describedby={resolvedStatusError ? "new-status-select-error" : undefined}
             >
-              {EMPLOYEE_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label} {opt.value === employee.status ? "(الحالية)" : ""}
+              {USER_STATUSES.map((statusOption) => (
+                <option key={statusOption} value={statusOption}>
+                  {statusLabel(statusOption)}{" "}
+                  {statusOption === employee.status ? "(الحالية)" : ""}
                 </option>
               ))}
             </select>
+            {resolvedStatusError && (
+              <p id="new-status-select-error" className="mt-1 text-xs text-destructive">
+                {resolvedStatusError}
+              </p>
+            )}
           </div>
 
-          {/* Consequence Banner */}
           {isInactive && (
             <div
               role="alert"
@@ -180,8 +200,9 @@ export function EmployeeStatusDialog({
                 <strong className="block font-semibold">
                   تحذير أمني: إنهاء الجلسات النشطة (Revoke Active Sessions)
                 </strong>
-                عند تحويل الموظف إلى «غير نشط»، سيقوم النظام فوراً بإلغاء كافة الرموز المميزة (Refresh
-                Tokens) المسجلة في Redis وطرد الموظف من أي جلسة مفتوحة ومنعه من تسجيل الدخول.
+                عند تحويل الموظف إلى «غير نشط»، سيقوم النظام فوراً بإلغاء كافة الرموز المميزة
+                (Refresh Tokens) المسجلة في Redis وطرد الموظف من أي جلسة مفتوحة ومنعه من تسجيل
+                الدخول.
               </div>
             </div>
           )}
@@ -191,7 +212,8 @@ export function EmployeeStatusDialog({
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div>
                 <strong className="block font-semibold">إجازة رسمية (ON_LEAVE)</strong>
-                يتم تعليق إسناد المهام وجداول العمل مؤقتاً، مع بقاء صلاحيات الحساب والجلسات دون إنهاء قسري.
+                يتم تعليق إسناد المهام وجداول العمل مؤقتاً، مع بقاء صلاحيات الحساب والجلسات دون
+                إنهاء قسري.
               </div>
             </div>
           )}
@@ -206,9 +228,11 @@ export function EmployeeStatusDialog({
             </div>
           )}
 
-          {/* Mandatory Reason */}
           <div>
-            <label htmlFor="status-reason-input" className="mb-1.5 block text-sm font-medium text-foreground">
+            <label
+              htmlFor="status-reason-input"
+              className="mb-1.5 block text-sm font-medium text-foreground"
+            >
               سبب تغيير الحالة <span className="text-destructive">*</span>
             </label>
             <textarea
@@ -217,25 +241,32 @@ export function EmployeeStatusDialog({
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
-                setValidationError(null);
+                setReasonError(null);
+                setSubmitError(null);
               }}
               placeholder="يرجى كتابة سبب توثيقي مفصل (مثال: انتهاء فترة الإجازة، استقالة رسمية، إلخ)..."
               disabled={isBusy}
-              required
               className="w-full rounded-md border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              aria-invalid={Boolean(validationError)}
+              aria-invalid={Boolean(resolvedReasonError)}
+              aria-describedby={resolvedReasonError ? "status-reason-error" : "status-reason-hint"}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            {resolvedReasonError && (
+              <p id="status-reason-error" className="mt-1 text-xs text-destructive">
+                {resolvedReasonError}
+              </p>
+            )}
+            <p id="status-reason-hint" className="mt-1 text-[11px] text-muted-foreground">
               * هذا السبب إلزامي طبقاً لسياسات تدقيق وتوثيق تغييرات الموظفين (Audit History).
             </p>
           </div>
 
-          {(validationError || errorMessage) && (
+          {displayedAlertError && (
             <div
+              id="status-dialog-error"
               role="alert"
               className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
             >
-              {validationError || errorMessage}
+              {displayedAlertError}
             </div>
           )}
 
@@ -246,8 +277,8 @@ export function EmployeeStatusDialog({
 
             <Button
               type="submit"
-              disabled={isBusy || isSameStatus || !reason.trim()}
-              className="gap-2 bg-teal-600 hover:bg-teal-700 text-white"
+              disabled={isBusy}
+              className="gap-2 bg-teal-600 text-white hover:bg-teal-700"
             >
               {isBusy ? (
                 <>
@@ -255,14 +286,30 @@ export function EmployeeStatusDialog({
                   جاري التحديث...
                 </>
               ) : (
-                <>
-                  تأكيد التغيير إلى {getEmployeeStatusLabel(newStatus)}
-                </>
+                <>تأكيد التغيير إلى {statusLabel(newStatus)}</>
               )}
             </Button>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+export function EmployeeStatusDialog({
+  employee,
+  isOpen,
+  initialNewStatus,
+  ...rest
+}: EmployeeStatusDialogProps) {
+  if (!isOpen || !employee) return null;
+
+  return (
+    <EmployeeStatusDialogContent
+      key={`${employee.id}|${initialNewStatus ?? ""}`}
+      employee={employee}
+      initialNewStatus={initialNewStatus}
+      {...rest}
+    />
   );
 }
