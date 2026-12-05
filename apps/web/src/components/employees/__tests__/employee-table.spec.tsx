@@ -1,142 +1,114 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { EmployeeTable } from "../employee-table";
 import type { EmployeeRow } from "../types";
 
-describe("EmployeeTable Component (Task F1 / Issue #82)", () => {
-  const mockEmployees: EmployeeRow[] = [
-    {
-      id: "emp-1",
-      name: "أحمد مصطفى",
-      email: "ahmed@example.local",
-      phone: "01012345678",
-      nationalId: "29501011234567",
-      hireDate: "2024-01-15",
-      department: "TECHNICAL",
-      role: "TECHNICIAN",
-      warehouseId: "wh-1",
-      warehouseName: "المخزن الرئيسي",
-      status: "ACTIVE",
-      profilePhotoUrl: null,
-    },
-    {
+function makeRow(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
+  return {
+    id: "emp-1",
+    name: "سارة محمود",
+    email: "sara@alfahd.local",
+    role: Role.TECHNICIAN,
+    department: "TECHNICAL",
+    phone: "01012345678",
+    nationalId: "29901011234567",
+    hireDate: "2024-01-15",
+    status: "ACTIVE",
+    assignedWarehouseId: "wh-1",
+    warehouseName: "مخزن القاهرة",
+    photoUrl: "https://cdn.example.com/sara.jpg",
+    createdAt: "2024-01-15T00:00:00Z",
+    ...overrides,
+  };
+}
+
+describe("EmployeeTable", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders loading, error with retry, and empty Remote states", () => {
+    const retry = vi.fn();
+    const { rerender } = render(<EmployeeTable data={{ kind: "loading" }} />);
+    expect(screen.getByText("جارٍ التحميل...")).toBeDefined();
+
+    rerender(
+      <EmployeeTable data={{ kind: "error", message: "فشل تحميل الموظفين", retry }} />
+    );
+    expect(screen.getByText("فشل تحميل الموظفين")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    rerender(<EmployeeTable data={{ kind: "empty" }} />);
+    expect(screen.getByText("لا يوجد موظفون")).toBeDefined();
+  });
+
+  it("renders Arabic department/role labels, photoUrl vs placeholder, capability-gated actions, and pagination", () => {
+    const onPageChange = vi.fn();
+    const onViewDetail = vi.fn();
+    const onEdit = vi.fn();
+    const onChangeStatus = vi.fn();
+    const onUploadPhoto = vi.fn();
+
+    const rowWithPhoto = makeRow();
+    const rowWithoutPhoto = makeRow({
       id: "emp-2",
-      name: "سارة خليل",
-      email: "sara@example.local",
-      phone: null,
-      department: "CUSTOMER_SERVICE",
-      role: "CS",
-      warehouseId: null,
-      warehouseName: null,
+      name: "خالد حسن",
+      email: "khaled@alfahd.local",
+      photoUrl: null,
       status: "ON_LEAVE",
-      profilePhotoUrl: "https://example.com/photos/sara.jpg",
-    },
-  ];
+      role: Role.CS,
+      department: "CUSTOMER_SERVICE",
+    });
 
-  it("renders employee rows with name, email, role, warehouse, and status badges", () => {
-    const html = renderToStaticMarkup(
+    render(
       <EmployeeTable
-        employees={mockEmployees}
-        onViewDetails={vi.fn()}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("أحمد مصطفى");
-    expect(html).toContain("ahmed@example.local");
-    expect(html).toContain("فني ميداني");
-    expect(html).toContain("المخزن الرئيسي");
-    expect(html).toContain("نشط");
-
-    expect(html).toContain("سارة خليل");
-    expect(html).toContain("sara@example.local");
-    expect(html).toContain("خدمة عملاء");
-    expect(html).toContain("في إجازة");
-    expect(html).toContain("https://example.com/photos/sara.jpg");
-  });
-
-  it("renders loading state indicator when isLoading is true", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeTable employees={[]} isLoading={true} />
-    );
-
-    expect(html).toContain("animate-spin");
-  });
-
-  it("renders error state with retry button when error is passed", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeTable
-        employees={[]}
-        error={new Error("فشل الاتصال بالخادم")}
-        onRetry={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("فشل الاتصال بالخادم");
-    expect(html).toContain("إعادة المحاولة");
-  });
-
-  it("renders empty state when data array is empty", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeTable employees={[]} />
-    );
-
-    expect(html).toContain("لا يوجد موظفون");
-    expect(html).toContain("لم يتم العثور على أي موظفين يطابقون محددات البحث الحالية.");
-  });
-
-  it("renders server pagination information and navigation controls", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeTable
-        employees={mockEmployees}
-        pagination={{
-          page: 2,
-          pageSize: 10,
-          total: 25,
-          onPageChange: vi.fn(),
+        data={{
+          kind: "ready",
+          value: {
+            items: [rowWithPhoto, rowWithoutPhoto],
+            total: 40,
+            page: 1,
+            pageSize: 20,
+          },
         }}
+        capabilities={{
+          create: false,
+          edit: true,
+          changeStatus: false,
+          uploadPhoto: true,
+        }}
+        onPageChange={onPageChange}
+        onViewDetail={onViewDetail}
+        onEdit={onEdit}
+        onChangeStatus={onChangeStatus}
+        onUploadPhoto={onUploadPhoto}
       />
     );
 
-    expect(html).toContain("إجمالي النتائج:");
-    expect(html).toContain("25");
-    expect(html).toContain("صفحة 2 من 3");
-    expect(html).toContain("السابق");
-    expect(html).toContain("التالي");
-  });
+    expect(screen.getByText("الفنيون")).toBeDefined();
+    expect(screen.getByText("فني")).toBeDefined();
+    expect(screen.getAllByText("خدمة العملاء")).toHaveLength(2);
+    expect(screen.getByText("في إجازة")).toBeDefined();
 
-  it("respects permission-restricted action flags (canEdit, canChangeStatus, canUploadPhoto)", () => {
-    const htmlWithActions = renderToStaticMarkup(
-      <EmployeeTable
-        employees={mockEmployees}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
-        canEdit={true}
-        canChangeStatus={true}
-        canUploadPhoto={true}
-      />
-    );
-    expect(htmlWithActions).toContain("aria-label=\"تعديل بيانات أحمد مصطفى\"");
-    expect(htmlWithActions).toContain("aria-label=\"تغيير حالة أحمد مصطفى\"");
-    expect(htmlWithActions).toContain("aria-label=\"تحديث صورة أحمد مصطفى\"");
+    const img = screen.getByRole("img", { name: "سارة محمود" }) as HTMLImageElement;
+    expect(img.src).toBe("https://cdn.example.com/sara.jpg");
+    expect(screen.getAllByTestId("employee-photo-fallback").length).toBe(1);
 
-    const htmlWithoutActions = renderToStaticMarkup(
-      <EmployeeTable
-        employees={mockEmployees}
-        onEdit={vi.fn()}
-        onChangeStatus={vi.fn()}
-        onUploadPhoto={vi.fn()}
-        canEdit={false}
-        canChangeStatus={false}
-        canUploadPhoto={false}
-      />
-    );
-    expect(htmlWithoutActions).not.toContain("aria-label=\"تعديل بيانات أحمد مصطفى\"");
-    expect(htmlWithoutActions).not.toContain("aria-label=\"تغيير حالة أحمد مصطفى\"");
-    expect(htmlWithoutActions).not.toContain("aria-label=\"تحديث صورة أحمد مصطفى\"");
+    fireEvent.click(screen.getByRole("button", { name: "تعديل سارة محمود" }));
+    expect(onEdit).toHaveBeenCalledWith(rowWithPhoto);
+
+    fireEvent.click(screen.getByRole("button", { name: "تحديث صورة سارة محمود" }));
+    expect(onUploadPhoto).toHaveBeenCalledWith(rowWithPhoto);
+
+    expect(screen.queryByRole("button", { name: "تغيير حالة سارة محمود" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "عرض تفاصيل خالد حسن" }));
+    expect(onViewDetail).toHaveBeenCalledWith(rowWithoutPhoto);
+
+    fireEvent.click(screen.getByRole("button", { name: /التالي/ }));
+    expect(onPageChange).toHaveBeenCalledWith(2);
   });
 });

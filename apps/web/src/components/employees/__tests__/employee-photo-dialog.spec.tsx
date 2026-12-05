@@ -1,94 +1,141 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Role } from "@alfahd/types";
 import { EmployeePhotoDialog } from "../employee-photo-dialog";
 import type { EmployeeRow } from "../types";
 
-describe("EmployeePhotoDialog Component (Task F1 / Issue #82)", () => {
-  const mockEmployee: EmployeeRow = {
-    id: "emp-photo-1",
-    name: "ياسر كمال",
-    email: "yasser@company.local",
-    phone: "01000000002",
-    department: "TECHNICAL",
-    role: "TECHNICIAN",
-    status: "ACTIVE",
-    profilePhotoUrl: "https://example.com/photos/yasser.jpg",
-  };
+const baseEmployee: EmployeeRow = {
+  id: "emp-1",
+  name: "نادية كمال",
+  email: "nadia@alfahd.local",
+  role: Role.CS,
+  department: "CUSTOMER_SERVICE",
+  phone: null,
+  nationalId: null,
+  hireDate: null,
+  status: "ACTIVE",
+  assignedWarehouseId: null,
+  warehouseName: null,
+  photoUrl: "https://cdn.example.com/nadia.png",
+  createdAt: "2025-01-01T00:00:00Z",
+};
 
-  it("returns null when isOpen is false", () => {
-    const html = renderToStaticMarkup(
+describe("EmployeePhotoDialog", () => {
+  beforeEach(() => {
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:photo-preview"),
+      revokeObjectURL: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows missing-file validation when submitting without a selected file", () => {
+    const onUpload = vi.fn().mockResolvedValue(undefined);
+
+    render(
       <EmployeePhotoDialog
-        employee={mockEmployee}
-        isOpen={false}
+        employee={baseEmployee}
+        isOpen={true}
         onClose={vi.fn()}
-        onUpload={vi.fn()}
+        onUpload={onUpload}
       />
     );
 
-    expect(html).toBe("");
+    const submitBtn = screen.getByRole("button", { name: /حفظ ورفع الصورة/ });
+    expect((submitBtn as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(submitBtn);
+    expect(onUpload).not.toHaveBeenCalled();
+    expect(screen.getByText("يرجى اختيار ملف صورة أولاً.")).toBeDefined();
   });
 
-  it("renders photo upload dialog with employee name and current photo", () => {
-    const html = renderToStaticMarkup(
+  it("renders photoUrl or honest placeholder and validates JPEG/PNG <= 5 MiB", () => {
+    const { rerender } = render(
       <EmployeePhotoDialog
-        employee={mockEmployee}
+        employee={baseEmployee}
         isOpen={true}
         onClose={vi.fn()}
         onUpload={vi.fn()}
       />
     );
 
-    expect(html).toContain("تحديث الصورة الشخصية");
-    expect(html).toContain("ياسر كمال");
-    expect(html).toContain("https://example.com/photos/yasser.jpg");
-    expect(html).toContain("الصورة الحالية للموظف");
-    expect(html).toContain("تحديد ملف صورة");
-    expect(html).toContain("الصيغ المدعومة: JPEG, PNG (الحد الأقصى: 5 ميجابايت)");
-    expect(html).not.toContain("WebP");
-  });
+    const img = screen.getByRole("img", { name: "نادية كمال" }) as HTMLImageElement;
+    expect(img.src).toBe("https://cdn.example.com/nadia.png");
 
-  it("renders rejection error message when unsupported image format is selected", () => {
-    // Verified against backend magic-bytes contract allowing only JPEG and PNG
-    const html = renderToStaticMarkup(
+    rerender(
       <EmployeePhotoDialog
-        employee={mockEmployee}
+        employee={{ ...baseEmployee, photoUrl: null }}
         isOpen={true}
-        errorMessage="صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة JPEG أو PNG."
         onClose={vi.fn()}
         onUpload={vi.fn()}
       />
     );
+    expect(screen.getByTestId("employee-photo-placeholder")).toBeDefined();
 
-    expect(html).toContain("صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة JPEG أو PNG.");
-    expect(html).not.toContain("WebP");
+    const fileInput = document.getElementById("photo-dialog-file-input") as HTMLInputElement;
+    const webpFile = new File(["webp"], "bad.webp", { type: "image/webp" });
+    fireEvent.change(fileInput, { target: { files: [webpFile] } });
+    expect(screen.getByText(/JPEG أو PNG/)).toBeDefined();
+
+    const bigFile = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.jpg", {
+      type: "image/jpeg",
+    });
+    fireEvent.change(fileInput, { target: { files: [bigFile] } });
+    expect(screen.getByText(/حجم الصورة يتجاوز الحد الأقصى المسموح به/)).toBeDefined();
   });
 
-  it("renders error message banner when error is passed", () => {
-    const html = renderToStaticMarkup(
+  it("handles Escape, focus trapping, double-submit prevention, and preserves selection on rejection", async () => {
+    const onClose = vi.fn();
+    let rejectUpload!: (err: Error) => void;
+    const onUpload = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectUpload = reject;
+        })
+    );
+
+    render(
       <EmployeePhotoDialog
-        employee={mockEmployee}
+        employee={baseEmployee}
         isOpen={true}
-        errorMessage="حجم الملف يتجاوز الحد المسموح به"
-        onClose={vi.fn()}
-        onUpload={vi.fn()}
+        onClose={onClose}
+        onUpload={onUpload}
       />
     );
 
-    expect(html).toContain("حجم الملف يتجاوز الحد المسموح به");
-  });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.contains(document.activeElement)).toBe(true);
 
-  it("disables upload and displays spinner when isSubmitting is true", () => {
-    const html = renderToStaticMarkup(
-      <EmployeePhotoDialog
-        employee={mockEmployee}
-        isOpen={true}
-        isSubmitting={true}
-        onClose={vi.fn()}
-        onUpload={vi.fn()}
-      />
-    );
+    const closeBtn = screen.getByRole("button", { name: "إغلاق" });
+    const submitBtn = screen.getByRole("button", { name: /حفظ ورفع الصورة/ });
+    submitBtn.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
 
-    expect(html).toContain("disabled");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const fileInput = document.getElementById("photo-dialog-file-input") as HTMLInputElement;
+    const validFile = new File(["png"], "avatar.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+    fireEvent.click(submitBtn);
+    fireEvent.click(submitBtn);
+
+    expect(onUpload).toHaveBeenCalledTimes(1);
+    expect(onUpload).toHaveBeenCalledWith(validFile);
+
+    rejectUpload(new Error("فشل رفع الصورة"));
+
+    await waitFor(() => {
+      expect(screen.getByText("فشل رفع الصورة")).toBeDefined();
+    });
+
+    expect(screen.getByRole("img", { name: "معاينة الصورة الجديدة" })).toBeDefined();
   });
 });

@@ -1,117 +1,95 @@
 "use client";
 
-import { useState, useRef, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Camera, Loader2, Upload, User, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { EmployeeRow } from "./types";
+import { ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES } from "./employee-adapters";
+import { useDialogA11y, usePhotoSelection } from "./employee-form-helpers";
+import type { ActionState, EmployeeRow } from "./types";
 
-interface EmployeePhotoDialogProps {
+export interface EmployeePhotoDialogProps {
   employee: EmployeeRow | null;
   isOpen: boolean;
+  action?: ActionState;
   isSubmitting?: boolean;
   errorMessage?: string | null;
   onClose: () => void;
   onUpload: (file: File) => Promise<void> | void;
 }
 
-const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png"];
-
-export function EmployeePhotoDialog({
+function EmployeePhotoDialogContent({
   employee,
-  isOpen,
+  action,
   isSubmitting = false,
   errorMessage,
   onClose,
   onUpload,
-}: EmployeePhotoDialogProps) {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+}: Omit<EmployeePhotoDialogProps, "isOpen" | "employee"> & { employee: EmployeeRow }) {
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
-  const [prevEmployeeId, setPrevEmployeeId] = useState<string | null>(employee?.id ?? null);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
 
-  // Sync state during render when employee identity changes (React recommended pattern)
-  if (employee && employee.id !== prevEmployeeId) {
-    setPrevEmployeeId(employee.id);
-    setSelectedFile(null);
-    setPreviewUrl(null);
-    setValidationError(null);
-  }
-
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    selectedFile,
+    previewUrl,
+    error: photoSelectionError,
+    setError: setPhotoSelectionError,
+    handleFileChange,
+    clearSelection,
+  } = usePhotoSelection(fileInputRef);
 
-  if (!isOpen || !employee) return null;
+  const isBusy = isSubmitting || Boolean(action?.pending) || localSubmitting;
 
-  const isBusy = isSubmitting || localSubmitting;
-
-  const handleClose = () => {
-    setSelectedFile(null);
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-    }
-    setValidationError(null);
+  const handleClose = useCallback(() => {
+    clearSelection();
+    setSubmitError(null);
     onClose();
-  };
+  }, [clearSelection, onClose]);
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useDialogA11y({
+    isOpen: true,
+    onClose: handleClose,
+    disabled: isBusy,
+    dialogRef,
+  });
 
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      setValidationError("صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة JPEG أو PNG.");
-      return;
-    }
-
-    if (file.size > MAX_PHOTO_SIZE_BYTES) {
-      setValidationError("حجم الصورة يتجاوز الحد المسموح به (5 ميجابايت).");
-      return;
-    }
-
-    setSelectedFile(file);
-    setValidationError(null);
-
-    const objectUrl = URL.createObjectURL(file);
-    setPreviewUrl(objectUrl);
-  };
-
-  const handleClearSelection = () => {
-    setSelectedFile(null);
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-    }
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-    setValidationError(null);
-  };
+  const activePhotoUrl =
+    employee.photoUrl && failedPhotoUrl !== employee.photoUrl ? employee.photoUrl : null;
+  const displayedError =
+    photoSelectionError ?? submitError ?? errorMessage ?? action?.conflict ?? action?.error;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isBusy) return;
+    if (isBusy || submittingRef.current) return;
 
     if (!selectedFile) {
-      setValidationError("يرجى اختيار ملف صورة أولاً.");
+      setPhotoSelectionError("يرجى اختيار ملف صورة أولاً.");
       return;
     }
 
     try {
+      submittingRef.current = true;
       setLocalSubmitting(true);
-      setValidationError(null);
+      setSubmitError(null);
+      setPhotoSelectionError(null);
       await onUpload(selectedFile);
       handleClose();
     } catch (err) {
-      setValidationError(err instanceof Error ? err.message : "حدث خطأ أثناء رفع الصورة.");
+      setSubmitError(err instanceof Error ? err.message : "حدث خطأ أثناء رفع الصورة.");
     } finally {
+      submittingRef.current = false;
       setLocalSubmitting(false);
     }
   };
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="photo-dialog-title"
@@ -129,7 +107,7 @@ export function EmployeePhotoDialog({
           <X className="h-5 w-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-5">
+        <div className="mb-5 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
             <Camera className="h-6 w-6" />
           </div>
@@ -143,35 +121,49 @@ export function EmployeePhotoDialog({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Photo Preview Container */}
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-input p-6 bg-muted/20">
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-input bg-muted/20 p-6">
             <div className="relative flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border-2 border-slate-300 bg-muted shadow-inner dark:border-slate-700">
               {previewUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={previewUrl} alt="معاينة الصورة الجديدة" className="h-full w-full object-cover" />
-              ) : employee.profilePhotoUrl ? (
+                <img
+                  src={previewUrl}
+                  alt="معاينة الصورة الجديدة"
+                  className="h-full w-full object-cover"
+                />
+              ) : activePhotoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={employee.profilePhotoUrl}
+                  src={activePhotoUrl}
                   alt={employee.name}
+                  onError={() => setFailedPhotoUrl(employee.photoUrl ?? null)}
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <User className="h-14 w-14 text-muted-foreground" />
+                <User
+                  data-testid="employee-photo-placeholder"
+                  aria-hidden="true"
+                  className="h-14 w-14 text-muted-foreground"
+                />
               )}
             </div>
 
-            <p className="mt-3 text-xs text-muted-foreground text-center">
+            <p className="mt-3 text-center text-xs text-muted-foreground">
               {previewUrl ? "معاينة الصورة المختارة قبل الحفظ" : "الصورة الحالية للموظف"}
             </p>
 
             <input
               type="file"
               ref={fileInputRef}
-              accept="image/jpeg,image/png"
-              onChange={handleFileChange}
+              accept={ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES.join(",")}
+              onChange={(event) => {
+                setSubmitError(null);
+                handleFileChange(event);
+              }}
               disabled={isBusy}
+              aria-label="اختيار ملف الصورة الشخصية"
+              aria-invalid={Boolean(displayedError)}
+              aria-describedby={displayedError ? "photo-dialog-error" : undefined}
               className="hidden"
               id="photo-dialog-file-input"
             />
@@ -189,30 +181,34 @@ export function EmployeePhotoDialog({
                 {previewUrl ? "اختيار صورة أخرى" : "تحديد ملف صورة"}
               </Button>
 
-              {previewUrl && (
+              {(previewUrl || selectedFile) && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   disabled={isBusy}
-                  onClick={handleClearSelection}
+                  onClick={() => {
+                    setSubmitError(null);
+                    clearSelection();
+                  }}
                   className="text-destructive hover:bg-destructive/10"
                 >
                   إلغاء التحديد
                 </Button>
               )}
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground text-center">
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
               الصيغ المدعومة: JPEG, PNG (الحد الأقصى: 5 ميجابايت).
             </p>
           </div>
 
-          {(validationError || errorMessage) && (
+          {displayedError && (
             <div
+              id="photo-dialog-error"
               role="alert"
               className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
             >
-              {validationError || errorMessage}
+              {displayedError}
             </div>
           )}
 
@@ -223,8 +219,8 @@ export function EmployeePhotoDialog({
 
             <Button
               type="submit"
-              disabled={isBusy || !selectedFile}
-              className="gap-2 bg-teal-600 hover:bg-teal-700 text-white"
+              disabled={isBusy}
+              className="gap-2 bg-teal-600 text-white hover:bg-teal-700"
             >
               {isBusy ? (
                 <>
@@ -243,4 +239,10 @@ export function EmployeePhotoDialog({
       </div>
     </div>
   );
+}
+
+export function EmployeePhotoDialog({ employee, isOpen, ...rest }: EmployeePhotoDialogProps) {
+  if (!isOpen || !employee) return null;
+
+  return <EmployeePhotoDialogContent key={employee.id} employee={employee} {...rest} />;
 }
