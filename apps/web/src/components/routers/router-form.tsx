@@ -19,6 +19,7 @@ export interface ProductOption {
   sku?: string;
   model?: string;
   isSerialized?: boolean;
+  isActive?: boolean;
 }
 
 export interface WarehouseOption {
@@ -75,8 +76,10 @@ export function RouterForm({
 
   const loading = isSubmitting || localSubmitting;
 
-  // Filter products to serialized only (or all if not flagged false)
-  const serializedProducts = products.filter((p) => p.isSerialized !== false);
+  // Filter products to active, serialized-eligible SKUs only
+  const serializedProducts = products.filter(
+    (p) => p.isSerialized !== false && p.isActive !== false
+  );
 
   function updateField<K extends keyof RouterRegistrationFormValues>(
     field: K,

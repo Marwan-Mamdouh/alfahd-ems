@@ -22,15 +22,14 @@ export async function fetchRouters(
 ): Promise<PaginatedResult<RouterDto>> {
   const page = params?.page ?? 1;
   const pageSize = params?.limit ?? 20;
-  const offset = (page - 1) * pageSize;
 
   const response = await api.get<{
     data: { items: RouterDto[]; total: number } | RouterDto[];
   }>(ENDPOINTS.routers.list, {
     params: {
       ...params,
+      page,
       limit: pageSize,
-      offset,
     },
   });
 

@@ -69,6 +69,8 @@ export const productsKeys = {
   all: ["products"] as const,
   lists: () => [...productsKeys.all, "list"] as const,
   list: (params?: QueryProductsDto) => [...productsKeys.lists(), params] as const,
+  allOptions: (options?: { activeOnly?: boolean }) =>
+    [...productsKeys.all, "all-options", options] as const,
   details: () => [...productsKeys.all, "detail"] as const,
   detail: (id: string) => [...productsKeys.details(), id] as const,
 };

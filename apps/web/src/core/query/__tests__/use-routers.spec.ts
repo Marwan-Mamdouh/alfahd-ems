@@ -96,11 +96,13 @@ describe("Routers React Query Integration", () => {
     const listKey = queryKeys.routers.list();
     const whKey = queryKeys.warehouses.all;
     const invKey = queryKeys.inventory.all;
+    const movementsKey = queryKeys.inventory.movements();
     const prodKey = queryKeys.products.all;
 
     queryClient.setQueryData(listKey, { items: [mockRouter], total: 1 });
     queryClient.setQueryData(whKey, { items: [] });
     queryClient.setQueryData(invKey, { items: [] });
+    queryClient.setQueryData(movementsKey, { items: [] });
     queryClient.setQueryData(prodKey, { items: [] });
 
     api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
@@ -123,14 +125,17 @@ describe("Routers React Query Integration", () => {
     await createRouter(createDto);
 
     // Mimic useCreateRouter onSuccess:
-    await queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+    ]);
 
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(invKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(movementsKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(prodKey)?.isInvalidated).toBe(true);
   });
 

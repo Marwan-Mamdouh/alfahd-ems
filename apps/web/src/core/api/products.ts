@@ -29,6 +29,31 @@ export async function fetchProducts(
 }
 
 /**
+ * Fetch every product page for selectors and historical label resolution.
+ * The API caps `limit` at 100, so callers needing the full catalog page explicitly.
+ */
+export async function fetchAllProducts(options?: {
+  activeOnly?: boolean;
+}): Promise<ProductDto[]> {
+  const pageSize = 100;
+  const products: ProductDto[] = [];
+  let offset = 0;
+
+  for (;;) {
+    const page = await fetchProducts({
+      limit: pageSize,
+      offset,
+      ...(options?.activeOnly ? { activeOnly: true } : {}),
+    });
+    products.push(...page.items);
+    offset += pageSize;
+    if (page.items.length < pageSize || offset >= page.total) break;
+  }
+
+  return products;
+}
+
+/**
  * Fetch a single product by ID.
  */
 export async function fetchProductById(id: string): Promise<ProductDto> {

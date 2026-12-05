@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchProducts,
+  fetchAllProducts,
   fetchProductById,
   createProduct,
   updateProduct,
@@ -17,6 +18,10 @@ import type {
 
 export interface UseProductsOptions {
   enabled?: boolean;
+}
+
+export interface UseAllProductsOptions extends UseProductsOptions {
+  activeOnly?: boolean;
 }
 
 /**
@@ -44,6 +49,28 @@ export function useProducts(
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     isPlaceholderData: query.isPlaceholderData,
+    isError: query.isError,
+    error: query.error instanceof Error ? query.error.message : null,
+    refetch: query.refetch,
+  };
+}
+
+/**
+ * Hook to fetch every product across pages for selectors and historical label resolution.
+ * Loading and error state are returned so callers never mistake a failed lookup for an empty list.
+ */
+export function useAllProducts(options?: UseAllProductsOptions) {
+  const activeOnlyFilter = options?.activeOnly ? { activeOnly: true } : undefined;
+  const query = useQuery({
+    queryKey: queryKeys.products.allOptions(activeOnlyFilter),
+    queryFn: () => fetchAllProducts(activeOnlyFilter),
+    enabled: options?.enabled ?? true,
+    staleTime: 60_000,
+  });
+
+  return {
+    products: query.data ?? [],
+    isLoading: query.isLoading,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,

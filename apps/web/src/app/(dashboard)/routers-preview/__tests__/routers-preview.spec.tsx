@@ -21,6 +21,7 @@ vi.mock("@/core/query/use-routers", async (importOriginal) => {
   return {
     ...actual,
     useRouters: vi.fn(),
+    useRouter: vi.fn(),
     useCreateRouter: vi.fn(),
     useAssignRouter: vi.fn(),
     useTransitionRouter: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("@/core/query/use-products", async (importOriginal) => {
   const actual = await importOriginal<typeof useProductsModule>();
   return {
     ...actual,
-    useProducts: vi.fn(),
+    useAllProducts: vi.fn(),
   };
 });
 
@@ -43,7 +44,7 @@ vi.mock("@/core/query/use-warehouses", async (importOriginal) => {
   const actual = await importOriginal<typeof useWarehousesModule>();
   return {
     ...actual,
-    useWarehouses: vi.fn(),
+    useAllWarehouses: vi.fn(),
   };
 });
 
@@ -105,6 +106,15 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       pageSize: 20,
       totalPages: 3,
       isLoading: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    vi.mocked(useRoutersModule.useRouter).mockReturnValue({
+      router: null,
+      isLoading: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -141,31 +151,17 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    vi.mocked(useProductsModule.useProducts).mockReturnValue({
-      data: undefined,
+    vi.mocked(useProductsModule.useAllProducts).mockReturnValue({
       products: [],
-      total: 0,
-      page: 1,
-      pageSize: 20,
-      totalPages: 0,
       isLoading: false,
-      isFetching: false,
-      isPlaceholderData: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
     });
 
-    vi.mocked(useWarehousesModule.useWarehouses).mockReturnValue({
-      data: undefined,
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
       warehouses: [],
-      total: 0,
-      page: 1,
-      pageSize: 20,
-      totalPages: 0,
       isLoading: false,
-      isFetching: false,
-      isPlaceholderData: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -210,8 +206,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
     const exportRouters = vi.fn().mockResolvedValue("job-rtr-1");
     const download = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(useWarehousesModule.useWarehouses).mockReturnValue({
-      data: undefined,
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
       warehouses: [
         {
           id: "wh-1",
@@ -226,13 +221,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
           updatedAt: "2026-01-01T00:00:00Z",
         },
       ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-      totalPages: 1,
       isLoading: false,
-      isFetching: false,
-      isPlaceholderData: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -420,5 +409,319 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
 
     expect(retryPolling).toHaveBeenCalledTimes(1);
     expect(exportRouters).not.toHaveBeenCalled();
+  });
+
+  it("filters inactive serialized SKUs from onboarding selector while keeping historical labels visible", () => {
+    authState.user = {
+      id: "wh-staff-1",
+      email: "wh@example.invalid",
+      role: Role.WAREHOUSE_STAFF,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    vi.mocked(useProductsModule.useAllProducts).mockReturnValue({
+      products: [
+        {
+          id: "prod-active",
+          name: "Active Router AX3000",
+          sku: "RTR-ACT-1",
+          model: "AX3000",
+          category: "ROUTERS",
+          description: null,
+          lowStockThreshold: 5,
+          isSerialized: true,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "prod-inactive",
+          name: "Legacy Discontinued Router",
+          sku: "RTR-LEG-0",
+          model: "LEG-1",
+          category: "ROUTERS",
+          description: null,
+          lowStockThreshold: 5,
+          isSerialized: true,
+          isActive: false,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
+      warehouses: [
+        {
+          id: "wh-inactive",
+          name: "المخزن القديم المؤرشف",
+          address: "Giza",
+          latitude: 30,
+          longitude: 31,
+          geofenceRadiusMeters: 100,
+          managerId: null,
+          isActive: false,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    const historicalRouters: RouterDto[] = [
+      {
+        id: "router-hist-1",
+        serialNumber: "SN-HIST-999",
+        productId: "prod-inactive",
+        status: "DECOMMISSIONED",
+        physicalCondition: "DAMAGED",
+        warehouseId: "wh-inactive",
+        externalLocation: null,
+        currentHolderType: null,
+        currentHolderId: null,
+        notes: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    vi.mocked(useRoutersModule.useRouters).mockReturnValue({
+      data: { items: historicalRouters, total: 1, page: 1, pageSize: 20, totalPages: 1 },
+      routers: historicalRouters,
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      isLoading: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<RoutersPreviewPage />);
+
+    // Historical row resolves labels for inactive product and inactive warehouse
+    const table = screen.getByRole("table");
+    expect(table.textContent).toContain("Legacy Discontinued Router");
+    expect(table.textContent).toContain("المخزن القديم المؤرشف");
+
+    // Open onboarding form and verify inactive product & warehouse are excluded
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل راوتر جديد/ }));
+    const productSelect = screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *");
+    expect(productSelect.textContent).toContain("Active Router AX3000");
+    expect(productSelect.textContent).not.toContain("Legacy Discontinued Router");
+
+    const warehouseSelect = screen.getByLabelText("المخزن المستلم *");
+    expect(warehouseSelect.textContent).not.toContain("المخزن القديم المؤرشف");
+  });
+
+  it("passes physicalCondition and productId filters to useRouters and resets page to 1", () => {
+    authState.user = {
+      id: "admin-1",
+      email: "admin@example.invalid",
+      role: Role.ADMIN,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    vi.mocked(useProductsModule.useAllProducts).mockReturnValue({
+      products: [
+        {
+          id: "prod-filter-1",
+          name: "Router Model X",
+          sku: "RTR-MOD-X",
+          model: "X",
+          category: "ROUTERS",
+          description: null,
+          lowStockThreshold: 5,
+          isSerialized: true,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<RoutersPreviewPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "الصفحة التالية" }));
+    expect(useRoutersModule.useRouters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, limit: 20 })
+    );
+
+    const conditionSelect = screen.getByLabelText("تصفية حسب الحالة الفيزيائية");
+    fireEvent.change(conditionSelect, { target: { value: "DAMAGED" } });
+
+    expect(useRoutersModule.useRouters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ physicalCondition: "DAMAGED", page: 1, limit: 20 })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "الصفحة التالية" }));
+    const productSelect = screen.getByLabelText("تصفية حسب الموديل");
+    fireEvent.change(productSelect, { target: { value: "prod-filter-1" } });
+
+    expect(useRoutersModule.useRouters).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        physicalCondition: "DAMAGED",
+        productId: "prod-filter-1",
+        page: 1,
+        limit: 20,
+      })
+    );
+  });
+
+  it("surfaces product/warehouse lookup errors with retry instead of silent empty selectors", () => {
+    authState.user = {
+      id: "admin-1",
+      email: "admin@example.invalid",
+      role: Role.ADMIN,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    const refetchProducts = vi.fn();
+    const refetchWarehouses = vi.fn();
+
+    vi.mocked(useProductsModule.useAllProducts).mockReturnValue({
+      products: [],
+      isLoading: false,
+      isError: true,
+      error: "فشل تحميل كتالوج المنتجات",
+      refetch: refetchProducts,
+    });
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
+      warehouses: [],
+      isLoading: false,
+      isError: true,
+      error: "فشل تحميل المخازن",
+      refetch: refetchWarehouses,
+    });
+
+    render(<RoutersPreviewPage />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("فشل تحميل كتالوج المنتجات");
+
+    fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(refetchProducts).toHaveBeenCalledTimes(1);
+    expect(refetchWarehouses).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits explicit isNewReceipt=true and isNewReceipt=false onboarding payloads", async () => {
+    authState.user = {
+      id: "wh-staff-1",
+      email: "wh@example.invalid",
+      role: Role.WAREHOUSE_STAFF,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    const mutateAsync = vi.fn().mockResolvedValue(mockRouters[0]);
+    vi.mocked(useRoutersModule.useCreateRouter).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useRoutersModule.useCreateRouter>);
+
+    vi.mocked(useProductsModule.useAllProducts).mockReturnValue({
+      products: [
+        {
+          id: "prod-1",
+          name: "TP-Link AX10",
+          sku: "TPL-AX10",
+          model: "AX10",
+          category: "ROUTERS",
+          description: null,
+          lowStockThreshold: 5,
+          isSerialized: true,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
+      warehouses: [
+        {
+          id: "wh-1",
+          name: "المخزن الرئيسي",
+          address: "Cairo",
+          latitude: 30,
+          longitude: 31,
+          geofenceRadiusMeters: 100,
+          managerId: null,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<RoutersPreviewPage />);
+
+    // 1. New receipt (isNewReceipt: true)
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل راوتر جديد/ }));
+    fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
+      target: { value: "SN-NEW-001" },
+    });
+    fireEvent.change(screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *"), {
+      target: { value: "prod-1" },
+    });
+    fireEvent.change(screen.getByLabelText("المخزن المستلم *"), {
+      target: { value: "wh-1" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تسجيل الراوتر" }));
+    });
+    expect(mutateAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serialNumber: "SN-NEW-001",
+        isNewReceipt: true,
+      })
+    );
+
+    // 2. Existing stock registration (isNewReceipt: false)
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل راوتر جديد/ }));
+    fireEvent.click(screen.getByRole("button", { name: /تسجيل من رصيد المخزن الحالي/ }));
+    fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
+      target: { value: "SN-EXIST-002" },
+    });
+    fireEvent.change(screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *"), {
+      target: { value: "prod-1" },
+    });
+    fireEvent.change(screen.getByLabelText("المخزن المستلم *"), {
+      target: { value: "wh-1" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تسجيل الراوتر" }));
+    });
+    expect(mutateAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serialNumber: "SN-EXIST-002",
+        isNewReceipt: false,
+      })
+    );
   });
 });

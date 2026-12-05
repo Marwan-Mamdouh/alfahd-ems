@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import * as schema from '../src/database/schema/index.js';
 import { RepositoryService } from '../src/modules/repository/repository.service.js';
 import { ProductsRepository } from '../src/modules/repository/repositories/products.repository.js';
@@ -1364,5 +1364,44 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       .from(schema.stockMovements)
       .where(eq(schema.stockMovements.warehouseId, targetWh));
     expect(movements).toHaveLength(0);
+  });
+
+  it('rejects inactive products for both receipt and existing registration under product lock while preserving historical visibility', async () => {
+    const productId = await product();
+    const historicalRouter = await routers.create(
+      { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
+      actorId,
+    );
+
+    await db
+      .update(schema.products)
+      .set({ isActive: false })
+      .where(eq(schema.products.id, productId));
+
+    await expect(
+      routers.create(
+        { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
+        actorId,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      routers.create(
+        { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: false },
+        actorId,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    const storedRouters = await db
+      .select()
+      .from(schema.routers)
+      .where(eq(schema.routers.productId, productId));
+    expect(storedRouters).toHaveLength(1);
+    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+
+    const loaded = await routers.findById(historicalRouter.id);
+    expect(loaded.id).toBe(historicalRouter.id);
+    const listed = await routers.findAll({ productId, page: 1, limit: 20 });
+    expect(listed.items.map((r) => r.id)).toContain(historicalRouter.id);
   });
 });

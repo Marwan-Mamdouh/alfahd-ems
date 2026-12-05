@@ -47,6 +47,7 @@ describe('Routers (e2e)', () => {
   const ZERO_STOCK_PRODUCT_ID = '00000000-0000-4000-8000-000000000099';
   const LIMITED_PRODUCT_ID = '11112222-3333-4444-8555-666677778888';
   const RECONCILE_PRODUCT_ID = '77778888-9999-4444-8888-111122223333';
+  const INACTIVE_PRODUCT_ID = '33333333-3333-4333-8333-333333333399';
 
   let routerStore: Router[] = [];
   let assignmentStore: RouterAssignment[] = [];
@@ -273,6 +274,9 @@ describe('Routers (e2e)', () => {
           id === RECONCILE_PRODUCT_ID
         ) {
           return { id, name: 'Standard Router', sku: 'RTR-STD-01', isActive: true };
+        }
+        if (id === INACTIVE_PRODUCT_ID) {
+          return { id, name: 'Discontinued Router', sku: 'RTR-OLD-01', isActive: false };
         }
         return undefined;
       },
@@ -816,6 +820,60 @@ describe('Routers (e2e)', () => {
 
       expect(res.body.message).toContain('deactivated');
     });
+
+    it.each([true, false])(
+      'returns 400 Bad Request when product is inactive (isNewReceipt=%s) while keeping historical routers readable',
+      async (isNewReceipt) => {
+        const auth = getAuthHeader(jwtService, Role.ADMIN);
+        const historicalId = '88889999-0000-4111-8222-333344445555';
+        if (!routerStore.some((r) => r.id === historicalId)) {
+          routerStore.push(
+            makeRouter({
+              id: historicalId,
+              serialNumber: 'SN-HISTORICAL-INACTIVE-001',
+              productId: INACTIVE_PRODUCT_ID,
+              warehouseId: WAREHOUSE_ACTIVE_ID,
+              status: 'AVAILABLE',
+              physicalCondition: 'SERVICEABLE',
+            }),
+          );
+        }
+
+        const routerCountBefore = routerStore.length;
+        const stockBefore = stockStore.length;
+
+        const res = await request(app.getHttpServer())
+          .post('/routers')
+          .set(auth)
+          .send(
+            makeCreateRouterDto({
+              serialNumber: `SN-INACTIVE-${isNewReceipt ? 'RECEIPT' : 'EXISTING'}`,
+              productId: INACTIVE_PRODUCT_ID,
+              warehouseId: WAREHOUSE_ACTIVE_ID,
+              isNewReceipt,
+            }),
+          )
+          .expect(400);
+
+        expect(res.body.message).toContain('deactivated');
+        expect(routerStore).toHaveLength(routerCountBefore);
+        expect(stockStore).toHaveLength(stockBefore);
+
+        const detailRes = await request(app.getHttpServer())
+          .get(`/routers/${historicalId}`)
+          .set(auth)
+          .expect(200);
+        expect(envelopeData<Router>(detailRes).productId).toBe(INACTIVE_PRODUCT_ID);
+
+        const listRes = await request(app.getHttpServer())
+          .get('/routers?search=SN-HISTORICAL-INACTIVE-001')
+          .set(auth)
+          .expect(200);
+        expect(envelopeData<{ items: Router[] }>(listRes).items).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: historicalId })]),
+        );
+      },
+    );
 
     it('returns 400 Bad Request when serialNumber is missing', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);

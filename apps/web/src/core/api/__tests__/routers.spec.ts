@@ -49,7 +49,7 @@ describe("Routers API Client Functions", () => {
     },
   };
 
-  it("fetchRouters queries /routers with limit and offset", async () => {
+  it("fetchRouters queries /routers with page, limit, and filters", async () => {
     let capturedUrl = "";
     let capturedParams: Record<string, unknown> = {};
 
@@ -70,11 +70,24 @@ describe("Routers API Client Functions", () => {
       };
     };
 
-    const result = await fetchRouters({ page: 2, limit: 10, status: "AVAILABLE" });
+    const result = await fetchRouters({
+      page: 2,
+      limit: 10,
+      status: "AVAILABLE",
+      physicalCondition: "SERVICEABLE",
+      warehouseId: "wh-1",
+      productId: "prod-1",
+      search: "TPL-2026",
+    });
     expect(capturedUrl).toBe("/routers");
+    expect(capturedParams.page).toBe(2);
     expect(capturedParams.limit).toBe(10);
-    expect(capturedParams.offset).toBe(10);
+    expect(capturedParams.offset).toBeUndefined();
     expect(capturedParams.status).toBe("AVAILABLE");
+    expect(capturedParams.physicalCondition).toBe("SERVICEABLE");
+    expect(capturedParams.warehouseId).toBe("wh-1");
+    expect(capturedParams.productId).toBe("prod-1");
+    expect(capturedParams.search).toBe("TPL-2026");
     expect(result.items).toEqual([mockRouter]);
     expect(result.total).toBe(1);
     expect(result.page).toBe(2);
