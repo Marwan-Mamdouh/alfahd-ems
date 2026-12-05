@@ -44,6 +44,8 @@ export const routes = {
     root: 'products',
     id: ':id',
     byId: (id: string) => `products/${id}`,
+    reactivate: ':id/reactivate',
+    reactivateById: (id: string) => `products/${id}/reactivate`,
   },
   warehouses: {
     root: 'warehouses',

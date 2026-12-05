@@ -23,6 +23,7 @@ describe('Inventory (e2e)', () => {
   const WAREHOUSE_B_ID = '22222222-2222-4222-8222-222222222222';
   const PRODUCT_X_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const PRODUCT_ROUTER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const PRODUCT_INACTIVE_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const TECHNICIAN_ID = '44444444-4444-4444-8444-444444444444';
   const STAFF_USER_ID = '55555555-5555-4555-8555-555555555555';
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
@@ -60,6 +61,16 @@ describe('Inventory (e2e)', () => {
             category: 'Routers',
             isSerialized: true,
             isActive: true,
+          };
+        }
+        if (id === PRODUCT_INACTIVE_ID) {
+          return {
+            id,
+            name: 'Archived Cable',
+            sku: 'CAB-ARCH-01',
+            category: 'Cables',
+            isSerialized: false,
+            isActive: false,
           };
         }
         return undefined;
@@ -197,10 +208,13 @@ describe('Inventory (e2e)', () => {
           total: stockStore.length,
         };
       },
-      findManyMovements: async () => {
+      findManyMovements: async (query?: { productId?: string }) => {
+        const items = query?.productId
+          ? movementsStore.filter((m) => m.productId === query.productId)
+          : movementsStore;
         return {
-          items: movementsStore,
-          total: movementsStore.length,
+          items,
+          total: items.length,
         };
       },
       findMovementById: async (id: string) => {
@@ -493,6 +507,82 @@ describe('Inventory (e2e)', () => {
         .expect(400);
 
       expect(res.body.message).toContain('serialized SKU');
+    });
+  });
+
+  describe('Protection of Deactivated Products from Stock-Creating Writes', () => {
+    it('returns 400 Bad Request when attempting inbound on a deactivated product', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      await request(app.getHttpServer())
+        .post('/inventory/inbound')
+        .set(auth)
+        .send({
+          warehouseId: WAREHOUSE_A_ID,
+          productId: PRODUCT_INACTIVE_ID,
+          quantity: 10,
+          supplierName: 'Test Supplier',
+        })
+        .expect(400);
+    });
+
+    it('returns 400 Bad Request when attempting technician return on a deactivated product', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      await request(app.getHttpServer())
+        .post('/inventory/returns')
+        .set(auth)
+        .send({
+          warehouseId: WAREHOUSE_A_ID,
+          productId: PRODUCT_INACTIVE_ID,
+          technicianId: TECHNICIAN_ID,
+          quantity: 2,
+        })
+        .expect(400);
+    });
+
+    it('returns 400 Bad Request when attempting upward adjustStock on a deactivated product', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      await request(app.getHttpServer())
+        .post('/inventory/adjust')
+        .set(auth)
+        .send({
+          warehouseId: WAREHOUSE_A_ID,
+          productId: PRODUCT_INACTIVE_ID,
+          newQuantity: 5,
+          notes: 'Attempting to add stock to deactivated product',
+        })
+        .expect(400);
+    });
+
+    it('keeps movement history readable for deactivated products via GET /inventory/movements', async () => {
+      movementsStore.push({
+        id: 'mov-inactive-hist-1',
+        warehouseId: WAREHOUSE_A_ID,
+        productId: PRODUCT_INACTIVE_ID,
+        movementType: 'INBOUND_SUPPLIER',
+        quantity: 12,
+        technicianId: null,
+        supplierName: 'Legacy Supplier',
+        responsibleUserId: STAFF_USER_ID,
+        notes: 'Historical movement before deactivation',
+        createdAt: new Date(),
+      });
+
+      const auth = getAuthHeader(jwtService, Role.WAREHOUSE_STAFF);
+      const res = await request(app.getHttpServer())
+        .get('/inventory/movements')
+        .query({ productId: PRODUCT_INACTIVE_ID })
+        .set(auth)
+        .expect(200);
+
+      expect(res.body.data.total).toBeGreaterThanOrEqual(1);
+      expect(res.body.data.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'mov-inactive-hist-1',
+            productId: PRODUCT_INACTIVE_ID,
+          }),
+        ]),
+      );
     });
   });
 });

@@ -9,6 +9,7 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  reactivateProduct,
 } from "@/core/api/products";
 import type {
   CreateProductDto,
@@ -139,10 +140,25 @@ export function useUpdateProduct() {
   });
 }
 
+async function invalidateProductLifecycleQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  id: string
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.products.detail(id),
+    }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+  ]);
+}
+
 /**
  * Mutation hook to deactivate a product (ADMIN only).
  * Performs soft deactivation; physical hard deletion is strictly prohibited.
- * Invalidates product list, product detail, and inventory stock caches.
+ * Invalidates product list, product detail, inventory, warehouse, and router caches.
  */
 export function useDeleteProduct() {
   const queryClient = useQueryClient();
@@ -150,14 +166,22 @@ export function useDeleteProduct() {
   return useMutation({
     mutationFn: (id: string) => deleteProduct(id),
     onSuccess: async (_data, id) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.products.detail(id),
-        }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
-      ]);
+      await invalidateProductLifecycleQueries(queryClient, id);
+    },
+  });
+}
+
+/**
+ * Mutation hook to reactivate a deactivated product (ADMIN only).
+ * Invalidates product list, product detail, inventory, warehouse, and router caches.
+ */
+export function useReactivateProduct() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => reactivateProduct(id),
+    onSuccess: async (_data, id) => {
+      await invalidateProductLifecycleQueries(queryClient, id);
     },
   });
 }

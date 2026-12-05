@@ -27,6 +27,9 @@ describe('Products (e2e)', () => {
       findById: async (id: string) => {
         return productStore.find((p) => p.id === id);
       },
+      findByIdForUpdate: async (id: string) => {
+        return productStore.find((p) => p.id === id);
+      },
       findByIdWithStock: async (id: string): Promise<ProductWithStock | undefined> => {
         const prod = productStore.find((p) => p.id === id);
         if (!prod) return undefined;
@@ -114,6 +117,18 @@ describe('Products (e2e)', () => {
             updatedAt: new Date(),
           };
         }
+      },
+      softReactivate: async (id: string) => {
+        const index = productStore.findIndex((p) => p.id === id);
+        if (index !== -1) {
+          productStore[index] = {
+            ...productStore[index],
+            isActive: true,
+            updatedAt: new Date(Date.now() + 1000),
+          };
+          return productStore[index];
+        }
+        return undefined;
       },
       deleteById: async (id: string) => {
         productStore = productStore.filter((p) => p.id !== id);
@@ -323,6 +338,69 @@ describe('Products (e2e)', () => {
         .expect(409);
 
       expect(res.body.message).toContain('active inventory');
+    });
+  });
+
+  describe('POST /products/:id/reactivate', () => {
+    it('returns 401 Unauthorized when request lacks JWT token', async () => {
+      await request(app.getHttpServer()).post(`/products/${PRODUCT_1_ID}/reactivate`).expect(401);
+    });
+
+    it.each([Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN])(
+      'returns 403 Forbidden for non-ADMIN role %s',
+      async (role) => {
+        const auth = getAuthHeader(jwtService, role);
+        await request(app.getHttpServer())
+          .post(`/products/${PRODUCT_1_ID}/reactivate`)
+          .set(auth)
+          .expect(403);
+      },
+    );
+
+    it('returns 400 Bad Request when product ID is not a valid UUID', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      await request(app.getHttpServer())
+        .post('/products/not-a-valid-uuid/reactivate')
+        .set(auth)
+        .expect(400);
+    });
+
+    it('returns 404 Not Found when reactivating a non-existent product', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      await request(app.getHttpServer())
+        .post(`/products/${NON_EXISTENT_ID}/reactivate`)
+        .set(auth)
+        .expect(404);
+    });
+
+    it('reactivates an inactive product for ADMIN with 204 empty body and preserves id/sku and updatedAt on repeat', async () => {
+      const auth = getAuthHeader(jwtService, Role.ADMIN);
+      const target = productStore.find((p) => p.id === PRODUCT_1_ID)!;
+      target.isActive = false;
+      const originalSku = target.sku;
+
+      const firstRes = await request(app.getHttpServer())
+        .post(`/products/${PRODUCT_1_ID}/reactivate`)
+        .set(auth)
+        .expect(204);
+
+      const reactivated = productStore.find((p) => p.id === PRODUCT_1_ID)!;
+      expect(firstRes.text).toBe('');
+      expect(reactivated.id).toBe(PRODUCT_1_ID);
+      expect(reactivated.sku).toBe(originalSku);
+      expect(reactivated.isActive).toBe(true);
+
+      const updatedAtAfterReactivate = reactivated.updatedAt.getTime();
+
+      const repeatRes = await request(app.getHttpServer())
+        .post(`/products/${PRODUCT_1_ID}/reactivate`)
+        .set(auth)
+        .expect(204);
+
+      const afterRepeat = productStore.find((p) => p.id === PRODUCT_1_ID)!;
+      expect(repeatRes.text).toBe('');
+      expect(afterRepeat.isActive).toBe(true);
+      expect(afterRepeat.updatedAt.getTime()).toBe(updatedAtAfterReactivate);
     });
   });
 });

@@ -13,6 +13,7 @@ import { RoutersRepository } from '../src/modules/repository/repositories/router
 import { IpRepository } from '../src/modules/repository/repositories/ip.repository.js';
 import { UsersRepository } from '../src/modules/repository/repositories/users.repository.js';
 import { InventoryService } from '../src/modules/inventory/inventory.service.js';
+import { ProductsService } from '../src/modules/products/products.service.js';
 import { RoutersService } from '../src/modules/routers/routers.service.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
 import { WarehousesService } from '../src/modules/warehouses/warehouses.service.js';
@@ -35,6 +36,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     new UsersRepository(db),
   );
   const inventory = new InventoryService(repo);
+  const productsService = new ProductsService(repo);
   const routers = new RoutersService(repo, {} as never);
   const ips = new IpService(repo);
   const warehouses = new WarehousesService(repo);
@@ -1403,5 +1405,99 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     expect(loaded.id).toBe(historicalRouter.id);
     const listed = await routers.findAll({ productId, page: 1, limit: 20 });
     expect(listed.items.map((r) => r.id)).toContain(historicalRouter.id);
+  });
+
+  it('serializes deactivation against concurrent inbound writes and preserves identity/history/updatedAt on reactivation', async () => {
+    const productId = await product();
+    const [initialRow] = await db
+      .select()
+      .from(schema.products)
+      .where(eq(schema.products.id, productId));
+
+    // Seed historical stock movement and clear stock to 0 so deactivation is permitted
+    await inventory.receiveInbound({
+      productId,
+      warehouseId,
+      quantity: 3,
+      supplierName: 'Historical Supplier',
+      responsibleUserId: actorId,
+    });
+    await inventory.adjustStock({
+      productId,
+      warehouseId,
+      newQuantity: 0,
+      notes: 'Zero out stock before archival',
+      responsibleUserId: actorId,
+    });
+
+    const entered = deferred();
+    const release = deferred();
+
+    const originalFindForUpdate = products.findByIdForUpdate.bind(products);
+    products.findByIdForUpdate = async (id, tx) => {
+      const result = await originalFindForUpdate(id, tx);
+      if (id === productId) {
+        entered.resolve();
+        await release.promise;
+      }
+      return result;
+    };
+
+    try {
+      const deactivation = productsService.remove(productId);
+      await entered.promise;
+      products.findByIdForUpdate = originalFindForUpdate;
+
+      const inbound = inventory.receiveInbound({
+        productId,
+        warehouseId,
+        quantity: 5,
+        supplierName: 'Race Supplier',
+        responsibleUserId: actorId,
+      });
+
+      try {
+        await waitForProductLock();
+      } finally {
+        release.resolve();
+      }
+
+      await deactivation;
+      await expect(inbound).rejects.toThrow(BadRequestException);
+      expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity ?? 0).toBe(0);
+
+      const historyWhileInactive = await inventory.findMovements({
+        productId,
+        limit: 20,
+        offset: 0,
+      });
+      expect(historyWhileInactive.total).toBe(2);
+
+      await productsService.reactivate(productId);
+      const [reactivatedRow] = await db
+        .select()
+        .from(schema.products)
+        .where(eq(schema.products.id, productId));
+      expect(reactivatedRow.id).toBe(initialRow.id);
+      expect(reactivatedRow.sku).toBe(initialRow.sku);
+      expect(reactivatedRow.isActive).toBe(true);
+
+      const historyAfterReactivate = await inventory.findMovements({
+        productId,
+        limit: 20,
+        offset: 0,
+      });
+      expect(historyAfterReactivate.total).toBe(2);
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await productsService.reactivate(productId);
+      const [afterRepeat] = await db
+        .select()
+        .from(schema.products)
+        .where(eq(schema.products.id, productId));
+      expect(afterRepeat.updatedAt.getTime()).toBe(reactivatedRow.updatedAt.getTime());
+    } finally {
+      products.findByIdForUpdate = originalFindForUpdate;
+    }
   });
 });

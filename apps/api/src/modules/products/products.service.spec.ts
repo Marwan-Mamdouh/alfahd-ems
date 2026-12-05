@@ -32,6 +32,7 @@ describe('ProductsService (TDD Unit Tests)', () => {
   const mockProductsRepo = {
     findBySku: vi.fn(),
     findById: vi.fn(),
+    findByIdForUpdate: vi.fn(),
     findByIdWithStock: vi.fn(),
     findManyWithStock: vi.fn(),
     create: vi.fn(),
@@ -181,15 +182,18 @@ describe('ProductsService (TDD Unit Tests)', () => {
   });
 
   describe('remove', () => {
-    it('should soft-deactivate product when no active stock and no active routers exist', async () => {
-      mockProductsRepo.findById.mockResolvedValue(mockProduct);
+    it('should soft-deactivate product under product lock when no active stock and no active routers exist', async () => {
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
       mockProductsRepo.canDeleteProduct.mockResolvedValue({ canDelete: true });
       mockProductsRepo.softDeactivate.mockResolvedValue({ ...mockProduct, isActive: false });
 
       await expect(service.remove(mockProduct.id)).resolves.not.toThrow();
 
       expect(mockRepositoryService.transaction).toHaveBeenCalled();
-      expect(mockProductsRepo.findById).toHaveBeenCalledWith(mockProduct.id);
+      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
+        mockProduct.id,
+        expect.anything(),
+      );
       expect(mockProductsRepo.canDeleteProduct).toHaveBeenCalledWith(
         mockProduct.id,
         expect.anything(),
@@ -201,8 +205,18 @@ describe('ProductsService (TDD Unit Tests)', () => {
       expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
     });
 
+    it('should not call softDeactivate again when product is already inactive', async () => {
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue({ ...mockProduct, isActive: false });
+      mockProductsRepo.canDeleteProduct.mockResolvedValue({ canDelete: true });
+
+      await expect(service.remove(mockProduct.id)).resolves.toBeUndefined();
+
+      expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
+      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+    });
+
     it('should throw NotFoundException if product to deactivate does not exist', async () => {
-      mockProductsRepo.findById.mockResolvedValue(null);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(null);
 
       await expect(service.remove('missing-id')).rejects.toThrow(NotFoundException);
       expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
@@ -210,7 +224,7 @@ describe('ProductsService (TDD Unit Tests)', () => {
     });
 
     it('should throw ConflictException if product has active inventory stock', async () => {
-      mockProductsRepo.findById.mockResolvedValue(mockProduct);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
       mockProductsRepo.canDeleteProduct.mockResolvedValue({
         canDelete: false,
         reason: 'Cannot deactivate product holding active inventory (10 units in stock)',
@@ -222,7 +236,7 @@ describe('ProductsService (TDD Unit Tests)', () => {
     });
 
     it('should throw ConflictException if product has active router hardware assets', async () => {
-      mockProductsRepo.findById.mockResolvedValue(mockProduct);
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
       mockProductsRepo.canDeleteProduct.mockResolvedValue({
         canDelete: false,
         reason: 'Cannot deactivate product with active router hardware assets (3 units active)',
@@ -231,6 +245,45 @@ describe('ProductsService (TDD Unit Tests)', () => {
       await expect(service.remove(mockProduct.id)).rejects.toThrow(ConflictException);
       expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
       expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reactivate', () => {
+    it('should reactivate an inactive product under product lock', async () => {
+      const inactiveProduct = { ...mockProduct, isActive: false };
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(inactiveProduct);
+      mockProductsRepo.softReactivate.mockResolvedValue({ ...mockProduct, isActive: true });
+
+      await expect(service.reactivate(mockProduct.id)).resolves.toBeUndefined();
+
+      expect(mockRepositoryService.transaction).toHaveBeenCalled();
+      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
+        mockProduct.id,
+        expect.anything(),
+      );
+      expect(mockProductsRepo.softReactivate).toHaveBeenCalledWith(
+        mockProduct.id,
+        expect.anything(),
+      );
+    });
+
+    it('should return without modifying updatedAt when product is already active', async () => {
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
+
+      await expect(service.reactivate(mockProduct.id)).resolves.toBeUndefined();
+
+      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
+        mockProduct.id,
+        expect.anything(),
+      );
+      expect(mockProductsRepo.softReactivate).not.toHaveBeenCalled();
+    });
+
+    it('should throw NotFoundException if product to reactivate does not exist', async () => {
+      mockProductsRepo.findByIdForUpdate.mockResolvedValue(undefined);
+
+      await expect(service.reactivate('missing-id')).rejects.toThrow(NotFoundException);
+      expect(mockProductsRepo.softReactivate).not.toHaveBeenCalled();
     });
   });
 });

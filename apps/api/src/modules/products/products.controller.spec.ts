@@ -34,6 +34,7 @@ describe('ProductsController', () => {
     findById: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
+    reactivate: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -117,6 +118,16 @@ describe('ProductsController', () => {
       await controller.remove(mockProduct.id);
 
       expect(mockProductsService.remove).toHaveBeenCalledWith(mockProduct.id);
+    });
+  });
+
+  describe('reactivate', () => {
+    it('should call productsService.reactivate with id', async () => {
+      mockProductsService.reactivate.mockResolvedValue(undefined);
+
+      await controller.reactivate(mockProduct.id);
+
+      expect(mockProductsService.reactivate).toHaveBeenCalledWith(mockProduct.id);
     });
   });
 });

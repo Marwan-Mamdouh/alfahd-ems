@@ -65,6 +65,7 @@ export const ENDPOINTS = {
     detail: (id: string) => `/products/${id}`,
     update: (id: string) => `/products/${id}`,
     remove: (id: string) => `/products/${id}`,
+    reactivate: (id: string) => `/products/${id}/reactivate`,
   },
 
   inventory: {
