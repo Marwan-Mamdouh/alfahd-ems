@@ -178,4 +178,23 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
       screen.getByText(/تسجيل جهاز قيد الصيانة من الرصيد الحالي سيقوم بخصم 1 من رصيد المخزن/)
     ).toBeTruthy();
   });
+
+  it("excludes inactive and non-serialized products from onboarding selector options", () => {
+    render(
+      <RouterForm
+        products={[
+          { id: "prod-active", name: "Active Router", sku: "ACT-01", isSerialized: true, isActive: true },
+          { id: "prod-inactive", name: "Retired Router", sku: "RET-01", isSerialized: true, isActive: false },
+          { id: "prod-cable", name: "Fiber Cable", sku: "CBL-01", isSerialized: false, isActive: true },
+        ]}
+        warehouses={mockWarehouses}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const select = screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *");
+    expect(select.textContent).toContain("Active Router");
+    expect(select.textContent).not.toContain("Retired Router");
+    expect(select.textContent).not.toContain("Fiber Cable");
+  });
 });

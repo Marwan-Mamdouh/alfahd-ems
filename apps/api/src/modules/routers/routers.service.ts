@@ -56,6 +56,11 @@ export class RoutersService {
       if (!product) {
         throw new NotFoundException(`Product with ID "${dto.productId}" was not found`);
       }
+      if (!product.isActive) {
+        throw new BadRequestException(
+          'Cannot onboard or receive routers for a deactivated product',
+        );
+      }
       if (!product.isSerialized) await this.repo.products.markSerialized(dto.productId, tx);
       // Lock warehouse row to serialize concurrent placement/deactivation
       const warehouse = await this.repo.warehouses.findByIdForUpdate(dto.warehouseId, tx);

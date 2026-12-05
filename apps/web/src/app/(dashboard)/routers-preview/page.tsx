@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,12 +17,13 @@ import {
 import { RoleGuard } from "@/core/auth/guards";
 import { useAuthStore } from "@/core/auth/auth.store";
 import { getRouterCapabilities } from "@/core/permissions/permissions";
-import type { RouterQueryDto } from "@alfahd/types";
+import type { RouterDto, RouterQueryDto } from "@alfahd/types";
 import { useTechniciansLookup } from "@/core/query/use-employee-lookup";
-import { useProducts } from "@/core/query/use-products";
-import { useWarehouses } from "@/core/query/use-warehouses";
+import { useAllProducts } from "@/core/query/use-products";
+import { useAllWarehouses } from "@/core/query/use-warehouses";
 import {
   useRouters,
+  useRouter,
   useCreateRouter,
   useAssignRouter,
   useTransitionRouter,
@@ -47,6 +48,7 @@ import {
 import type {
   RouterRow,
   RouterStatus,
+  RouterPhysicalCondition,
   RouterRegistrationFormValues,
   RouterAssignmentFormValues,
   RouterTransitionFormValues,
@@ -66,6 +68,15 @@ const STATUS_OPTIONS: {
   { value: "UNDER_REPAIR", label: "قيد الصيانة" },
   { value: "LOST", label: "مفقود" },
   { value: "DECOMMISSIONED", label: "مكهن / خارج الخدمة" },
+];
+
+const PHYSICAL_CONDITION_OPTIONS: {
+  value: RouterPhysicalCondition;
+  label: string;
+}[] = [
+  { value: "SERVICEABLE", label: "صالح للاستخدام" },
+  { value: "DAMAGED", label: "تالف" },
+  { value: "UNDER_REPAIR", label: "قيد الصيانة" },
 ];
 
 type PageMode = "list" | "create" | "details" | "assign";
@@ -130,6 +141,8 @@ function RouterPreviewContent() {
   const [currentPage, setCurrentPage] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [physicalConditionFilter, setPhysicalConditionFilter] = useState("all");
+  const [productFilter, setProductFilter] = useState("all");
   const [warehouseFilter, setWarehouseFilter] = useState("all");
 
   const handleSearchChange = (value: string) => {
@@ -142,6 +155,16 @@ function RouterPreviewContent() {
     setCurrentPage(1);
   };
 
+  const handlePhysicalConditionChange = (value: string) => {
+    setPhysicalConditionFilter(value);
+    setCurrentPage(1);
+  };
+
+  const handleProductChange = (value: string) => {
+    setProductFilter(value);
+    setCurrentPage(1);
+  };
+
   const handleWarehouseChange = (value: string) => {
     setWarehouseFilter(value);
     setCurrentPage(1);
@@ -151,11 +174,16 @@ function RouterPreviewContent() {
     () => ({
       search: search.trim() || undefined,
       status: statusFilter !== "all" ? (statusFilter as RouterStatus) : undefined,
+      physicalCondition:
+        physicalConditionFilter !== "all"
+          ? (physicalConditionFilter as RouterPhysicalCondition)
+          : undefined,
+      productId: productFilter !== "all" ? productFilter : undefined,
       warehouseId: warehouseFilter !== "all" ? warehouseFilter : undefined,
       page: currentPage,
       limit: 20,
     }),
-    [search, statusFilter, warehouseFilter, currentPage]
+    [search, statusFilter, physicalConditionFilter, productFilter, warehouseFilter, currentPage]
   );
 
   // Live queries
@@ -167,16 +195,35 @@ function RouterPreviewContent() {
     refetch: refetchRouters,
   } = useRouters(routerQueryParams);
 
-  const { products: liveProducts } = useProducts();
-  const serializedProducts = useMemo(
-    () => liveProducts.filter((p) => p.isSerialized !== false),
-    [liveProducts]
+  const {
+    products: allProducts,
+    isError: isProductsError,
+    error: productsError,
+    refetch: refetchProducts,
+  } = useAllProducts();
+  const serializedCatalogProducts = useMemo(
+    () => allProducts.filter((p) => p.isSerialized !== false),
+    [allProducts]
+  );
+  const onboardingProducts = useMemo(
+    () => allProducts.filter((p) => p.isActive && p.isSerialized !== false),
+    [allProducts]
   );
 
-  const { warehouses: liveWarehouses } = useWarehouses();
-  const activeWarehouses = useMemo(() => {
-    return liveWarehouses.filter((w) => w.isActive).map((w) => ({ id: w.id, name: w.name }));
-  }, [liveWarehouses]);
+  const {
+    warehouses: allWarehouses,
+    isError: isWarehousesError,
+    error: warehousesError,
+    refetch: refetchWarehouses,
+  } = useAllWarehouses();
+  const allWarehouseOptions = useMemo(
+    () => allWarehouses.map((w) => ({ id: w.id, name: w.name })),
+    [allWarehouses]
+  );
+  const activeWarehouses = useMemo(
+    () => allWarehouses.filter((w) => w.isActive).map((w) => ({ id: w.id, name: w.name })),
+    [allWarehouses]
+  );
 
   const { technicians: lookupTechnicians } = useTechniciansLookup();
   const activeTechnicians = lookupTechnicians;
@@ -190,11 +237,10 @@ function RouterPreviewContent() {
   const [isTransitionOpen, setIsTransitionOpen] = useState(false);
   const [isConditionOpen, setIsConditionOpen] = useState(false);
 
-  // Normalized router list (server-filtered and paginated)
-  const routers = useMemo<RouterRow[]>(() => {
-    return liveRouters.map((r) => {
-      const prod = serializedProducts.find((p) => p.id === r.productId);
-      const wh = activeWarehouses.find((w) => w.id === r.warehouseId);
+  const mapRouterDtoToRow = useCallback(
+    (r: RouterDto): RouterRow => {
+      const prod = allProducts.find((p) => p.id === r.productId);
+      const wh = allWarehouses.find((w) => w.id === r.warehouseId);
       return {
         id: r.id,
         serialNumber: r.serialNumber,
@@ -212,11 +258,21 @@ function RouterPreviewContent() {
         notes: r.notes,
         createdAt: r.createdAt,
       };
-    });
-  }, [liveRouters, serializedProducts, activeWarehouses]);
+    },
+    [allProducts, allWarehouses]
+  );
+
+  // Normalized router list (server-filtered and paginated; resolves historical labels even for inactive SKUs/warehouses)
+  const routers = useMemo<RouterRow[]>(() => {
+    return liveRouters.map(mapRouterDtoToRow);
+  }, [liveRouters, mapRouterDtoToRow]);
 
   const [pageMode, setPageMode] = useState<PageMode>("list");
   const [selectedRouterId, setSelectedRouterId] = useState<string | null>(null);
+
+  const { router: liveRouterDetail } = useRouter(selectedRouterId ?? undefined, {
+    enabled: pageMode === "details" && Boolean(selectedRouterId),
+  });
 
   const shouldLoadAudit =
     pageMode === "details" && Boolean(selectedRouterId) && capabilities.history;
@@ -244,10 +300,12 @@ function RouterPreviewContent() {
 
   const [notification, setNotification] = useState<string | null>(null);
 
-  const selectedRouter = useMemo(
-    () => routers.find((router) => router.id === selectedRouterId) ?? null,
-    [routers, selectedRouterId]
-  );
+  const selectedRouter = useMemo(() => {
+    if (liveRouterDetail && liveRouterDetail.id === selectedRouterId) {
+      return mapRouterDtoToRow(liveRouterDetail);
+    }
+    return routers.find((router) => router.id === selectedRouterId) ?? null;
+  }, [liveRouterDetail, mapRouterDtoToRow, routers, selectedRouterId]);
 
   const statistics = useMemo(
     () => ({
@@ -476,6 +534,33 @@ function RouterPreviewContent() {
         </div>
       )}
 
+      {/* Lookup Error Banner (distinct from empty options) */}
+      {(isProductsError || isWarehousesError) && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 shrink-0" />
+            <span>
+              {productsError ||
+                warehousesError ||
+                "تعذر تحميل بيانات الكتالوج أو المخازن. يرجى المحاولة مرة أخرى."}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (isProductsError) void refetchProducts();
+              if (isWarehousesError) void refetchWarehouses();
+            }}
+            className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-red-950 dark:text-red-200 dark:hover:bg-red-900/50"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
       {/* Router List View */}
       {pageMode === "list" && (
         <section className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
@@ -515,7 +600,7 @@ function RouterPreviewContent() {
           </div>
 
           {/* Filters */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
             <div className="relative">
               <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -543,13 +628,41 @@ function RouterPreviewContent() {
             </select>
 
             <select
+              value={physicalConditionFilter}
+              onChange={(event) => handlePhysicalConditionChange(event.target.value)}
+              aria-label="تصفية حسب الحالة الفيزيائية"
+              className={inputClass}
+            >
+              <option value="all">جميع الحالات الفيزيائية</option>
+              {PHYSICAL_CONDITION_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={productFilter}
+              onChange={(event) => handleProductChange(event.target.value)}
+              aria-label="تصفية حسب الموديل"
+              className={inputClass}
+            >
+              <option value="all">جميع الموديلات</option>
+              {serializedCatalogProducts.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={warehouseFilter}
               onChange={(event) => handleWarehouseChange(event.target.value)}
               aria-label="تصفية حسب المخزن"
               className={inputClass}
             >
               <option value="all">جميع المخازن</option>
-              {activeWarehouses.map((warehouse) => (
+              {allWarehouseOptions.map((warehouse) => (
                 <option key={warehouse.id} value={warehouse.id}>
                   {warehouse.name}
                 </option>
@@ -617,7 +730,7 @@ function RouterPreviewContent() {
           </button>
 
           <RouterForm
-            products={serializedProducts}
+            products={onboardingProducts}
             warehouses={activeWarehouses}
             isSubmitting={createRouterMutation.isPending}
             onSubmit={handleRouterSubmit}

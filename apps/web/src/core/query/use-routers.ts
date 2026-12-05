@@ -1,6 +1,11 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchRouters,
@@ -41,6 +46,7 @@ export function useRouters(
     queryKey: queryKeys.routers.list(params),
     queryFn: () => fetchRouters(params),
     enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 
@@ -52,6 +58,8 @@ export function useRouters(
     pageSize: query.data?.pageSize ?? 20,
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isPlaceholderData: query.isPlaceholderData,
     isError: query.isError,
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
@@ -88,11 +96,13 @@ export function useCreateRouter() {
 
   return useMutation({
     mutationFn: (dto: CreateRouterDto) => createRouter(dto),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+      ]);
     },
   });
 }
@@ -107,11 +117,13 @@ export function useAssignRouter() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: AssignRouterDto }) =>
       assignRouter(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }
@@ -125,13 +137,15 @@ export function useTransitionRouter() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: TransitionRouterDto }) =>
       transitionRouter(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.statusHistory(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.statusHistory(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }
@@ -145,13 +159,15 @@ export function useUpdateRouterCondition() {
   return useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateRouterConditionDto }) =>
       updateRouterCondition(id, dto),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.conditionHistory(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+    onSuccess: async (_data, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.conditionHistory(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      ]);
     },
   });
 }

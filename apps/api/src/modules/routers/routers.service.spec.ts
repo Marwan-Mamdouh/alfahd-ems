@@ -56,6 +56,7 @@ describe('RoutersService', () => {
     id: '22222222-2222-4222-8222-222222222222',
     name: 'Optical Router V1',
     sku: 'RTR-OPT-01',
+    isActive: true,
   };
 
   const mockRoutersRepo = {
@@ -478,6 +479,7 @@ describe('RoutersService', () => {
 
     it('throws BadRequestException if warehouse is deactivated', async () => {
       mockRoutersRepo.findBySerialNumber.mockResolvedValue(undefined);
+      mockProductsRepo.findById.mockResolvedValue(mockProduct);
       mockWarehousesRepo.findByIdForUpdate.mockResolvedValue({ ...mockWarehouse, isActive: false });
 
       await expect(
@@ -491,6 +493,40 @@ describe('RoutersService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it.each([
+      { isNewReceipt: true, label: 'new receipt' },
+      { isNewReceipt: false, label: 'existing stock registration' },
+      { isNewReceipt: undefined, label: 'omitted isNewReceipt (existing stock)' },
+    ])(
+      'rejects inactive product under product lock for $label without marking serialized or writing stock',
+      async ({ isNewReceipt }) => {
+        mockRoutersRepo.findBySerialNumber.mockResolvedValue(undefined);
+        mockProductsRepo.findById.mockResolvedValue({ ...mockProduct, isActive: false });
+
+        await expect(
+          service.create(
+            {
+              serialNumber: 'SN-INACTIVE-PROD',
+              productId: mockProduct.id,
+              warehouseId: mockWarehouse.id,
+              isNewReceipt,
+            },
+            'admin-id',
+          ),
+        ).rejects.toThrow(BadRequestException);
+
+        expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
+          mockProduct.id,
+          mockExternalTx,
+        );
+        expect(mockProductsRepo.markSerialized).not.toHaveBeenCalled();
+        expect(mockWarehousesRepo.findByIdForUpdate).not.toHaveBeenCalled();
+        expect(mockRoutersRepo.createRouter).not.toHaveBeenCalled();
+        expect(mockRoutersRepo.createAssignment).not.toHaveBeenCalled();
+        expect(mockInventoryRepo.recordMovementWithDelta).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('assign', () => {
