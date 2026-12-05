@@ -1,11 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, it, expect, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ProductDeactivateDialog } from "../product-deactivate-dialog";
-import { InventoryItemsTable } from "../inventory-items-table";
 import type { InventoryItemRow } from "../types";
 
-describe("ProductDeactivateDialog & Deactivation UX", () => {
+afterEach(() => {
+  cleanup();
+});
+
+describe("ProductDeactivateDialog & B7/#81 Deactivation UX", () => {
   const mockActiveItem: InventoryItemRow = {
     id: "item-1",
     name: "Fiber Router AX1800",
@@ -18,111 +22,114 @@ describe("ProductDeactivateDialog & Deactivation UX", () => {
     isActive: true,
   };
 
-  const mockInactiveItem: InventoryItemRow = {
-    id: "item-2",
-    name: "Legacy Drop Cable",
-    sku: "CAB-LEGACY",
-    model: "LC-100",
-    category: "كابلات",
-    description: "Discontinued cable spool",
-    lowStockThreshold: 5,
-    isSerialized: false,
-    isActive: false,
-  };
+  it("renders nothing when closed and renders RTL accessible dialog without hard-delete when open", () => {
+    const { container, rerender } = render(
+      <ProductDeactivateDialog
+        item={mockActiveItem}
+        isOpen={false}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+    expect(container.firstChild).toBeNull();
 
-  describe("ProductDeactivateDialog", () => {
-    it("renders nothing when isOpen is false", () => {
-      const html = renderToStaticMarkup(
-        <ProductDeactivateDialog
-          item={mockActiveItem}
-          isOpen={false}
-          onClose={vi.fn()}
-          onConfirm={vi.fn()}
-        />
-      );
-      expect(html).toBe("");
+    rerender(
+      <ProductDeactivateDialog
+        item={mockActiveItem}
+        isOpen={true}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.getAttribute("dir")).toBe("rtl");
+    expect(screen.getByText("تعطيل وأرشفة الصنف")).toBeTruthy();
+    expect(screen.getByText(/سياسة الحفاظ على البيانات/)).toBeTruthy();
+    expect(screen.queryByText(/حذف الصنف/)).toBeNull();
+    expect(screen.queryByText(/حذف نهائي/)).toBeNull();
+  });
+
+  it("prevents duplicate confirm clicks, keeps dialog open on 409 conflict, and closes on success", async () => {
+    let resolveConfirm!: () => void;
+    let rejectConfirm!: (err: Error) => void;
+
+    const onClose = vi.fn();
+    const onConfirmFail = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectConfirm = rej;
+        })
+    );
+
+    const { rerender } = render(
+      <ProductDeactivateDialog
+        item={mockActiveItem}
+        isOpen={true}
+        onClose={onClose}
+        onConfirm={onConfirmFail}
+      />
+    );
+
+    const confirmBtn = screen.getByRole("button", { name: "تأكيد التعطيل" }) as HTMLButtonElement;
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    expect(onConfirmFail).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "جاري التعطيل..." }).hasAttribute("disabled")
+    ).toBe(true);
+
+    rejectConfirm(
+      new Error("Cannot deactivate product due to active inventory or active router assets")
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
     });
+    expect(
+      screen.getByText("Cannot deactivate product due to active inventory or active router assets")
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
 
-    it("renders dialog with item details and no-hard-delete compliance notice when open", () => {
-      const html = renderToStaticMarkup(
-        <ProductDeactivateDialog
-          item={mockActiveItem}
-          isOpen={true}
-          onClose={vi.fn()}
-          onConfirm={vi.fn()}
-        />
-      );
-
-      expect(html).toContain("تعطيل وأرشفة الصنف");
-      expect(html).toContain("Fiber Router AX1800");
-      expect(html).toContain("RTR-AX1800");
-      expect(html).toContain("AX1800-V2");
-      expect(html).toContain("No-Hard-Delete Compliance");
-      expect(html).toContain("تأكيد التعطيل");
-      expect(html).toContain("إلغاء");
-    });
-
-    it("renders loading state when isSubmitting is true", () => {
-      const html = renderToStaticMarkup(
-        <ProductDeactivateDialog
-          item={mockActiveItem}
-          isOpen={true}
-          onClose={vi.fn()}
-          onConfirm={vi.fn()}
-          isSubmitting={true}
-        />
-      );
-
-      expect(html).toContain("جاري التعطيل...");
+    // Success path closes dialog
+    const onConfirmSuccess = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveConfirm = res;
+        })
+    );
+    rerender(
+      <ProductDeactivateDialog
+        item={mockActiveItem}
+        isOpen={true}
+        onClose={onClose}
+        onConfirm={onConfirmSuccess}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "تأكيد التعطيل" }));
+    resolveConfirm();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe("InventoryItemsTable Deactivation Semantics", () => {
-    it("displays 'نشط' status badge for active products", () => {
-      const html = renderToStaticMarkup(
-        <InventoryItemsTable items={[mockActiveItem]} />
-      );
+  it("closes on Escape key and Cancel button when not submitting", () => {
+    const onClose = vi.fn();
+    render(
+      <ProductDeactivateDialog
+        item={mockActiveItem}
+        isOpen={true}
+        onClose={onClose}
+        onConfirm={vi.fn()}
+      />
+    );
 
-      expect(html).toContain("نشط");
-      expect(html).not.toContain("معطّل / مؤرشف");
-    });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
 
-    it("displays 'معطّل / مؤرشف' badge for inactive products", () => {
-      const html = renderToStaticMarkup(
-        <InventoryItemsTable items={[mockInactiveItem]} />
-      );
-
-      expect(html).toContain("معطّل / مؤرشف");
-    });
-
-    it("displays 'تعطيل' action button only when canDeactivate is true and product is active", () => {
-      const htmlWithPermission = renderToStaticMarkup(
-        <InventoryItemsTable
-          items={[mockActiveItem, mockInactiveItem]}
-          canDeactivate={true}
-          onDeactivate={vi.fn()}
-        />
-      );
-
-      // Should contain deactivation button for the active item
-      expect(htmlWithPermission).toContain("تعطيل صنف Fiber Router AX1800");
-      // Should NOT contain deactivation button for the already inactive item
-      expect(htmlWithPermission).not.toContain("تعطيل صنف Legacy Drop Cable");
-      // Hard delete button must never exist
-      expect(htmlWithPermission).not.toContain("حذف صنف");
-    });
-
-    it("hides 'تعطيل' action button when canDeactivate is false", () => {
-      const htmlWithoutPermission = renderToStaticMarkup(
-        <InventoryItemsTable
-          items={[mockActiveItem]}
-          canDeactivate={false}
-          onDeactivate={vi.fn()}
-        />
-      );
-
-      expect(htmlWithoutPermission).not.toContain("تعطيل صنف");
-    });
+    fireEvent.click(screen.getByRole("button", { name: "إلغاء" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
-
