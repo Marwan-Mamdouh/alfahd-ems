@@ -395,12 +395,101 @@ describe("InventoryMovementForm Component — Interactive Workflows & Guardrails
       expect(
         screen.getByText("صنف خاضع للتتبع بالسيريال (راوتر / جهاز معرّف)")
       ).toBeTruthy();
+      expect((screen.getByLabelText("الصنف *") as HTMLSelectElement).disabled).toBe(false);
+      expect((screen.getByLabelText("المخزن *") as HTMLSelectElement).disabled).toBe(true);
+      expect((screen.getByLabelText("الكمية *") as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText("اسم المورد *") as HTMLInputElement).disabled).toBe(true);
+      expect((screen.getByLabelText("ملاحظات") as HTMLTextAreaElement).disabled).toBe(true);
+
       const submitBtn = screen.getByRole("button", { name: "تسجيل الحركة" }) as HTMLButtonElement;
       expect(submitBtn.disabled).toBe(true);
 
       const form = container.querySelector("form")!;
       fireEvent.submit(form);
       expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("handles optional router navigation cleanly without hardcoded /routers-preview", () => {
+      const { rerender } = render(
+        <InventoryMovementForm
+          items={mockItems}
+          warehouses={mockWarehouses}
+          technicians={mockTechnicians}
+          userRole={Role.ADMIN}
+          onSubmit={vi.fn()}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText("الصنف *"), { target: { value: "item-2" } });
+      expect(screen.queryByRole("link", { name: /الانتقال إلى شاشة الراوترات/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /الانتقال إلى شاشة الراوترات/ })).toBeNull();
+
+      rerender(
+        <InventoryMovementForm
+          items={mockItems}
+          warehouses={mockWarehouses}
+          technicians={mockTechnicians}
+          userRole={Role.ADMIN}
+          routersHref="/routers"
+          onSubmit={vi.fn()}
+        />
+      );
+      const link = screen.getByRole("link", { name: /الانتقال إلى شاشة الراوترات/ });
+      expect(link.getAttribute("href")).toBe("/routers");
+
+      const onNavigateToRouters = vi.fn();
+      rerender(
+        <InventoryMovementForm
+          items={mockItems}
+          warehouses={mockWarehouses}
+          technicians={mockTechnicians}
+          userRole={Role.ADMIN}
+          onNavigateToRouters={onNavigateToRouters}
+          onSubmit={vi.fn()}
+        />
+      );
+      const navBtn = screen.getByRole("button", { name: /الانتقال إلى شاشة الراوترات/ });
+      fireEvent.click(navBtn);
+      expect(onNavigateToRouters).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts supplierName up to 255 characters and rejects longer values", async () => {
+      const onSubmit = vi.fn();
+      render(
+        <InventoryMovementForm
+          items={mockItems}
+          warehouses={mockWarehouses}
+          technicians={mockTechnicians}
+          userRole={Role.ADMIN}
+          onSubmit={onSubmit}
+        />
+      );
+
+      const supplierInput = screen.getByLabelText("اسم المورد *") as HTMLInputElement;
+      expect(supplierInput.getAttribute("maxLength")).toBe("255");
+
+      fireEvent.change(screen.getByLabelText("الصنف *"), { target: { value: "item-1" } });
+      fireEvent.change(screen.getByLabelText("المخزن *"), { target: { value: "wh-1" } });
+      fireEvent.change(screen.getByLabelText("الكمية *"), { target: { value: "5" } });
+
+      fireEvent.change(supplierInput, { target: { value: "أ".repeat(256) } });
+      fireEvent.click(screen.getByRole("button", { name: "تسجيل الحركة" }));
+
+      expect(screen.getByText("اسم المورد يجب ألا يتجاوز 255 حرفًا.")).toBeTruthy();
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      const validSupplier = "م".repeat(255);
+      fireEvent.change(supplierInput, { target: { value: validSupplier } });
+      fireEvent.click(screen.getByRole("button", { name: "تسجيل الحركة" }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "INBOUND_SUPPLIER",
+            supplierName: validSupplier,
+          })
+        );
+      });
     });
   });
 

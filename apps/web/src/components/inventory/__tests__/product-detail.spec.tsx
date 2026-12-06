@@ -151,7 +151,23 @@ describe("ProductDetail Component (Authoritative Totals, Capabilities, Navigatio
 
     expect(screen.getByText("غير متوفر")).toBeTruthy();
     expect(screen.getByText("مخزون منخفض")).toBeTruthy();
-    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.getByText("تنبيه انخفاض المخزون:").closest('[role="status"]')).toBeTruthy();
+  });
+
+  it("renders status alert banner when product.isLowStock=true and product.totalStock=0", () => {
+    render(
+      <ProductDetail
+        product={{
+          ...baseNonSerialized,
+          totalStock: 0,
+          isLowStock: true,
+        }}
+        onBack={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("نفد المخزون بالكامل")).toBeTruthy();
+    expect(screen.getByText("تنبيه نفاد المخزون:").closest('[role="status"]')).toBeTruthy();
   });
 
   it("handles optional router navigation cleanly without hardcoded /routers-preview", () => {
@@ -308,5 +324,28 @@ describe("ProductDetail Component (Authoritative Totals, Capabilities, Navigatio
     expect(movementsTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText("سجل الوارد والصرف والتحويل لهذا الصنف")).toBeTruthy();
     expect(screen.getByText("توريد شحنة جديدة")).toBeTruthy();
+  });
+
+  it("forwards movement pagination props to InventoryMovementsTable and uses movementsTotal on tab badge", () => {
+    const onMovementsPageChange = vi.fn();
+    render(
+      <ProductDetail
+        product={baseNonSerialized}
+        stocks={lowPageStocks}
+        movements={mockMovements}
+        movementsPage={1}
+        movementsPageSize={10}
+        movementsTotal={25}
+        onMovementsPageChange={onMovementsPageChange}
+        onBack={vi.fn()}
+      />
+    );
+
+    const movementsTab = screen.getByRole("tab", { name: /سجل الحركات الخاصة بالصنف \(25\)/ });
+    fireEvent.click(movementsTab);
+
+    expect(screen.getByText("صفحة 1 من 3 (إجمالي 25 حركة)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "التالي" }));
+    expect(onMovementsPageChange).toHaveBeenCalledWith(2);
   });
 });

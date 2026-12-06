@@ -38,7 +38,7 @@ export interface ProductFilter {
   category?: string;
   isLowStock?: boolean;
   activeOnly?: boolean;
-  isActive?: boolean | "all";
+  isActive?: boolean;
 }
 
 export interface ProductFormValues {
@@ -96,8 +96,6 @@ export interface InventoryMovementRow {
   supplierName?: string | null;
   technicianId?: string | null;
   technicianName?: string | null;
-  toWarehouseId?: string | null;
-  toWarehouseName?: string | null;
 }
 
 export type StockMovementRow = InventoryMovementRow;

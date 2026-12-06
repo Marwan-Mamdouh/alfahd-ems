@@ -19,6 +19,7 @@ describe("InventoryMovementsTable Component (Movement Ledger, Labels & Paginatio
       warehouseName: "مخزن القاهرة",
       type: "INBOUND_SUPPLIER",
       quantity: 50,
+      supplierName: "مؤسسة التوريد الحديثة",
       performedBy: "أمين المخزن",
       createdAt: "2026-03-01T10:00:00Z",
       notes: "فاتورة توريد رقم 4410",
@@ -31,6 +32,7 @@ describe("InventoryMovementsTable Component (Movement Ledger, Labels & Paginatio
       warehouseName: "مخزن القاهرة",
       type: "OUTBOUND_TECHNICIAN",
       quantity: 5,
+      technicianName: "أحمد علي",
       performedBy: "أمين المخزن",
       createdAt: "2026-03-02T11:30:00Z",
       notes: null,
@@ -83,7 +85,13 @@ describe("InventoryMovementsTable Component (Movement Ledger, Labels & Paginatio
     expect(screen.getByText("تسوية جردية")).toBeTruthy();
 
     expect(screen.getByText("راوتر TP-Link C6")).toBeTruthy();
+    expect(screen.getByText("مورد: مؤسسة التوريد الحديثة")).toBeTruthy();
+    expect(screen.getByText("فني: أحمد علي")).toBeTruthy();
     expect(screen.getByText("فاتورة توريد رقم 4410")).toBeTruthy();
+
+    const counterpartyHeader = screen.getByRole("columnheader", { name: "الجهة" });
+    expect(counterpartyHeader.className).toContain("hidden");
+    expect(counterpartyHeader.className).toContain("md:table-cell");
 
     const notesHeader = screen.getByRole("columnheader", { name: "ملاحظات" });
     expect(notesHeader.className).toContain("hidden");

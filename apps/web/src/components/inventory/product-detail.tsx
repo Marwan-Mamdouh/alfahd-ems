@@ -44,6 +44,10 @@ export interface ProductDetailProps {
   capabilities?: ProductCapabilities;
   routersHref?: string;
   onNavigateToRouters?: () => void;
+  movementsPage?: number;
+  movementsPageSize?: number;
+  movementsTotal?: number;
+  onMovementsPageChange?: (page: number) => void;
 }
 
 export function ProductDetail({
@@ -65,6 +69,10 @@ export function ProductDetail({
   capabilities,
   routersHref,
   onNavigateToRouters,
+  movementsPage,
+  movementsPageSize,
+  movementsTotal,
+  onMovementsPageChange,
 }: ProductDetailProps) {
   const [activeTab, setActiveTab] = useState<"stocks" | "movements">("stocks");
   const [localReactivating, setLocalReactivating] = useState(false);
@@ -312,14 +320,16 @@ export function ProductDetail({
       )}
 
       {/* Low stock alert */}
-      {isLowStock === true && totalStock !== 0 && !product.isSerialized && (
+      {isLowStock === true && !product.isSerialized && (
         <div
           role="status"
           className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
         >
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <div className="text-xs">
-            <p className="text-sm font-semibold">تنبيه انخفاض المخزون:</p>
+            <p className="text-sm font-semibold">
+              {totalStock === 0 ? "تنبيه نفاد المخزون:" : "تنبيه انخفاض المخزون:"}
+            </p>
             <p className="mt-1">
               {totalStock !== null
                 ? `الرصيد الإجمالي الحالي (${totalStock.toLocaleString("ar-EG")}) وصل أو قل عن حد التنبيه المحدد (${product.lowStockThreshold.toLocaleString("ar-EG")}). يرجى المبادرة بطلب توريد كميات جديدة.`
@@ -363,7 +373,7 @@ export function ProductDetail({
             }`}
           >
             <History className="h-4 w-4" />
-            سجل الحركات الخاصة بالصنف ({movements.length})
+            سجل الحركات الخاصة بالصنف ({movementsTotal ?? movements.length})
           </button>
         </div>
       </div>
@@ -393,6 +403,10 @@ export function ProductDetail({
             isLoading={isLoadingMovements}
             error={resolvedMovementsError}
             onRetry={onRetryMovements}
+            page={movementsPage}
+            pageSize={movementsPageSize}
+            total={movementsTotal}
+            onPageChange={onMovementsPageChange}
           />
         </section>
       )}

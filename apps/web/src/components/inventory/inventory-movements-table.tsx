@@ -157,6 +157,19 @@ export function InventoryMovementsTable({
         ),
       },
       {
+        key: "counterparty",
+        header: "الجهة",
+        hideOnMobile: true,
+        render: (row) =>
+          row.supplierName ? (
+            <span>مورد: {row.supplierName}</span>
+          ) : row.technicianName ? (
+            <span>فني: {row.technicianName}</span>
+          ) : (
+            "—"
+          ),
+      },
+      {
         key: "performedBy",
         header: "المسؤول",
         hideOnMobile: true,
