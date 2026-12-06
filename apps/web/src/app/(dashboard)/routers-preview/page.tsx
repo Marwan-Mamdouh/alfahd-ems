@@ -16,7 +16,7 @@ import {
 
 import { RoleGuard } from "@/core/auth/guards";
 import { useAuthStore } from "@/core/auth/auth.store";
-import { getRouterCapabilities } from "@/core/permissions/permissions";
+import { getRouterCapabilities, hasPermission } from "@/core/permissions/permissions";
 import type { RouterDto, RouterQueryDto } from "@alfahd/types";
 import { useTechniciansLookup } from "@/core/query/use-employee-lookup";
 import { useAllProducts } from "@/core/query/use-products";
@@ -88,6 +88,7 @@ function RouterPreviewContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
   const capabilities = getRouterCapabilities(userRole);
+  const canReadWarehouses = hasPermission(userRole, "warehouses.read");
   const routerExport = useRouterExport();
 
   const exportJobState: RouterReportJobState | null = useMemo(() => {
@@ -215,7 +216,7 @@ function RouterPreviewContent() {
     isError: isWarehousesError,
     error: warehousesError,
     refetch: refetchWarehouses,
-  } = useAllWarehouses();
+  } = useAllWarehouses({ enabled: canReadWarehouses });
   const allWarehouseOptions = useMemo(
     () => allWarehouses.map((w) => ({ id: w.id, name: w.name })),
     [allWarehouses]
@@ -225,7 +226,9 @@ function RouterPreviewContent() {
     [allWarehouses]
   );
 
-  const { technicians: lookupTechnicians } = useTechniciansLookup();
+  const { technicians: lookupTechnicians } = useTechniciansLookup(undefined, {
+    enabled: capabilities.assign,
+  });
   const activeTechnicians = lookupTechnicians;
 
   // Live mutations
@@ -255,6 +258,9 @@ function RouterPreviewContent() {
         externalLocation: r.externalLocation,
         currentHolderType: r.currentHolderType,
         currentHolderId: r.currentHolderId,
+        currentHolderName:
+          r.currentHolderName ??
+          (r.currentHolderType === "WAREHOUSE" ? (r.warehouse?.name ?? wh?.name ?? null) : null),
         notes: r.notes,
         createdAt: r.createdAt,
       };
@@ -280,6 +286,7 @@ function RouterPreviewContent() {
   const {
     assignments: routerAssignments,
     isLoading: isAssignmentsLoading,
+    isForbidden: isAssignmentsForbidden,
     error: assignmentsError,
     refetch: refetchAssignments,
   } = useRouterAssignments(selectedRouterId ?? undefined, { enabled: shouldLoadAudit });
@@ -287,6 +294,7 @@ function RouterPreviewContent() {
   const {
     conditionHistory: routerConditionHistory,
     isLoading: isConditionHistoryLoading,
+    isForbidden: isConditionHistoryForbidden,
     error: conditionHistoryError,
     refetch: refetchConditionHistory,
   } = useRouterConditionHistory(selectedRouterId ?? undefined, { enabled: shouldLoadAudit });
@@ -294,6 +302,7 @@ function RouterPreviewContent() {
   const {
     statusHistory: routerStatusHistory,
     isLoading: isStatusHistoryLoading,
+    isForbidden: isStatusHistoryForbidden,
     error: statusHistoryError,
     refetch: refetchStatusHistory,
   } = useRouterStatusHistory(selectedRouterId ?? undefined, { enabled: shouldLoadAudit });
@@ -772,18 +781,21 @@ function RouterPreviewContent() {
             assignments={{
               items: routerAssignments,
               isLoading: isAssignmentsLoading,
+              isForbidden: isAssignmentsForbidden,
               error: assignmentsError,
               onRetry: refetchAssignments,
             }}
             conditionHistory={{
               items: routerConditionHistory,
               isLoading: isConditionHistoryLoading,
+              isForbidden: isConditionHistoryForbidden,
               error: conditionHistoryError,
               onRetry: refetchConditionHistory,
             }}
             statusHistory={{
               items: routerStatusHistory,
               isLoading: isStatusHistoryLoading,
+              isForbidden: isStatusHistoryForbidden,
               error: statusHistoryError,
               onRetry: refetchStatusHistory,
             }}

@@ -26,6 +26,7 @@ import {
   Role,
   type RouterDto,
   type RouterAssignmentDto,
+  type RouterConditionHistoryDto,
   type RouterStatusHistoryDto,
   type RouterReportQueryDto,
 } from '@alfahd/types';
@@ -150,7 +151,9 @@ export class RoutersController {
   @ApiOperation({ summary: 'Retrieve condition audit trail of a router' })
   @ApiParam({ name: 'id', description: 'Router UUID' })
   @ApiOkResponse({ description: 'List of historical physical condition changes' })
-  getConditionHistory(@Param('id', ParseUUIDPipe) id: string) {
+  getConditionHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<RouterConditionHistoryDto[]> {
     return this.routersService.getConditionHistory(id);
   }
 

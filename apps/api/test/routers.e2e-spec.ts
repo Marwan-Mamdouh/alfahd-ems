@@ -4,7 +4,13 @@ import { getQueueToken } from '@nestjs/bullmq';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import ExcelJS from 'exceljs';
-import { Role } from '@alfahd/types';
+import {
+  Role,
+  type RouterDto,
+  type RouterAssignmentDto,
+  type RouterConditionHistoryDto,
+  type RouterStatusHistoryDto,
+} from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
 import {
   makeRouter,
@@ -1671,6 +1677,116 @@ describe('Routers (e2e)', () => {
         (r) => r.serialNumber.toLowerCase() === serialNumber.toLowerCase(),
       );
       expect(matchingRouters).toHaveLength(1);
+    });
+  });
+
+  describe('Audit Histories & Historical Name Resolution', () => {
+    it('returns resolved historical names across detail and triple audit endpoints and denies CS/TECHNICIAN with 403', async () => {
+      const adminAuth = getAuthHeader(jwtService, Role.ADMIN);
+      const csAuth = getAuthHeader(jwtService, Role.CS);
+      const techAuth = getAuthHeader(jwtService, Role.TECHNICIAN);
+      const auditRouterId = 'aaaa1111-2222-4333-8444-555566667777';
+
+      routerStore.push(
+        makeRouter({
+          id: auditRouterId,
+          serialNumber: 'SN-AUDIT-HIST-001',
+          productId: PRODUCT_ROUTER_ID,
+          status: 'ASSIGNED_TO_TECHNICIAN',
+          physicalCondition: 'SERVICEABLE',
+          warehouseId: null,
+        }),
+      );
+
+      assignmentStore.push({
+        id: 'audit-asgn-1',
+        routerId: auditRouterId,
+        holderType: 'TECHNICIAN',
+        warehouseId: null,
+        technicianId: 'inactive-tech-id',
+        assignedBy: 'inactive-admin-id',
+        assignedAt: new Date('2026-10-01T10:00:00Z'),
+        releasedAt: null,
+        notes: 'Historical technician custody',
+        technicianName: 'Retired Field Technician',
+        warehouseName: null,
+        assignedByName: 'Retired Admin User',
+      } as RouterAssignment);
+
+      conditionHistoryStore.push({
+        id: 'audit-cond-1',
+        routerId: auditRouterId,
+        fromCondition: 'DAMAGED',
+        toCondition: 'SERVICEABLE',
+        fromWarehouseId: WAREHOUSE_INACTIVE_ID,
+        toWarehouseId: WAREHOUSE_ACTIVE_ID,
+        externalLocation: null,
+        reason: 'Repaired and returned to main hub',
+        changedBy: 'inactive-staff-id',
+        createdAt: new Date('2026-10-02T10:00:00Z'),
+        fromWarehouseName: 'Old Hub',
+        toWarehouseName: 'Main Hub',
+        changedByName: 'Former Warehouse Staff',
+      } as RouterConditionHistory);
+
+      statusHistoryStore.push({
+        id: 'audit-status-1',
+        routerId: auditRouterId,
+        fromStatus: 'AVAILABLE',
+        toStatus: 'ASSIGNED_TO_TECHNICIAN',
+        reason: 'Dispatched on ticket',
+        changedBy: 'missing-actor-id',
+        createdAt: new Date('2026-10-03T10:00:00Z'),
+        changedByName: null,
+      } as RouterStatusHistory);
+
+      const detailRes = await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}`)
+        .set(adminAuth)
+        .expect(200);
+      expect(envelopeData<RouterDto>(detailRes).currentHolderName).toBe('Retired Field Technician');
+
+      const assignmentsRes = await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/assignments`)
+        .set(adminAuth)
+        .expect(200);
+      expect(envelopeData<RouterAssignmentDto[]>(assignmentsRes)[0]).toMatchObject({
+        technicianName: 'Retired Field Technician',
+        assignedByName: 'Retired Admin User',
+      });
+
+      const condRes = await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/condition-history`)
+        .set(adminAuth)
+        .expect(200);
+      expect(envelopeData<RouterConditionHistoryDto[]>(condRes)[0]).toMatchObject({
+        fromWarehouseName: 'Old Hub',
+        toWarehouseName: 'Main Hub',
+        changedByName: 'Former Warehouse Staff',
+      });
+
+      const statusRes = await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/status-history`)
+        .set(adminAuth)
+        .expect(200);
+      expect(envelopeData<RouterStatusHistoryDto[]>(statusRes)[0]).toMatchObject({
+        reason: 'Dispatched on ticket',
+        changedByName: null,
+      });
+
+      // Restricted histories remain forbidden for CS and TECHNICIAN
+      await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/assignments`)
+        .set(csAuth)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/condition-history`)
+        .set(techAuth)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(`/routers/${auditRouterId}/status-history`)
+        .set(techAuth)
+        .expect(403);
     });
   });
 

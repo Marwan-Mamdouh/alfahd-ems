@@ -1,10 +1,12 @@
 "use client";
 
+import { isAxiosError } from "axios";
 import {
   keepPreviousData,
   useQuery,
   useMutation,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
@@ -107,6 +109,26 @@ export function useCreateRouter() {
   });
 }
 
+function isForbiddenError(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 403;
+}
+
+async function invalidateRouterMutationCaches(
+  queryClient: QueryClient,
+  routerId: string,
+  extraKeys: readonly (readonly unknown[])[] = []
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(routerId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(routerId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
+    ...extraKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  ]);
+}
+
 /**
  * Mutation hook to assign an available router to a technician (ADMIN, WAREHOUSE_STAFF).
  * Decrements warehouse inventory (-1 OUTBOUND_TECHNICIAN) and records custody.
@@ -118,12 +140,7 @@ export function useAssignRouter() {
     mutationFn: ({ id, dto }: { id: string; dto: AssignRouterDto }) =>
       assignRouter(id, dto),
     onSuccess: async (_data, variables) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
-      ]);
+      await invalidateRouterMutationCaches(queryClient, variables.id);
     },
   });
 }
@@ -138,13 +155,8 @@ export function useTransitionRouter() {
     mutationFn: ({ id, dto }: { id: string; dto: TransitionRouterDto }) =>
       transitionRouter(id, dto),
     onSuccess: async (_data, variables) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.statusHistory(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      await invalidateRouterMutationCaches(queryClient, variables.id, [
+        queryKeys.routers.statusHistory(variables.id),
       ]);
     },
   });
@@ -160,13 +172,8 @@ export function useUpdateRouterCondition() {
     mutationFn: ({ id, dto }: { id: string; dto: UpdateRouterConditionDto }) =>
       updateRouterCondition(id, dto),
     onSuccess: async (_data, variables) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.conditionHistory(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory(variables.id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
+      await invalidateRouterMutationCaches(queryClient, variables.id, [
+        queryKeys.routers.conditionHistory(variables.id),
       ]);
     },
   });
@@ -187,6 +194,7 @@ export function useRouterAssignments(id?: string, options?: UseRoutersOptions) {
     assignments: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    isForbidden: isForbiddenError(query.error),
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
   };
@@ -207,6 +215,7 @@ export function useRouterConditionHistory(id?: string, options?: UseRoutersOptio
     conditionHistory: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    isForbidden: isForbiddenError(query.error),
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
   };
@@ -227,6 +236,7 @@ export function useRouterStatusHistory(id?: string, options?: UseRoutersOptions)
     statusHistory: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    isForbidden: isForbiddenError(query.error),
     error: query.error instanceof Error ? query.error.message : null,
     refetch: query.refetch,
   };
