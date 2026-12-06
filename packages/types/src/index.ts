@@ -402,6 +402,7 @@ export interface RouterDto {
   externalLocation: string | null;
   currentHolderType: RouterHolderType | null;
   currentHolderId: string | null;
+  currentHolderName?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -422,10 +423,13 @@ export interface RouterAssignmentDto {
   routerId: string;
   holderType: RouterHolderType;
   warehouseId: string | null;
+  warehouseName?: string | null;
   technicianId: string | null;
+  technicianName?: string | null;
   assignedAt: string;
   releasedAt: string | null;
   assignedBy: string;
+  assignedByName?: string | null;
   notes: string | null;
 }
 
@@ -435,10 +439,13 @@ export interface RouterConditionHistoryDto {
   fromCondition: RouterPhysicalCondition;
   toCondition: RouterPhysicalCondition;
   fromWarehouseId: string | null;
+  fromWarehouseName?: string | null;
   toWarehouseId: string | null;
+  toWarehouseName?: string | null;
   externalLocation: string | null;
   reason: string;
   changedBy: string;
+  changedByName?: string | null;
   createdAt: string;
 }
 
@@ -449,6 +456,7 @@ export interface RouterStatusHistoryDto {
   toStatus: RouterStatus;
   reason: string;
   changedBy: string;
+  changedByName?: string | null;
   createdAt: string;
 }
 

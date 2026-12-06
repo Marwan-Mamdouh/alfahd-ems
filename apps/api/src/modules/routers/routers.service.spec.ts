@@ -1650,9 +1650,30 @@ describe('RoutersService', () => {
           toStatus: 'ASSIGNED_TO_TECHNICIAN',
           reason: 'Initial assignment to technician',
           changedBy: 'user-1',
+          changedByName: null,
           createdAt: '2026-11-01T12:00:00.000Z',
         },
       ]);
+    });
+
+    it('preserves resolved historical changedByName when present', async () => {
+      mockRoutersRepo.findById.mockResolvedValue(mockRouter);
+      mockRoutersRepo.findStatusHistory.mockResolvedValue([
+        {
+          id: 'hist-inactive-actor',
+          routerId: mockRouter.id,
+          fromStatus: 'RETURNED' as const,
+          toStatus: 'AVAILABLE' as const,
+          reason: 'Verified after return',
+          changedBy: 'inactive-user-1',
+          changedByName: 'Former Warehouse Staff',
+          createdAt: new Date('2026-11-02T12:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.getStatusHistory(mockRouter.id);
+
+      expect(result[0]?.changedByName).toBe('Former Warehouse Staff');
     });
 
     it('throws NotFoundException when router does not exist', async () => {
@@ -1660,6 +1681,128 @@ describe('RoutersService', () => {
 
       await expect(service.getStatusHistory('non-existent-id')).rejects.toThrow(NotFoundException);
       expect(mockRoutersRepo.findStatusHistory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Historical name resolution on detail and audit endpoints', () => {
+    it('maps currentHolderName for inactive historical technician in findById without throwing', async () => {
+      mockRoutersRepo.findById.mockResolvedValue({
+        ...mockRouter,
+        status: 'ASSIGNED_TO_TECHNICIAN',
+        warehouseId: null,
+        product: { id: mockProduct.id, name: mockProduct.name, sku: mockProduct.sku, model: 'V1' },
+        warehouse: null,
+      });
+      mockRoutersRepo.findActiveAssignment.mockResolvedValue({
+        ...mockAssignment,
+        holderType: 'TECHNICIAN',
+        warehouseId: null,
+        technicianId: 'inactive-tech-1',
+        technicianName: 'Former Technician',
+        warehouseName: null,
+        assignedByName: 'Former Admin',
+      });
+
+      const dto = await service.findById(mockRouter.id);
+
+      expect(dto.currentHolderType).toBe('TECHNICIAN');
+      expect(dto.currentHolderId).toBe('inactive-tech-1');
+      expect(dto.currentHolderName).toBe('Former Technician');
+      expect(dto.product?.name).toBe(mockProduct.name);
+    });
+
+    it('falls back to null currentHolderName when active technician reference cannot be resolved', async () => {
+      mockRoutersRepo.findById.mockResolvedValue(mockRouter);
+      mockRoutersRepo.findActiveAssignment.mockResolvedValue({
+        ...mockAssignment,
+        holderType: 'TECHNICIAN',
+        warehouseId: null,
+        technicianId: 'deleted-tech-1',
+        technicianName: null,
+      });
+
+      const dto = await service.findById(mockRouter.id);
+      expect(dto.currentHolderName).toBeNull();
+    });
+
+    it('maps resolved names and null fallbacks in getAssignments', async () => {
+      mockRoutersRepo.findById.mockResolvedValue(mockRouter);
+      mockRoutersRepo.findAssignmentsByRouter.mockResolvedValue([
+        {
+          ...mockAssignment,
+          holderType: 'TECHNICIAN',
+          warehouseId: null,
+          technicianId: 'inactive-tech-1',
+          technicianName: 'Retired Tech',
+          warehouseName: null,
+          assignedBy: 'inactive-admin-1',
+          assignedByName: 'Retired Admin',
+        },
+        {
+          ...mockAssignment,
+          id: 'assign-unresolved',
+          holderType: 'WAREHOUSE',
+          warehouseId: 'missing-wh',
+          warehouseName: null,
+          technicianId: null,
+          technicianName: null,
+          assignedByName: null,
+        },
+      ]);
+
+      const result = await service.getAssignments(mockRouter.id);
+
+      expect(result[0]).toMatchObject({
+        technicianName: 'Retired Tech',
+        assignedByName: 'Retired Admin',
+        warehouseName: null,
+      });
+      expect(result[1]).toMatchObject({
+        technicianName: null,
+        assignedByName: null,
+        warehouseName: null,
+      });
+    });
+
+    it('maps resolved warehouse and actor names in getConditionHistory', async () => {
+      mockRoutersRepo.findById.mockResolvedValue(mockRouter);
+      mockRoutersRepo.findConditionHistory.mockResolvedValue([
+        {
+          id: 'cond-1',
+          routerId: mockRouter.id,
+          fromCondition: 'SERVICEABLE',
+          toCondition: 'UNDER_REPAIR',
+          fromWarehouseId: mockWarehouse.id,
+          fromWarehouseName: 'Archived Hub',
+          toWarehouseId: null,
+          toWarehouseName: null,
+          externalLocation: 'External Service Center',
+          reason: 'PSU failure',
+          changedBy: 'inactive-staff-1',
+          changedByName: 'Former Staff',
+          createdAt: new Date('2026-11-03T09:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.getConditionHistory(mockRouter.id);
+
+      expect(result).toEqual([
+        {
+          id: 'cond-1',
+          routerId: mockRouter.id,
+          fromCondition: 'SERVICEABLE',
+          toCondition: 'UNDER_REPAIR',
+          fromWarehouseId: mockWarehouse.id,
+          fromWarehouseName: 'Archived Hub',
+          toWarehouseId: null,
+          toWarehouseName: null,
+          externalLocation: 'External Service Center',
+          reason: 'PSU failure',
+          changedBy: 'inactive-staff-1',
+          changedByName: 'Former Staff',
+          createdAt: '2026-11-03T09:00:00.000Z',
+        },
+      ]);
     });
   });
 

@@ -132,6 +132,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
     vi.mocked(useRoutersModule.useRouterAssignments).mockReturnValue({
       assignments: [],
       isLoading: false,
+      isForbidden: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -139,6 +140,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
     vi.mocked(useRoutersModule.useRouterConditionHistory).mockReturnValue({
       conditionHistory: [],
       isLoading: false,
+      isForbidden: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -146,6 +148,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
     vi.mocked(useRoutersModule.useRouterStatusHistory).mockReturnValue({
       statusHistory: [],
       isLoading: false,
+      isForbidden: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -341,6 +344,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
         },
       ],
       isLoading: false,
+      isForbidden: false,
       isError: false,
       error: null,
       refetch: vi.fn(),
@@ -723,5 +727,338 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
         isNewReceipt: false,
       })
     );
+  });
+
+  it("displays resolved currentHolderName and historical audit names for inactive people, falling back only when unresolved", () => {
+    authState.user = {
+      id: "admin-1",
+      email: "admin@example.invalid",
+      role: Role.ADMIN,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    const assignedRouter: RouterDto = {
+      id: "router-hist-tech",
+      serialNumber: "SN-TECH-HIST-001",
+      productId: "prod-1",
+      status: "ASSIGNED_TO_TECHNICIAN",
+      physicalCondition: "SERVICEABLE",
+      warehouseId: null,
+      externalLocation: null,
+      currentHolderType: "TECHNICIAN",
+      currentHolderId: "inactive-tech-1",
+      currentHolderName: "فني سابق متقاعد",
+      notes: null,
+      createdAt: "2026-02-01T10:00:00Z",
+      updatedAt: "2026-02-02T10:00:00Z",
+      product: { id: "prod-1", name: "TP-Link AX10", sku: "TPL-AX10", model: "AX10" },
+      warehouse: null,
+    };
+
+    vi.mocked(useRoutersModule.useRouters).mockReturnValue({
+      data: { items: [assignedRouter], total: 1, page: 1, pageSize: 20, totalPages: 1 },
+      routers: [assignedRouter],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      isLoading: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useRoutersModule.useRouter).mockReturnValue({
+      router: assignedRouter,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useRoutersModule.useRouterAssignments).mockReturnValue({
+      assignments: [
+        {
+          id: "asgn-hist-1",
+          routerId: assignedRouter.id,
+          holderType: "TECHNICIAN",
+          warehouseId: null,
+          technicianId: "inactive-tech-1",
+          technicianName: "فني سابق متقاعد",
+          assignedBy: "inactive-admin-1",
+          assignedByName: "مدير مخزن سابق",
+          assignedAt: "2026-02-01T10:00:00Z",
+          releasedAt: null,
+          notes: "عهدة تاريخية",
+        },
+      ],
+      isLoading: false,
+      isForbidden: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useRoutersModule.useRouterConditionHistory).mockReturnValue({
+      conditionHistory: [
+        {
+          id: "cond-hist-1",
+          routerId: assignedRouter.id,
+          fromCondition: "SERVICEABLE",
+          toCondition: "UNDER_REPAIR",
+          fromWarehouseId: "wh-old",
+          fromWarehouseName: "المخزن القديم",
+          toWarehouseId: null,
+          toWarehouseName: null,
+          externalLocation: "مركز الصيانة الخارجي",
+          reason: "عطل في الباور",
+          changedBy: "inactive-staff-1",
+          changedByName: "أمين مخزن سابق",
+          createdAt: "2026-02-02T10:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isForbidden: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useRoutersModule.useRouterStatusHistory).mockReturnValue({
+      statusHistory: [
+        {
+          id: "status-hist-1",
+          routerId: assignedRouter.id,
+          fromStatus: "AVAILABLE",
+          toStatus: "ASSIGNED_TO_TECHNICIAN",
+          reason: "صرف ميداني",
+          changedBy: "missing-user-1",
+          changedByName: null,
+          createdAt: "2026-02-01T10:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isForbidden: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<RoutersPreviewPage />);
+
+    // List row shows resolved technician name even without active lookup entry
+    expect(screen.getByText("فني سابق متقاعد")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل الراوتر SN-TECH-HIST-001/ }));
+
+    // Detail + Assignment tab show resolved historical technician & actor names
+    expect(screen.getAllByText("فني سابق متقاعد").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("مدير مخزن سابق")).toBeTruthy();
+
+    // Condition tab shows inactive warehouse & actor names
+    fireEvent.click(screen.getByRole("tab", { name: /سجل الحالة الفيزيائية والموقع/ }));
+    expect(screen.getByText("المخزن القديم")).toBeTruthy();
+    expect(screen.getByText("أمين مخزن سابق")).toBeTruthy();
+
+    // Status tab shows fallback only when changedByName is null
+    fireEvent.click(screen.getByRole("tab", { name: /سجل دورة الحياة/ }));
+    expect(screen.getByText("صرف ميداني")).toBeTruthy();
+    expect(screen.getByText("الاسم غير متاح")).toBeTruthy();
+  });
+
+  it("gates technician lookup and warehouse lookup by role so CS and TECHNICIAN avoid unauthorized queries", () => {
+    authState.user = {
+      id: "tech-1",
+      email: "tech@example.invalid",
+      role: Role.TECHNICIAN,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    render(<RoutersPreviewPage />);
+
+    expect(useWarehousesModule.useAllWarehouses).toHaveBeenLastCalledWith({ enabled: false });
+    expect(useLookupModule.useTechniciansLookup).toHaveBeenLastCalledWith(undefined, {
+      enabled: false,
+    });
+  });
+
+  it("wires 409 assign conflict, lifecycle transition, and external repair condition payloads cleanly", async () => {
+    authState.user = {
+      id: "wh-staff-1",
+      email: "wh@example.invalid",
+      role: Role.WAREHOUSE_STAFF,
+      isActive: true,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+
+    const assignMutateAsync = vi.fn().mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 409, data: { message: "Router is already assigned to another technician" } },
+    });
+    const transitionMutateAsync = vi.fn().mockResolvedValue(mockRouters[0]);
+    const conditionMutateAsync = vi.fn().mockResolvedValue(mockRouters[0]);
+
+    vi.mocked(useRoutersModule.useAssignRouter).mockReturnValue({
+      mutateAsync: assignMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useRoutersModule.useAssignRouter>);
+    vi.mocked(useRoutersModule.useTransitionRouter).mockReturnValue({
+      mutateAsync: transitionMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useRoutersModule.useTransitionRouter>);
+    vi.mocked(useRoutersModule.useUpdateRouterCondition).mockReturnValue({
+      mutateAsync: conditionMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useRoutersModule.useUpdateRouterCondition>);
+
+    vi.mocked(useLookupModule.useTechniciansLookup).mockReturnValue({
+      technicians: [
+        {
+          id: "tech-active-1",
+          name: "أحمد الفني",
+          role: Role.TECHNICIAN,
+          status: "ACTIVE",
+          isEligible: true,
+          assignedWarehouseId: "wh-1",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useWarehousesModule.useAllWarehouses).mockReturnValue({
+      warehouses: [
+        {
+          id: "wh-1",
+          name: "المخزن الرئيسي",
+          address: "Cairo",
+          latitude: 30,
+          longitude: 31,
+          geofenceRadiusMeters: 100,
+          managerId: null,
+          isActive: true,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    const returnedRouter: RouterDto = {
+      ...mockRouters[0],
+      id: "router-returned",
+      serialNumber: "SN-RET-002",
+      status: "RETURNED",
+    };
+
+    vi.mocked(useRoutersModule.useRouters).mockReturnValue({
+      data: {
+        items: [mockRouters[0], returnedRouter],
+        total: 2,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      },
+      routers: [mockRouters[0], returnedRouter],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      isLoading: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    vi.mocked(useRoutersModule.useRouter).mockImplementation((id) => ({
+      router: id === "router-returned" ? returnedRouter : mockRouters[0],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    }));
+
+    render(<RoutersPreviewPage />);
+
+    // 1. Open details for AVAILABLE router -> condition dialog -> submit external repair
+    fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل الراوتر SN-PREV-001/ }));
+    fireEvent.click(screen.getByRole("button", { name: /تعديل الحالة والموقع/ }));
+    fireEvent.change(screen.getByLabelText("الحالة الفيزيائية الجديدة *"), {
+      target: { value: "UNDER_REPAIR" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "موقع صيانة خارجي" }));
+    fireEvent.change(screen.getByLabelText("وصف الموقع الخارجي *"), {
+      target: { value: "مركز الصيانة الخارجي" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"),
+      {
+        target: { value: "فحص وإصلاح البوردة" },
+      }
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
+    });
+    expect(conditionMutateAsync).toHaveBeenCalledWith({
+      id: "router-1",
+      dto: {
+        physicalCondition: "UNDER_REPAIR",
+        warehouseId: undefined,
+        externalLocation: "مركز الصيانة الخارجي",
+        reason: "فحص وإصلاح البوردة",
+      },
+    });
+
+    // 2. Open assignment form -> submit -> 409 error surfaced cleanly
+    fireEvent.click(screen.getByRole("button", { name: /صرف وتخصيص للفني/ }));
+    fireEvent.change(screen.getByLabelText("الفني المستلم (المسؤول عن العهدة) *"), {
+      target: { value: "tech-active-1" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تأكيد الصرف والتسليم" }));
+    });
+    expect(assignMutateAsync).toHaveBeenCalledWith({
+      id: "router-1",
+      dto: { technicianId: "tech-active-1", notes: undefined },
+    });
+    expect(screen.getByText("Router is already assigned to another technician")).toBeTruthy();
+
+    // 3. Navigate back to list -> open RETURNED router -> submit DAMAGED transition with mandatory reason
+    fireEvent.click(screen.getByRole("button", { name: "العودة" }));
+    fireEvent.click(screen.getByRole("button", { name: "الرجوع لقائمة الأجهزة" }));
+    fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل الراوتر SN-RET-002/ }));
+    fireEvent.click(screen.getByRole("button", { name: /تغيير حالة الدورة/ }));
+    fireEvent.change(screen.getByLabelText("الحالة الجديدة المستهدفة *"), {
+      target: { value: "DAMAGED" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("سبب الانتقال التشغيلي (مطلوب للتدقيق الرقابي) *"),
+      {
+        target: { value: "تلف مزود الطاقة" },
+      }
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "تأكيد تغيير الحالة" }));
+    });
+    expect(transitionMutateAsync).toHaveBeenCalledWith({
+      id: "router-returned",
+      dto: {
+        status: "DAMAGED",
+        reason: "تلف مزود الطاقة",
+        targetWarehouseId: undefined,
+        notes: undefined,
+      },
+    });
   });
 });

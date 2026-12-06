@@ -14,10 +14,18 @@ import {
   type RouterPhysicalCondition,
   type RouterDto,
   type RouterAssignmentDto,
+  type RouterConditionHistoryDto,
   type RouterStatusHistoryDto,
   type RouterReportQueryDto,
 } from '@alfahd/types';
 import { RepositoryService } from '../repository/repository.service.js';
+import {
+  normalizeOptionalName,
+  type RouterAssignmentWithDetails,
+  type RouterConditionHistoryWithDetails,
+  type RouterStatusHistoryWithDetails,
+  type RouterWithDetails,
+} from '../repository/repositories/routers.repository.js';
 import { reportRetentionOptions } from '../../jobs/report-retention.js';
 import type {
   CreateRouterDto,
@@ -183,7 +191,22 @@ export class RoutersService {
         );
       }
 
-      return this.mapToDto(router, initialAssignment);
+      return this.mapToDto(
+        {
+          ...router,
+          product: {
+            id: product.id,
+            name: product.name,
+            sku: product.sku,
+            model: product.model ?? '',
+          },
+          warehouse: {
+            id: warehouse.id,
+            name: warehouse.name,
+          },
+        },
+        initialAssignment ? { ...initialAssignment, warehouseName: warehouse.name } : null,
+      );
     };
 
     try {
@@ -263,7 +286,11 @@ export class RoutersService {
       await this.repo.warehouses.findByIdForUpdate(warehouseId, tx);
 
       // Verify target technician exists, has role TECHNICIAN, and is in ACTIVE status
-      await this.repo.users.ensureActiveTechnician(dto.technicianId, tx, 'assign router');
+      const technician = await this.repo.users.ensureActiveTechnician(
+        dto.technicianId,
+        tx,
+        'assign router',
+      );
 
       // 3. Release active warehouse custody
       await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
@@ -306,7 +333,10 @@ export class RoutersService {
         tx,
       );
 
-      return this.mapToDto(updatedRouter!, assignment);
+      return this.mapToDto(updatedRouter!, {
+        ...assignment,
+        technicianName: normalizeOptionalName(technician?.name),
+      });
     };
 
     return externalTx ? run(externalTx) : this.repo.transaction(run);
@@ -682,36 +712,45 @@ export class RoutersService {
     if (!router) {
       throw new NotFoundException(`Router with ID "${routerId}" was not found`);
     }
-    const assignments = await this.repo.routers.findAssignmentsByRouter(routerId);
+    const assignments: Array<schema.RouterAssignment & Partial<RouterAssignmentWithDetails>> =
+      await this.repo.routers.findAssignmentsByRouter(routerId);
     return assignments.map((a) => ({
       id: a.id,
       routerId: a.routerId,
       holderType: a.holderType,
       warehouseId: a.warehouseId,
+      warehouseName: a.warehouseName ?? null,
       technicianId: a.technicianId,
+      technicianName: a.technicianName ?? null,
       assignedAt: a.assignedAt.toISOString(),
       releasedAt: a.releasedAt ? a.releasedAt.toISOString() : null,
       assignedBy: a.assignedBy,
+      assignedByName: a.assignedByName ?? null,
       notes: a.notes,
     }));
   }
 
-  async getConditionHistory(routerId: string) {
+  async getConditionHistory(routerId: string): Promise<RouterConditionHistoryDto[]> {
     const router = await this.repo.routers.findById(routerId);
     if (!router) {
       throw new NotFoundException(`Router with ID "${routerId}" was not found`);
     }
-    const history = await this.repo.routers.findConditionHistory(routerId);
+    const history: Array<
+      schema.RouterConditionHistory & Partial<RouterConditionHistoryWithDetails>
+    > = await this.repo.routers.findConditionHistory(routerId);
     return history.map((h) => ({
       id: h.id,
       routerId: h.routerId,
       fromCondition: h.fromCondition,
       toCondition: h.toCondition,
       fromWarehouseId: h.fromWarehouseId,
+      fromWarehouseName: h.fromWarehouseName ?? null,
       toWarehouseId: h.toWarehouseId,
+      toWarehouseName: h.toWarehouseName ?? null,
       externalLocation: h.externalLocation,
       reason: h.reason,
       changedBy: h.changedBy,
+      changedByName: h.changedByName ?? null,
       createdAt: h.createdAt.toISOString(),
     }));
   }
@@ -721,7 +760,8 @@ export class RoutersService {
     if (!router) {
       throw new NotFoundException(`Router with ID "${routerId}" was not found`);
     }
-    const history = await this.repo.routers.findStatusHistory(routerId);
+    const history: Array<schema.RouterStatusHistory & Partial<RouterStatusHistoryWithDetails>> =
+      await this.repo.routers.findStatusHistory(routerId);
     return history.map((h) => ({
       id: h.id,
       routerId: h.routerId,
@@ -729,6 +769,7 @@ export class RoutersService {
       toStatus: h.toStatus,
       reason: h.reason,
       changedBy: h.changedBy,
+      changedByName: h.changedByName ?? null,
       createdAt: h.createdAt.toISOString(),
     }));
   }
@@ -750,7 +791,24 @@ export class RoutersService {
     return { jobId: String(job.id) };
   }
 
-  private mapToDto(router: schema.Router, custody: schema.RouterAssignment | null): RouterDto {
+  private mapToDto(
+    router: schema.Router & Partial<Pick<RouterWithDetails, 'product' | 'warehouse'>>,
+    custody:
+      | (schema.RouterAssignment &
+          Partial<Pick<RouterAssignmentWithDetails, 'technicianName' | 'warehouseName'>>)
+      | null,
+  ): RouterDto {
+    let currentHolderName: string | null = null;
+    if (custody?.holderType === 'TECHNICIAN') {
+      currentHolderName = normalizeOptionalName(custody.technicianName);
+    } else if (custody?.holderType === 'WAREHOUSE') {
+      currentHolderName =
+        normalizeOptionalName(custody.warehouseName) ??
+        (router.warehouse?.id === custody.warehouseId
+          ? normalizeOptionalName(router.warehouse?.name)
+          : null);
+    }
+
     return {
       id: router.id,
       serialNumber: router.serialNumber,
@@ -761,9 +819,12 @@ export class RoutersService {
       externalLocation: router.externalLocation,
       currentHolderType: custody?.holderType ?? null,
       currentHolderId: custody?.technicianId ?? custody?.warehouseId ?? null,
+      currentHolderName,
       notes: router.notes,
       createdAt: router.createdAt.toISOString(),
       updatedAt: router.updatedAt.toISOString(),
+      ...(router.product ? { product: router.product } : {}),
+      ...(router.warehouse !== undefined ? { warehouse: router.warehouse } : {}),
     };
   }
 }
