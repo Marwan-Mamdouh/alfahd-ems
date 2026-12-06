@@ -144,7 +144,7 @@ export function InventoryItemForm({
     <form onSubmit={handleSubmit} noValidate className="space-y-6" dir="rtl">
       <div>
         <h2 className="text-xl font-bold text-foreground">
-          {isEdit ? "تعديل بيانات الصنف" : "إضافة صنف جديد للكتالوج"}
+          {isEdit ? "تعديل بيانات الصنف" : "إضافة صنف جديد"}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           أدخل بيانات الصنف الأساسية ومستوى إعادة الطلب بدقة.

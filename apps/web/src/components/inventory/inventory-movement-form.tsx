@@ -23,7 +23,7 @@ import type {
   SelectOption,
 } from "./types";
 
-interface InventoryMovementFormProps {
+export interface InventoryMovementFormProps {
   items: ItemSelectOption[];
   warehouses: SelectOption[];
   technicians: SelectOption[];
@@ -34,6 +34,8 @@ interface InventoryMovementFormProps {
   isSubmitting?: boolean;
   serverError?: string | null;
   fieldErrors?: Partial<Record<keyof InventoryMovementFormValues, string>>;
+  routersHref?: string;
+  onNavigateToRouters?: () => void;
 }
 
 const ALL_MOVEMENT_TYPES = [
@@ -100,8 +102,11 @@ export function InventoryMovementForm({
   isSubmitting = false,
   serverError = null,
   fieldErrors = {},
+  routersHref,
+  onNavigateToRouters,
 }: InventoryMovementFormProps) {
   const isAdmin = userRole === Role.ADMIN;
+  const trimmedRoutersHref = routersHref?.trim() || undefined;
 
   const [values, setValues] = useState<InventoryMovementFormValues>(() => {
     const safeInitialType =
@@ -130,6 +135,7 @@ export function InventoryMovementForm({
 
   const selectedItem = items.find((item) => item.id === values.itemId);
   const isSerialized = Boolean(selectedItem?.isSerialized);
+  const controlsDisabled = loading || isSerialized;
 
   function updateField(field: keyof InventoryMovementFormValues, value: string) {
     setValues((previous) => ({
@@ -211,6 +217,8 @@ export function InventoryMovementForm({
       if (effectiveType === "INBOUND_SUPPLIER" || effectiveType === "INBOUND") {
         if (!values.supplierName.trim()) {
           nextErrors.supplierName = "اسم المورد مطلوب عند تسجيل الوارد.";
+        } else if (values.supplierName.trim().length > 255) {
+          nextErrors.supplierName = "اسم المورد يجب ألا يتجاوز 255 حرفًا.";
         }
       } else if (
         effectiveType === "OUTBOUND_TECHNICIAN" ||
@@ -340,6 +348,7 @@ export function InventoryMovementForm({
           <select
             id="movement-item"
             required
+            disabled={loading}
             value={values.itemId}
             onChange={(e) => updateField("itemId", e.target.value)}
             className={fieldClass}
@@ -367,15 +376,29 @@ export function InventoryMovementForm({
                   هذا الصنف خاضع للتتبع الفردي برقم السيريال (Serial Number). يمنع النظام الحركات الكمية العادية عليه حفاظاً على تتبع الأصول.
                   يرجى الانتقال إلى شاشة إدارة الراوترات لتسجيل استلام أو صرف أو تتبع هذا الجهاز.
                 </p>
-                <div className="pt-2">
-                  <Link
-                    href="/routers-preview"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors"
-                  >
-                    الانتقال إلى شاشة الراوترات
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                  </Link>
-                </div>
+                {(trimmedRoutersHref || onNavigateToRouters) && (
+                  <div className="pt-2">
+                    {trimmedRoutersHref ? (
+                      <Link
+                        href={trimmedRoutersHref}
+                        onClick={onNavigateToRouters}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors"
+                      >
+                        الانتقال إلى شاشة الراوترات
+                        <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onNavigateToRouters}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition-colors"
+                      >
+                        الانتقال إلى شاشة الراوترات
+                        <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -394,6 +417,7 @@ export function InventoryMovementForm({
           <select
             id="movement-warehouse"
             required
+            disabled={controlsDisabled}
             value={values.warehouseId}
             onChange={(e) => updateField("warehouseId", e.target.value)}
             className={fieldClass}
@@ -417,6 +441,7 @@ export function InventoryMovementForm({
             <select
               id="movement-to-warehouse"
               required
+              disabled={controlsDisabled}
               value={values.toWarehouseId}
               onChange={(e) => updateField("toWarehouseId", e.target.value)}
               className={fieldClass}
@@ -448,6 +473,7 @@ export function InventoryMovementForm({
               required
               min={0}
               step={1}
+              disabled={controlsDisabled}
               value={values.newQuantity ?? ""}
               onChange={(e) => updateField("newQuantity", e.target.value)}
               placeholder="أدخل الرصيد الفعلي الجديد"
@@ -469,6 +495,7 @@ export function InventoryMovementForm({
               required
               min={1}
               step={1}
+              disabled={controlsDisabled}
               value={values.quantity}
               onChange={(e) => updateField("quantity", e.target.value)}
               placeholder="أدخل الكمية"
@@ -489,7 +516,8 @@ export function InventoryMovementForm({
               id="movement-supplier"
               type="text"
               required
-              maxLength={150}
+              disabled={controlsDisabled}
+              maxLength={255}
               value={values.supplierName}
               onChange={(e) => updateField("supplierName", e.target.value)}
               placeholder="اسم المورد أو الشركة الموردة"
@@ -518,7 +546,7 @@ export function InventoryMovementForm({
               value={values.technicianId}
               onChange={(e) => updateField("technicianId", e.target.value)}
               className={fieldClass}
-              disabled={technicians.length === 0}
+              disabled={controlsDisabled || technicians.length === 0}
             >
               <option value="" disabled={technicians.length === 0}>
                 {technicians.length === 0 ? "لا يوجد فنيين نشطين متاحين" : "اختر الفني"}
@@ -550,6 +578,7 @@ export function InventoryMovementForm({
             id="movement-notes"
             rows={3}
             maxLength={1000}
+            disabled={controlsDisabled}
             required={effectiveType === "ADJUSTMENT"}
             value={values.notes}
             onChange={(e) => updateField("notes", e.target.value)}
