@@ -169,7 +169,15 @@ function ExportDialogBody({
               <Button
                 type="button"
                 disabled={job.download.action.pending}
-                onClick={() => void job.download.onDownload(job.job.id)}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await job.download.onDownload(job.job.id);
+                    } catch {
+                      // Error surfaced via job.download.action.error.
+                    }
+                  })();
+                }}
               >
                 <Download className="h-4 w-4" />
                 {job.download.action.pending ? "جارٍ التحميل..." : "تحميل التقرير (.xlsx)"}

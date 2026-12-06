@@ -1,65 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarCheck, CheckCircle2, Clock3, Download, Users } from "lucide-react";
-import type { AttendanceStatus, Department } from "@alfahd/types";
+import { CalendarCheck, Download } from "lucide-react";
+import type { Department } from "@alfahd/types";
 import type { AttendanceListItemDto } from "@/core/api/types";
-import type { AttendanceFilter, AttendanceProps } from "@/phase2-handoff/interfaces";
+import type { AttendanceProps } from "@/phase2-handoff/interfaces";
 import { TablePagination } from "@/components/shared/data-table/pagination";
 import { Button } from "@/components/ui/button";
 import { mapAttendanceItemToTableRow } from "./attendance-adapters";
 import { AttendanceExportDialog } from "./attendance-export-dialog";
-import { AttendanceFilters, type AttendanceFiltersValue } from "./attendance-filters";
+import { AttendanceFilters } from "./attendance-filters";
 import { AttendanceOverrideDialog } from "./attendance-override-dialog";
 import { AttendanceTable } from "./attendance-table";
+import { AttendanceTotalsCards } from "./attendance-totals-cards";
 import { EmployeeAttendanceHistory } from "./employee-attendance-history";
 import type { AttendanceContainerExtras } from "./use-attendance-controller";
 
 export type AttendancePresenterProps = AttendanceProps & Partial<AttendanceContainerExtras>;
-
-interface StatCardProps {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  className: string;
-}
-
-function StatCard({ title, value, icon, className }: StatCardProps) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-5 shadow-sm">
-      <div className="space-y-2">
-        <p className="text-sm font-medium text-muted-foreground">{title}</p>
-        <p className="text-3xl font-bold text-foreground">{value.toLocaleString("ar-EG")}</p>
-      </div>
-      <div
-        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${className}`}
-      >
-        {icon}
-      </div>
-    </div>
-  );
-}
-
-export function adaptAttendanceFilterToBar(filter: AttendanceFilter): AttendanceFiltersValue {
-  return {
-    search: "",
-    dateFrom: filter.from ?? "",
-    dateTo: filter.to ?? "",
-    department: filter.department ?? "",
-    status: filter.status ?? "",
-    employeeId: filter.employeeId ?? "",
-  };
-}
-
-export function adaptBarToAttendanceFilter(bar: AttendanceFiltersValue): AttendanceFilter {
-  return {
-    ...(bar.dateFrom ? { from: bar.dateFrom } : {}),
-    ...(bar.dateTo ? { to: bar.dateTo } : {}),
-    ...(bar.department ? { department: bar.department as Department } : {}),
-    ...(bar.status ? { status: bar.status as AttendanceStatus } : {}),
-    ...(bar.employeeId ? { employeeId: bar.employeeId } : {}),
-  };
-}
 
 export function AttendancePresenter(props: AttendancePresenterProps) {
   const {
@@ -113,7 +70,7 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
     [employeesLookup]
   );
 
-  const totals = pageData?.totals ?? { total: 0, onTime: 0, late: 0 };
+  const totals = pageData?.totals ?? null;
   const totalPages = pageData
     ? Math.max(1, Math.ceil(pageData.page.total / pageData.page.pageSize))
     : 1;
@@ -150,7 +107,7 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
 
           <div className="flex items-center gap-3">
             <div className="rounded-full bg-white/15 px-4 py-2 text-sm font-semibold">
-              {totals.total.toLocaleString("ar-EG")} سجل
+              {totals !== null ? totals.total.toLocaleString("ar-EG") : "—"} سجل
             </div>
 
             {capabilities.export && (
@@ -180,31 +137,10 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
       ) : (
         <>
           {/* Summary cards: strictly derived from server totals across all matching pages */}
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <StatCard
-                title="إجمالي السجلات"
-                value={totals.total}
-                icon={<Users className="h-6 w-6" />}
-                className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              />
-              <StatCard
-                title="في الموعد"
-                value={totals.onTime}
-                icon={<CheckCircle2 className="h-6 w-6" />}
-                className="bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300"
-              />
-              <StatCard
-                title="المتأخرون"
-                value={totals.late}
-                icon={<Clock3 className="h-6 w-6" />}
-                className="bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-              />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              تشمل البطاقات جميع السجلات المطابقة للفلاتر المحددة عبر كل الصفحات.
-            </p>
-          </div>
+          <AttendanceTotalsCards
+            totals={totals}
+            isLoading={data.kind === "loading"}
+          />
 
           {/* Records & filters */}
           <section className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
@@ -216,16 +152,16 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
             </div>
 
             <AttendanceFilters
-              hideSearch
               employees={employeeOptions}
-              value={adaptAttendanceFilterToBar(filter)}
-              onChange={(nextBar) => onFilterChange(adaptBarToAttendanceFilter(nextBar))}
+              value={filter}
+              disabled={data.kind === "loading"}
+              onChange={onFilterChange}
               onReset={() => onFilterChange({})}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                عدد السجلات المطابقة: {totals.total.toLocaleString("ar-EG")}
+                عدد السجلات المطابقة: {totals !== null ? totals.total.toLocaleString("ar-EG") : "—"}
               </p>
               <p className="text-xs text-muted-foreground">
                 اضغط على الصف لعرض سجل الموظف

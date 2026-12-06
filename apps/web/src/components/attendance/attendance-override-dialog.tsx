@@ -163,6 +163,7 @@ function OverrideFormBody({
             dir="ltr"
             value={checkInLocal}
             disabled={mutation.pending}
+            aria-invalid={Boolean(mutation.fieldErrors.checkInAt)}
             onChange={(e) => {
               onClearError?.();
               setLocalError(null);
@@ -170,6 +171,11 @@ function OverrideFormBody({
             }}
             className={fieldClass}
           />
+          {mutation.fieldErrors.checkInAt && (
+            <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+              {mutation.fieldErrors.checkInAt}
+            </p>
+          )}
         </div>
 
         <div>
@@ -185,6 +191,7 @@ function OverrideFormBody({
             dir="ltr"
             value={checkOutLocal}
             disabled={mutation.pending}
+            aria-invalid={Boolean(mutation.fieldErrors.checkOutAt)}
             onChange={(e) => {
               onClearError?.();
               setLocalError(null);
@@ -192,6 +199,11 @@ function OverrideFormBody({
             }}
             className={fieldClass}
           />
+          {mutation.fieldErrors.checkOutAt && (
+            <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+              {mutation.fieldErrors.checkOutAt}
+            </p>
+          )}
         </div>
       </div>
 
@@ -207,6 +219,7 @@ function OverrideFormBody({
           rows={3}
           value={overrideReason}
           disabled={mutation.pending}
+          aria-invalid={Boolean(mutation.fieldErrors.overrideReason)}
           placeholder="أدخل سبب التعديل الإداري (مطلوب)..."
           onChange={(e) => {
             onClearError?.();
@@ -215,6 +228,11 @@ function OverrideFormBody({
           }}
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
+        {mutation.fieldErrors.overrideReason && (
+          <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+            {mutation.fieldErrors.overrideReason}
+          </p>
+        )}
       </div>
 
       <DialogFooter className="gap-2">

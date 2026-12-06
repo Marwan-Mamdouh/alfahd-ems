@@ -1,82 +1,116 @@
-import { describe, it, expect, vi } from "vitest";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  AttendanceFilters,
-  EMPTY_ATTENDANCE_FILTERS,
-  ATTENDANCE_DEPARTMENTS,
-  ATTENDANCE_STATUS_OPTIONS,
-} from "../attendance-filters";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { DEPARTMENTS } from "@alfahd/types";
+import { DEPARTMENT_LABELS } from "@/core/auth/employee-labels";
+import { AttendanceFilters } from "../attendance-filters";
 
 describe("AttendanceFilters", () => {
-  it("renders all supported filter controls with accessible labels and omits unsupported search", () => {
-    const html = renderToStaticMarkup(
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders supported A2 filter controls and omits unsupported search input", () => {
+    render(
       <AttendanceFilters
-        value={EMPTY_ATTENDANCE_FILTERS}
+        value={{}}
+        employees={[
+          { id: "emp-1", name: "عمر علي" },
+          { id: "emp-2", name: "سارة أحمد" },
+        ]}
         onChange={vi.fn()}
       />
     );
 
-    // Unsupported search removed per A2 contract
-    expect(html).not.toContain("البحث عن موظف");
-    expect(html).not.toContain('data-testid="attendance-search-input"');
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByLabelText("البحث عن موظف")).toBeNull();
 
-    // Supported filters
-    expect(html).toContain("من تاريخ");
-    expect(html).toContain("إلى تاريخ");
-    expect(html).toContain("القسم");
-    expect(html).toContain("حالة الحضور");
+    expect(screen.getByLabelText("الموظف")).toBeTruthy();
+    expect(screen.getByLabelText("من تاريخ")).toBeTruthy();
+    expect(screen.getByLabelText("إلى تاريخ")).toBeTruthy();
+    expect(screen.getByLabelText("القسم")).toBeTruthy();
+    expect(screen.getByLabelText("حالة الحضور")).toBeTruthy();
 
-    // All departments rendered
-    for (const dept of ATTENDANCE_DEPARTMENTS) {
-      expect(html).toContain(dept.label);
+    for (const dept of DEPARTMENTS) {
+      expect(screen.getByRole("option", { name: DEPARTMENT_LABELS[dept] })).toBeTruthy();
     }
-
-    // All statuses rendered
-    for (const status of ATTENDANCE_STATUS_OPTIONS) {
-      expect(html).toContain(status.label);
-    }
+    expect(screen.getByRole("option", { name: "في الموعد" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "متأخر" })).toBeTruthy();
   });
 
-  it("shows date range error message when dateFrom is after dateTo", () => {
-    const html = renderToStaticMarkup(
+  it("emits controlled AttendanceFilter callbacks for employee, dates, department, and status", () => {
+    const onChange = vi.fn();
+    render(
       <AttendanceFilters
-        value={{
-          ...EMPTY_ATTENDANCE_FILTERS,
-          dateFrom: "2026-10-20",
-          dateTo: "2026-10-10",
-        }}
+        value={{ from: "2026-11-01" }}
+        employees={[{ id: "emp-1", name: "عمر علي" }]}
+        onChange={onChange}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("الموظف"), { target: { value: "emp-1" } });
+    expect(onChange).toHaveBeenLastCalledWith({ from: "2026-11-01", employeeId: "emp-1" });
+
+    fireEvent.change(screen.getByLabelText("إلى تاريخ"), { target: { value: "2026-11-30" } });
+    expect(onChange).toHaveBeenLastCalledWith({ from: "2026-11-01", to: "2026-11-30" });
+
+    fireEvent.change(screen.getByLabelText("القسم"), { target: { value: "TECHNICAL" } });
+    expect(onChange).toHaveBeenLastCalledWith({ from: "2026-11-01", department: "TECHNICAL" });
+
+    fireEvent.change(screen.getByLabelText("حالة الحضور"), { target: { value: "LATE" } });
+    expect(onChange).toHaveBeenLastCalledWith({ from: "2026-11-01", status: "LATE" });
+  });
+
+  it("shows accessible invalid date range alert when from is after to", () => {
+    render(
+      <AttendanceFilters
+        value={{ from: "2026-10-20", to: "2026-10-10" }}
         onChange={vi.fn()}
       />
     );
 
-    expect(html).toContain("تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية.");
-    expect(html).toContain('data-testid="attendance-date-range-error"');
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("تاريخ البداية يجب أن يكون قبل تاريخ النهاية.");
   });
 
-  it("renders clear filters button when active filters exist", () => {
-    const html = renderToStaticMarkup(
+  it("renders clear filters button only when active filters exist and invokes onReset", () => {
+    const onReset = vi.fn();
+    const { rerender } = render(
+      <AttendanceFilters value={{}} onChange={vi.fn()} onReset={onReset} />
+    );
+
+    expect(screen.queryByRole("button", { name: /مسح الفلاتر/ })).toBeNull();
+
+    rerender(
       <AttendanceFilters
-        value={{
-          ...EMPTY_ATTENDANCE_FILTERS,
-          department: "TECHNICAL",
-        }}
+        value={{ department: "TECHNICAL" }}
+        onChange={vi.fn()}
+        onReset={onReset}
+      />
+    );
+
+    const clearBtn = screen.getByRole("button", { name: /مسح الفلاتر/ });
+    fireEvent.click(clearBtn);
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables all filter controls and clear button when disabled is true", () => {
+    render(
+      <AttendanceFilters
+        value={{ department: "TECHNICAL" }}
+        employees={[{ id: "emp-1", name: "عمر علي" }]}
+        disabled={true}
         onChange={vi.fn()}
       />
     );
 
-    expect(html).toContain("مسح الفلاتر");
-    expect(html).toContain('data-testid="attendance-clear-filters-btn"');
-  });
-
-  it("does not render clear filters button when all filters are empty", () => {
-    const html = renderToStaticMarkup(
-      <AttendanceFilters
-        value={EMPTY_ATTENDANCE_FILTERS}
-        onChange={vi.fn()}
-      />
+    expect((screen.getByLabelText("الموظف") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("من تاريخ") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("إلى تاريخ") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("القسم") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText("حالة الحضور") as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /مسح الفلاتر/ }) as HTMLButtonElement).disabled).toBe(
+      true
     );
-
-    expect(html).not.toContain("مسح الفلاتر");
   });
 });

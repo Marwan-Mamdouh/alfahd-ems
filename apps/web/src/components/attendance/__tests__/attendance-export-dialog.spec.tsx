@@ -1,194 +1,269 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReportJob } from "@/phase2-handoff/interfaces";
 import { AttendanceExportDialog } from "../attendance-export-dialog";
-import type { Job } from "../types";
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
+    open ? <div data-slot="dialog">{children}</div> : null,
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
 
 describe("AttendanceExportDialog (Export Report Lifecycle)", () => {
-  it("renders nothing when isOpen is false", () => {
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={false}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-      />
-    );
-    expect(html).toBe("");
+  afterEach(() => {
+    cleanup();
   });
 
-  it("renders report parameters form when job is idle", () => {
-    const html = renderToStaticMarkup(
+  it("renders nothing when open is false", () => {
+    render(
       <AttendanceExportDialog
-        isOpen={true}
+        open={false}
+        initialFilter={{}}
         job={{ kind: "idle" }}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تصدير تقرير الحضور والانصراف");
-    expect(html).toContain("من تاريخ");
-    expect(html).toContain("إلى تاريخ");
-    expect(html).toContain("القسم (اختياري)");
-    expect(html).toContain("طلب التقرير");
-    expect(html).toContain('data-testid="export-submit-btn"');
-  });
-
-  it("renders polling/processing state when job is polling in queue", () => {
-    const pollingJob: Job = {
-      kind: "polling",
-      job: {
-        id: "job-123",
-        status: "QUEUED",
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={pollingJob}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("الطلب في قائمة الانتظار بالخلفية...");
-    expect(html).toContain('data-testid="export-polling-state"');
-  });
-
-  it("renders running state when job is processing", () => {
-    const runningJob: Job = {
-      kind: "polling",
-      job: {
-        id: "job-123",
-        status: "RUNNING",
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={runningJob}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("جارٍ تجميع وتوليد بيانات التقرير...");
-  });
-
-  it("renders download button ONLY when job is complete, downloadUrl is present, and authorized onDownload is provided", () => {
-    const completeJobWithUrl: Job = {
-      kind: "complete",
-      job: {
-        id: "job-123",
-        status: "COMPLETED",
-        downloadUrl: "https://example.com/reports/attendance.xlsx",
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={completeJobWithUrl}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-        onDownload={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تم إنشاء التقرير بنجاح!");
-    expect(html).toContain("تحميل التقرير (.xlsx)");
-    expect(html).toContain('data-testid="export-download-btn"');
-  });
-
-  it("does NOT render download button when onDownload callback is omitted, preventing unauthenticated window.open fallback", () => {
-    const completeJobWithUrl: Job = {
-      kind: "complete",
-      job: {
-        id: "job-123",
-        status: "COMPLETED",
-        downloadUrl: "https://example.com/reports/attendance.xlsx",
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={completeJobWithUrl}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تم إنشاء التقرير بنجاح!");
-    expect(html).not.toContain('data-testid="export-download-btn"');
-    expect(html).toContain("لا يتوفر معالج تحميل مصرح به لهذا التقرير");
-  });
-
-  it("does NOT render a download button when job is complete without a downloadUrl", () => {
-    const completeJobNoUrl: Job = {
-      kind: "complete",
-      job: {
-        id: "job-123",
-        status: "COMPLETED",
-        downloadUrl: null,
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={completeJobNoUrl}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
-        onDownload={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("تم إنشاء التقرير بنجاح!");
-    expect(html).not.toContain('data-testid="export-download-btn"');
-    expect(html).toContain("التقرير اكتمل ولكن لم يُرفق رابط تنزيل مباشر من الخادم.");
-  });
-
-  it("renders error state with retry button when onReset handler is provided", () => {
-    const errorJob: Job = {
-      kind: "error",
-      message: "فترة التقرير تتجاوز الحد الأقصى المسموح به (366 يوماً).",
-    };
-
-    const html = renderToStaticMarkup(
-      <AttendanceExportDialog
-        isOpen={true}
-        job={errorJob}
-        onClose={vi.fn()}
-        onRequestExport={vi.fn()}
+        pending={false}
+        error={null}
+        onStartExport={vi.fn()}
         onReset={vi.fn()}
+        onClose={vi.fn()}
       />
     );
 
-    expect(html).toContain("فشل إنشاء التقرير");
-    expect(html).toContain("فترة التقرير تتجاوز الحد الأقصى المسموح به (366 يوماً).");
-    expect(html).toContain("المحاولة مجدداً");
-    expect(html).toContain('data-testid="export-retry-btn"');
+    expect(document.querySelector('[data-slot="dialog"]')).toBeNull();
   });
 
-  it("does NOT render retry button when onReset handler is omitted", () => {
-    const errorJob: Job = {
-      kind: "error",
-      message: "خطأ في المعالجة",
-    };
+  it("validates missing dates, inverted range, and >366 day range before calling onStartExport", () => {
+    const onStartExport = vi.fn().mockResolvedValue(undefined);
 
-    const html = renderToStaticMarkup(
+    render(
       <AttendanceExportDialog
-        isOpen={true}
-        job={errorJob}
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "idle" }}
+        pending={false}
+        error={null}
+        onStartExport={onStartExport}
+        onReset={vi.fn()}
         onClose={vi.fn()}
-        onRequestExport={vi.fn()}
       />
     );
 
-    expect(html).toContain("فشل إنشاء التقرير");
-    expect(html).not.toContain('data-testid="export-retry-btn"');
+    fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
+    expect(screen.getByRole("alert").textContent).toContain("يرجى تحديد تاريخ البداية وتاريخ النهاية");
+    expect(onStartExport).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/من تاريخ/), { target: { value: "2026-11-20" } });
+    fireEvent.change(screen.getByLabelText(/إلى تاريخ/), { target: { value: "2026-11-10" } });
+    fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
+    expect(screen.getByRole("alert").textContent).toContain("قبل أو مساوياً");
+    expect(onStartExport).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/من تاريخ/), { target: { value: "2025-01-01" } });
+    fireEvent.change(screen.getByLabelText(/إلى تاريخ/), { target: { value: "2026-12-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
+    expect(screen.getByRole("alert").textContent).toContain("366");
+    expect(onStartExport).not.toHaveBeenCalled();
+  });
+
+  it("submits valid filter range to onStartExport", async () => {
+    const onStartExport = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{ department: "TECHNICAL" }}
+        job={{ kind: "idle" }}
+        pending={false}
+        error={null}
+        onStartExport={onStartExport}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/من تاريخ/), { target: { value: "2026-11-01" } });
+    fireEvent.change(screen.getByLabelText(/إلى تاريخ/), { target: { value: "2026-11-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
+
+    await waitFor(() =>
+      expect(onStartExport).toHaveBeenCalledWith({
+        department: "TECHNICAL",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      })
+    );
+  });
+
+  it("renders submitting, queued polling, and running polling states", () => {
+    const { rerender } = render(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "submitting" }}
+        pending={true}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText("جارٍ إرسال طلب التقرير...")).toBeTruthy();
+
+    rerender(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "polling", job: { id: "job-1", status: "QUEUED", error: null } }}
+        pending={true}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText("التقرير في قائمة الانتظار...")).toBeTruthy();
+
+    rerender(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "polling", job: { id: "job-1", status: "RUNNING", error: null } }}
+        pending={true}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText("جارٍ إنشاء ملف التقرير...")).toBeTruthy();
+  });
+
+  it("uses authorized job.download.onDownload(job.job.id) on completion and hides button when canDownload is false", async () => {
+    const onDownload = vi.fn().mockResolvedValue(undefined);
+    const windowOpenSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    const completeJob: ReportJob = {
+      kind: "complete",
+      job: { id: "job-123", status: "COMPLETED", error: null },
+      download: {
+        canDownload: true,
+        action: { pending: false, error: null, conflict: null },
+        onDownload,
+      },
+    };
+
+    const { rerender } = render(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={completeJob}
+        pending={false}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("تم تجهيز التقرير بنجاح.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /تحميل التقرير/ }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledWith("job-123"));
+    expect(windowOpenSpy).not.toHaveBeenCalled();
+
+    rerender(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{
+          ...completeJob,
+          download: {
+            ...completeJob.download,
+            canDownload: false,
+            action: { pending: false, error: "تعذر تنزيل الملف", conflict: null },
+          },
+        }}
+        pending={false}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: /تحميل التقرير/ })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("تعذر تنزيل الملف");
+  });
+
+  it("renders error state and wires retry button to onReset", () => {
+    const onReset = vi.fn();
+
+    render(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "error", message: "فشل إنشاء تقرير الحضور." }}
+        pending={false}
+        error={null}
+        onStartExport={vi.fn()}
+        onReset={onReset}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("فشل إنشاء تقرير الحضور.");
+    fireEvent.click(screen.getByRole("button", { name: "المحاولة مجدداً" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles onStartExport and job.download.onDownload rejections without unhandled errors", async () => {
+    const onStartExport = vi.fn().mockRejectedValue(new Error("Export failed"));
+    const onDownload = vi.fn().mockRejectedValue(new Error("Download failed"));
+
+    const { rerender } = render(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{ kind: "idle" }}
+        pending={false}
+        error={null}
+        onStartExport={onStartExport}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/من تاريخ/), { target: { value: "2026-11-01" } });
+    fireEvent.change(screen.getByLabelText(/إلى تاريخ/), { target: { value: "2026-11-30" } });
+    fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
+
+    await waitFor(() => expect(onStartExport).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <AttendanceExportDialog
+        open={true}
+        initialFilter={{}}
+        job={{
+          kind: "complete",
+          job: { id: "job-123", status: "COMPLETED", error: null },
+          download: {
+            canDownload: true,
+            action: { pending: false, error: null, conflict: null },
+            onDownload,
+          },
+        }}
+        pending={false}
+        error={null}
+        onStartExport={onStartExport}
+        onReset={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /تحميل التقرير/ }));
+    await waitFor(() => expect(onDownload).toHaveBeenCalledWith("job-123"));
   });
 });
