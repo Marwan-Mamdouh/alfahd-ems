@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Pencil, History } from "lucide-react";
+import { Pencil, History, ShieldX } from "lucide-react";
 import type { AttendanceStatus, Department } from "@alfahd/types";
 import { departmentLabel } from "@/core/auth/employee-labels";
 import { DataTable } from "@/components/shared/data-table/data-table";
@@ -46,6 +46,8 @@ interface AttendanceTableProps {
   records: AttendanceRow[];
   isLoading?: boolean;
   error?: Error | null;
+  isForbidden?: boolean;
+  forbiddenMessage?: string;
   onRetry?: () => void;
   onRecordClick?: (record: AttendanceRow) => void;
   canOverride?: boolean;
@@ -53,10 +55,11 @@ interface AttendanceTableProps {
   onHistoryClick?: (record: AttendanceRow) => void;
 }
 
-function formatDate(value: string): string {
+export function formatDate(value: string): string {
   if (!value) return "—";
 
-  const date = new Date(`${value}T00:00:00`);
+  const dateStr = value.includes("T") ? value : `${value}T12:00:00Z`;
+  const date = new Date(dateStr);
 
   if (Number.isNaN(date.getTime())) {
     return "—";
@@ -66,10 +69,11 @@ function formatDate(value: string): string {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "Africa/Cairo",
   }).format(date);
 }
 
-function formatTime(value: string | null): string {
+export function formatTime(value: string | null): string {
   if (!value) return "—";
 
   const date = new Date(value);
@@ -86,7 +90,7 @@ function formatTime(value: string | null): string {
   }).format(date);
 }
 
-function formatWorkingHours(row: AttendanceRow): string {
+export function formatWorkingHours(row: AttendanceRow): string {
   const minutes =
     row.hoursWorked !== undefined && row.hoursWorked !== null
       ? Math.round(row.hoursWorked * 60)
@@ -112,6 +116,8 @@ export function AttendanceTable({
   records,
   isLoading = false,
   error,
+  isForbidden = false,
+  forbiddenMessage,
   onRetry,
   onRecordClick,
   canOverride = false,
@@ -215,6 +221,20 @@ export function AttendanceTable({
 
     return baseColumns;
   }, [canOverride, onHistoryClick, onOverrideClick, showActions]);
+
+  if (isForbidden) {
+    return (
+      <div
+        role="alert"
+        dir="rtl"
+        data-testid="attendance-forbidden-state"
+        className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+      >
+        <ShieldX className="h-5 w-5 shrink-0" />
+        <span>{forbiddenMessage ?? "غير مصرح بعرض سجلات الحضور والانصراف."}</span>
+      </div>
+    );
+  }
 
   return (
     <DataTable

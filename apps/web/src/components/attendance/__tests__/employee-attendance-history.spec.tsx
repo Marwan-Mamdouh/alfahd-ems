@@ -1,178 +1,241 @@
-import { describe, it, expect, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AttendanceListItemDto, OverrideAttendanceDto } from "@alfahd/types";
+import type { AttendanceLoadState, Mutation } from "@/phase2-handoff/interfaces";
 import { EmployeeAttendanceHistory } from "../employee-attendance-history";
-import type { AttendanceRow, AttendanceTotals } from "../types";
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
+    open ? <div data-slot="dialog">{children}</div> : null,
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+const idleMutation: Mutation<OverrideAttendanceDto> = {
+  pending: false,
+  error: null,
+  fieldErrors: {},
+  conflict: null,
+};
+
+const mockEmployeeRecords: AttendanceListItemDto[] = [
+  {
+    id: "att-hist-1",
+    userId: "emp-42",
+    employeeName: "طارق زياد",
+    department: "TECHNICAL",
+    workDate: "2026-10-15",
+    checkInAt: "2026-10-15T05:00:00.000Z",
+    checkOutAt: "2026-10-15T13:00:00.000Z",
+    checkInDistanceM: 10,
+    hoursWorked: 8.0,
+    status: "ON_TIME",
+    overrideReason: null,
+    overriddenBy: null,
+    overriddenAt: null,
+  },
+  {
+    id: "att-hist-2",
+    userId: "emp-42",
+    employeeName: "طارق زياد",
+    department: "TECHNICAL",
+    workDate: "2026-10-14",
+    checkInAt: "2026-10-14T05:25:00.000Z",
+    checkOutAt: "2026-10-14T13:00:00.000Z",
+    checkInDistanceM: 15,
+    hoursWorked: 7.6,
+    status: "LATE",
+    overrideReason: null,
+    overriddenBy: null,
+    overriddenAt: null,
+  },
+];
 
 describe("EmployeeAttendanceHistory (Employee Drilldown & History)", () => {
-  const mockEmployeeRecords: AttendanceRow[] = [
-    {
-      id: "att-hist-1",
-      userId: "emp-42",
-      employeeName: "طارق زياد",
-      department: "TECHNICAL",
-      workDate: "2026-10-15",
-      checkInAt: "2026-10-15T08:00:00+03:00",
-      checkOutAt: "2026-10-15T16:00:00+03:00",
-      checkInDistanceM: 10,
-      hoursWorked: 8.0,
-      status: "ON_TIME",
-      overrideReason: null,
-      overriddenBy: null,
-      overriddenAt: null,
-    },
-    {
-      id: "att-hist-2",
-      userId: "emp-42",
-      employeeName: "طارق زياد",
-      department: "TECHNICAL",
-      workDate: "2026-10-14",
-      checkInAt: "2026-10-14T08:25:00+03:00",
-      checkOutAt: "2026-10-14T16:00:00+03:00",
-      checkInDistanceM: 15,
-      hoursWorked: 7.6,
-      status: "LATE",
-      overrideReason: null,
-      overriddenBy: null,
-      overriddenAt: null,
-    },
-  ];
+  afterEach(() => {
+    cleanup();
+  });
 
-  const mockEmployeeTotals: AttendanceTotals = {
-    total: 2,
-    onTime: 1,
-    late: 1,
+  const multiPageState: AttendanceLoadState = {
+    kind: "ready",
+    value: {
+      page: {
+        items: mockEmployeeRecords, // 2 visible rows
+        total: 150, // 150 matching records across all pages
+        page: 1,
+        pageSize: 20,
+      },
+      totals: {
+        total: 150,
+        onTime: 120,
+        late: 30,
+      },
+    },
   };
 
-  it("renders employee name, department, employee ID, and back navigation button", () => {
-    const html = renderToStaticMarkup(
+  it("renders server-provided multi-page totals rather than counting visible rows", () => {
+    render(
       <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        employeeName="طارق زياد"
-        departmentName="القسم الفني"
-        records={mockEmployeeRecords}
-        totals={mockEmployeeTotals}
-        filter={{ dateFrom: "", dateTo: "", status: "" }}
-        onFilterChange={vi.fn()}
-        onBack={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("سجل حضور طارق زياد");
-    expect(html).toContain("القسم الفني");
-    expect(html).toContain("emp-42");
-    expect(html).toContain("العودة لسجلات الحضور العامة");
-    expect(html).toContain('data-testid="history-back-btn"');
-  });
-
-  it("renders server-provided totals for the employee", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        employeeName="طارق زياد"
-        records={mockEmployeeRecords}
-        totals={mockEmployeeTotals}
-        filter={{ dateFrom: "", dateTo: "", status: "" }}
-        onFilterChange={vi.fn()}
-        onBack={vi.fn()}
-      />
-    );
-
-    expect(html).toContain("إجمالي السجلات المطابقة");
-    expect(html).toContain((2).toLocaleString("ar-EG"));
-    expect(html).toContain("في الموعد");
-    expect(html).toContain((1).toLocaleString("ar-EG"));
-    expect(html).toContain("المتأخرون");
-  });
-
-  it("renders history-specific filter controls (date and status only, no department)", () => {
-    const html = renderToStaticMarkup(
-      <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        employeeName="طارق زياد"
-        records={mockEmployeeRecords}
-        totals={mockEmployeeTotals}
-        filter={{ dateFrom: "", dateTo: "", status: "" }}
-        onFilterChange={vi.fn()}
-        onBack={vi.fn()}
-      />
-    );
-
-    expect(html).toContain('data-testid="history-date-from"');
-    expect(html).toContain('data-testid="history-date-to"');
-    expect(html).toContain('data-testid="history-status-select"');
-    // Department selector is intentionally not present in employee-specific history
-    expect(html).not.toContain('data-testid="attendance-department-select"');
-  });
-
-  it("renders server-provided AttendanceLoadState with multi-page totals accurately", () => {
-    const multiPageState = {
-      kind: "ready" as const,
-      value: {
-        page: {
-          items: mockEmployeeRecords, // 2 items on current page
-          total: 150, // 150 total records across pages
-          page: 1,
-          pageSize: 20,
-        },
-        totals: {
-          total: 150,
-          onTime: 120,
-          late: 30,
-        },
-      },
-    };
-
-    const html = renderToStaticMarkup(
-      <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        employeeName="طارق زياد"
-        departmentName="القسم الفني"
         data={multiPageState}
-        filter={{ from: "", to: "", status: "" }}
+        filter={{}}
+        capabilities={{ view: true, override: true }}
+        override={idleMutation}
         onFilterChange={vi.fn()}
         onPageChange={vi.fn()}
+        onOverride={vi.fn()}
+        employeeName="طارق زياد"
+        department="TECHNICAL"
         onBack={vi.fn()}
       />
     );
 
-    // Totals card must display server totals across all pages (150), NOT current page count (2)
-    expect(html).toContain((150).toLocaleString("ar-EG"));
-    expect(html).toContain((120).toLocaleString("ar-EG"));
-    expect(html).toContain((30).toLocaleString("ar-EG"));
-
-    // Table pagination should reflect multi-page total
-    expect(html).toContain("150");
+    expect(screen.getByText("سجل حضور طارق زياد")).toBeTruthy();
+    expect(screen.getByText(/القسم: الفنيون/)).toBeTruthy();
+    expect(screen.getByTestId("stat-total-records").textContent).toContain(
+      (150).toLocaleString("ar-EG")
+    );
+    expect(screen.getByTestId("stat-on-time-records").textContent).toContain(
+      (120).toLocaleString("ar-EG")
+    );
+    expect(screen.getByTestId("stat-late-records").textContent).toContain(
+      (30).toLocaleString("ar-EG")
+    );
+    expect(screen.getByText(/إجمالي 150 سجل/)).toBeTruthy();
   });
 
-  it("renders loading state when data is loading", () => {
-    const html = renderToStaticMarkup(
+  it("renders history filters (from, to, status) without department and emits filter/page/back callbacks", () => {
+    const onFilterChange = vi.fn();
+    const onPageChange = vi.fn();
+    const onBack = vi.fn();
+
+    render(
       <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        data={{ kind: "loading" }}
-        filter={{ from: "", to: "", status: "" }}
-        onFilterChange={vi.fn()}
-        onPageChange={vi.fn()}
+        data={multiPageState}
+        filter={{ from: "2026-10-01" }}
+        capabilities={{ view: true, override: true }}
+        override={idleMutation}
+        onFilterChange={onFilterChange}
+        onPageChange={onPageChange}
+        onOverride={vi.fn()}
+        employeeName="طارق زياد"
+        onBack={onBack}
       />
     );
 
-    expect(html).toContain("جارٍ التحميل...");
-    expect(html).toContain("animate-pulse");
+    expect(screen.queryByLabelText("القسم")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("حالة الحضور"), { target: { value: "LATE" } });
+    expect(onFilterChange).toHaveBeenCalledWith({ from: "2026-10-01", status: "LATE" });
+
+    fireEvent.click(screen.getByRole("button", { name: /التالي/ }));
+    expect(onPageChange).toHaveBeenCalledWith(2);
+
+    fireEvent.click(screen.getByRole("button", { name: /العودة لسجلات الحضور/ }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /مسح الفلاتر/ }));
+    expect(onFilterChange).toHaveBeenLastCalledWith({});
   });
 
-  it("renders error state with retry when data load fails", () => {
+  it("displays invalid date range alert when filter.from > filter.to", () => {
+    render(
+      <EmployeeAttendanceHistory
+        data={multiPageState}
+        filter={{ from: "2026-10-20", to: "2026-10-10" }}
+        capabilities={{ view: true, override: false }}
+        override={idleMutation}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onOverride={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "تاريخ البداية يجب أن يكون قبل تاريخ النهاية."
+    );
+  });
+
+  it("renders forbidden state when capabilities.view is false", () => {
+    render(
+      <EmployeeAttendanceHistory
+        data={multiPageState}
+        filter={{}}
+        capabilities={{ view: false, override: false }}
+        override={idleMutation}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onOverride={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("غير مصرح بعرض سجل حضور الموظف.");
+  });
+
+  it("renders loading and error+retry states", () => {
     const onRetry = vi.fn();
-    const html = renderToStaticMarkup(
+    const { rerender } = render(
       <EmployeeAttendanceHistory
-        employeeId="emp-42"
-        data={{ kind: "error", message: "فشل تحميل سجل الموظف", retry: onRetry }}
-        filter={{ from: "", to: "", status: "" }}
+        data={{ kind: "loading" }}
+        filter={{}}
+        capabilities={{ view: true, override: false }}
+        override={idleMutation}
         onFilterChange={vi.fn()}
         onPageChange={vi.fn()}
+        onOverride={vi.fn()}
       />
     );
 
-    expect(html).toContain("فشل تحميل سجل الموظف");
-    expect(html).toContain("إعادة المحاولة");
+    expect(screen.getByText("جارٍ التحميل...")).toBeTruthy();
+
+    rerender(
+      <EmployeeAttendanceHistory
+        data={{ kind: "error", message: "فشل تحميل سجل الموظف", retry: onRetry }}
+        filter={{}}
+        capabilities={{ view: true, override: false }}
+        override={idleMutation}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onOverride={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("فشل تحميل سجل الموظف");
+    fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens override modal from history table and submits override DTO", async () => {
+    const onOverride = vi.fn().mockResolvedValue(undefined);
+    render(
+      <EmployeeAttendanceHistory
+        data={multiPageState}
+        filter={{}}
+        capabilities={{ view: true, override: true }}
+        override={idleMutation}
+        onFilterChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onOverride={onOverride}
+      />
+    );
+
+    const overrideButtons = screen.getAllByRole("button", { name: "تعديل سجل طارق زياد" });
+    fireEvent.click(overrideButtons[0]);
+
+    expect(document.querySelector('[data-slot="dialog"]')).not.toBeNull();
+    fireEvent.change(screen.getByLabelText(/سبب التعديل الإداري/), {
+      target: { value: "مراجعة المدير" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
+
+    await waitFor(() =>
+      expect(onOverride).toHaveBeenCalledWith("att-hist-1", {
+        status: "ON_TIME",
+        overrideReason: "مراجعة المدير",
+      })
+    );
   });
 });

@@ -1,44 +1,26 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { DEPARTMENTS, type AttendanceStatus, type Department } from "@alfahd/types";
 import { DEPARTMENT_LABELS } from "@/core/auth/employee-labels";
-import { Input } from "@/components/ui/input";
+import type { AttendanceFilter } from "@/phase2-handoff/interfaces";
 import { Button } from "@/components/ui/button";
-
-export interface AttendanceFiltersValue {
-  search: string;
-  dateFrom: string;
-  dateTo: string;
-  department: string;
-  status: string;
-  employeeId?: string;
-}
+import { getAttendanceStatusLabel } from "./attendance-status-badge";
 
 export interface AttendanceEmployeeOption {
   id: string;
   name: string;
 }
 
-interface AttendanceFiltersProps {
-  value: AttendanceFiltersValue;
-  onChange: (value: AttendanceFiltersValue) => void;
-  /** Hide free-text search in production where `GET /attendance` filters by `employee_id`. */
-  hideSearch?: boolean;
+export interface AttendanceFiltersProps {
+  value: AttendanceFilter;
+  onChange: (value: AttendanceFilter) => void;
   /** Optional employee selector options (`employee_id` filter). */
   employees?: readonly AttendanceEmployeeOption[];
+  disabled?: boolean;
   /** Optional callback to reset filters cleanly. */
   onReset?: () => void;
 }
-
-export const EMPTY_ATTENDANCE_FILTERS: AttendanceFiltersValue = {
-  search: "",
-  dateFrom: "",
-  dateTo: "",
-  department: "",
-  status: "",
-  employeeId: "",
-};
 
 const DEPARTMENT_OPTIONS: readonly { value: Department; label: string }[] = DEPARTMENTS.map(
   (dept) => ({
@@ -48,88 +30,70 @@ const DEPARTMENT_OPTIONS: readonly { value: Department; label: string }[] = DEPA
 );
 
 const STATUS_OPTIONS: readonly { value: AttendanceStatus; label: string }[] = [
-  { value: "ON_TIME", label: "في الموعد" },
-  { value: "LATE", label: "متأخر" },
+  { value: "ON_TIME", label: getAttendanceStatusLabel("ON_TIME") },
+  { value: "LATE", label: getAttendanceStatusLabel("LATE") },
 ];
 
 const fieldClass =
-  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export function AttendanceFilters({
   value,
   onChange,
-  hideSearch = false,
   employees,
+  disabled = false,
   onReset,
 }: AttendanceFiltersProps) {
-  function update(field: keyof AttendanceFiltersValue, newValue: string) {
-    onChange({
-      ...value,
-      [field]: newValue,
-    });
+  function updateField<K extends keyof AttendanceFilter>(field: K, newValue: AttendanceFilter[K]) {
+    const next: AttendanceFilter = { ...value };
+    if (newValue) {
+      next[field] = newValue;
+    } else {
+      delete next[field];
+    }
+    onChange(next);
   }
 
   const hasActiveFilters = Boolean(
-    value.search ||
-      value.dateFrom ||
-      value.dateTo ||
-      value.department ||
-      value.status ||
-      value.employeeId
+    value.from || value.to || value.department || value.status || value.employeeId
   );
 
-  const hasInvalidDateRange = Boolean(
-    value.dateFrom && value.dateTo && value.dateFrom > value.dateTo
-  );
+  const hasInvalidDateRange = Boolean(value.from && value.to && value.from > value.to);
 
   function clearFilters() {
     if (onReset) {
       onReset();
     } else {
-      onChange({ ...EMPTY_ATTENDANCE_FILTERS });
+      onChange({});
     }
   }
 
   return (
     <div className="space-y-4" dir="rtl">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {/* Search (preview mode) or Employee selector (production mode) */}
-        {!hideSearch ? (
-          <div className="relative">
-            <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
-
-            <Input
-              type="search"
-              value={value.search}
-              onChange={(event) => update("search", event.target.value)}
-              placeholder="بحث باسم الموظف..."
-              aria-label="البحث عن موظف"
-              className="pr-9"
-            />
-          </div>
-        ) : (
-          <div>
-            <label
-              htmlFor="attendance-employee-filter"
-              className="mb-1 block text-xs text-muted-foreground"
-            >
-              الموظف
-            </label>
-            <select
-              id="attendance-employee-filter"
-              value={value.employeeId ?? ""}
-              onChange={(event) => update("employeeId", event.target.value)}
-              className={fieldClass}
-            >
-              <option value="">كل الموظفين</option>
-              {(employees ?? []).map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        {/* Employee selector (`employee_id` filter) */}
+        <div>
+          <label
+            htmlFor="attendance-employee-filter"
+            className="mb-1 block text-xs text-muted-foreground"
+          >
+            الموظف
+          </label>
+          <select
+            id="attendance-employee-filter"
+            value={value.employeeId ?? ""}
+            disabled={disabled}
+            onChange={(event) => updateField("employeeId", event.target.value || undefined)}
+            className={fieldClass}
+          >
+            <option value="">كل الموظفين</option>
+            {(employees ?? []).map((emp) => (
+              <option key={emp.id} value={emp.id}>
+                {emp.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
         {/* Date from */}
         <div className="relative">
@@ -143,8 +107,9 @@ export function AttendanceFilters({
           <input
             id="attendance-date-from"
             type="date"
-            value={value.dateFrom}
-            onChange={(event) => update("dateFrom", event.target.value)}
+            value={value.from ?? ""}
+            disabled={disabled}
+            onChange={(event) => updateField("from", event.target.value || undefined)}
             className={fieldClass}
           />
         </div>
@@ -158,8 +123,9 @@ export function AttendanceFilters({
           <input
             id="attendance-date-to"
             type="date"
-            value={value.dateTo}
-            onChange={(event) => update("dateTo", event.target.value)}
+            value={value.to ?? ""}
+            disabled={disabled}
+            onChange={(event) => updateField("to", event.target.value || undefined)}
             className={fieldClass}
           />
         </div>
@@ -175,8 +141,11 @@ export function AttendanceFilters({
 
           <select
             id="attendance-department"
-            value={value.department}
-            onChange={(event) => update("department", event.target.value)}
+            value={value.department ?? ""}
+            disabled={disabled}
+            onChange={(event) =>
+              updateField("department", (event.target.value as Department) || undefined)
+            }
             className={fieldClass}
           >
             <option value="">كل الأقسام</option>
@@ -197,8 +166,11 @@ export function AttendanceFilters({
 
           <select
             id="attendance-status"
-            value={value.status}
-            onChange={(event) => update("status", event.target.value)}
+            value={value.status ?? ""}
+            disabled={disabled}
+            onChange={(event) =>
+              updateField("status", (event.target.value as AttendanceStatus) || undefined)
+            }
             className={fieldClass}
           >
             <option value="">كل الحالات</option>
@@ -220,7 +192,7 @@ export function AttendanceFilters({
 
       {hasActiveFilters && (
         <div className="flex justify-end">
-          <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={clearFilters}>
             <X className="h-4 w-4" />
             مسح الفلاتر
           </Button>

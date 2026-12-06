@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import type { ReactNode } from "react";
 import { Users, CheckCircle2, Clock3 } from "lucide-react";
-import type { AttendanceTotals } from "./types";
+import type { AttendanceTotals } from "@/phase2-handoff/interfaces";
 import { cn } from "@/lib/utils";
 
 export interface AttendanceTotalsCardsProps {
@@ -14,9 +14,9 @@ export interface AttendanceTotalsCardsProps {
 
 interface StatCardProps {
   title: string;
-  value: number;
+  value: number | null;
   subtitle: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   iconClassName: string;
   isLoading?: boolean;
   testId: string;
@@ -43,7 +43,7 @@ function StatCard({
           <div className="h-8 w-20 animate-pulse rounded-md bg-muted" />
         ) : (
           <p className="text-3xl font-bold tracking-tight text-foreground">
-            {value.toLocaleString("ar-EG")}
+            {value !== null ? value.toLocaleString("ar-EG") : "—"}
           </p>
         )}
         <p className="text-[11px] text-muted-foreground/80">{subtitle}</p>
@@ -78,9 +78,9 @@ export function AttendanceTotalsCards({
   className,
 }: AttendanceTotalsCardsProps) {
   // Use server totals directly, prioritizing filteredTotal if passed for the total count
-  const effectiveTotal = filteredTotal ?? totals?.total ?? 0;
-  const onTimeCount = totals?.onTime ?? 0;
-  const lateCount = totals?.late ?? 0;
+  const effectiveTotal = filteredTotal ?? totals?.total ?? null;
+  const onTimeCount = totals?.onTime ?? null;
+  const lateCount = totals?.late ?? null;
 
   return (
     <div
