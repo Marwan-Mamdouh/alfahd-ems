@@ -45,10 +45,21 @@ describe("queryKeys factories", () => {
       "warehouse-stock",
       "wh-1",
     ]);
+    expect(queryKeys.inventory.warehouseStock("wh-1", { limit: 20, offset: 0 })).toEqual([
+      "inventory",
+      "warehouse-stock",
+      "wh-1",
+      { limit: 20, offset: 0 },
+    ]);
     expect(queryKeys.inventory.movements({ productId: "p-1" })).toEqual([
       "inventory",
       "movements",
       { productId: "p-1" },
+    ]);
+    expect(queryKeys.inventory.movementDetail("mov-1")).toEqual([
+      "inventory",
+      "movement-detail",
+      "mov-1",
     ]);
   });
 
