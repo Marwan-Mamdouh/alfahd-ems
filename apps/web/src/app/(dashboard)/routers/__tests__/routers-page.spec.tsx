@@ -8,7 +8,7 @@ import * as useProductsModule from "@/core/query/use-products";
 import * as useWarehousesModule from "@/core/query/use-warehouses";
 import * as useLookupModule from "@/core/query/use-employee-lookup";
 import * as useReportJobsModule from "@/core/query/use-report-jobs";
-import RoutersPreviewPage from "../page";
+import RoutersPage from "../page";
 
 const authState: { user: UserDto | null } = { user: null };
 
@@ -68,7 +68,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
+describe("RoutersPage Integration Boundary (Issue #86/#89)", () => {
   const mockRouters: RouterDto[] = [
     {
       id: "router-1",
@@ -253,7 +253,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       reset: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     const warehouseSelect = screen.getByLabelText("تصفية حسب المخزن");
     fireEvent.change(warehouseSelect, { target: { value: "wh-1" } });
@@ -287,7 +287,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       createdAt: "2026-01-01T00:00:00Z",
     };
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     expect(screen.getByText("SN-PREV-001")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "تصدير تقرير الراوترات" })).toBeNull();
@@ -305,7 +305,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       createdAt: "2026-01-01T00:00:00Z",
     };
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     expect(screen.getByText("SN-PREV-001")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /تسجيل راوتر جديد/ })).toBeNull();
@@ -350,7 +350,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل الراوتر SN-PREV-001/ }));
 
@@ -401,7 +401,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       reset: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     expect(screen.getByText("فشل تجهيز التقرير (FAILED)")).toBeTruthy();
     expect(screen.getByText("Job not found or has expired.")).toBeTruthy();
@@ -512,7 +512,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     // Historical row resolves labels for inactive product and inactive warehouse
     const table = screen.getByRole("table");
@@ -560,7 +560,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     fireEvent.click(screen.getByRole("button", { name: "الصفحة التالية" }));
     expect(useRoutersModule.useRouters).toHaveBeenLastCalledWith(
@@ -615,7 +615,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: refetchWarehouses,
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("فشل تحميل كتالوج المنتجات");
@@ -683,7 +683,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     // 1. New receipt (isNewReceipt: true)
     fireEvent.click(screen.getByRole("button", { name: /تسجيل راوتر جديد/ }));
@@ -847,7 +847,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     });
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     // List row shows resolved technician name even without active lookup entry
     expect(screen.getByText("فني سابق متقاعد")).toBeTruthy();
@@ -878,7 +878,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       createdAt: "2026-01-01T00:00:00Z",
     };
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     expect(useWarehousesModule.useAllWarehouses).toHaveBeenLastCalledWith({ enabled: false });
     expect(useLookupModule.useTechniciansLookup).toHaveBeenLastCalledWith(undefined, {
@@ -989,7 +989,7 @@ describe("RoutersPreviewPage Integration Boundary (Issue #86)", () => {
       refetch: vi.fn(),
     }));
 
-    render(<RoutersPreviewPage />);
+    render(<RoutersPage />);
 
     // 1. Open details for AVAILABLE router -> condition dialog -> submit external repair
     fireEvent.click(screen.getByRole("button", { name: /عرض تفاصيل الراوتر SN-PREV-001/ }));

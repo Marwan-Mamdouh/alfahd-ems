@@ -363,7 +363,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
       </div>
 
       <Dialog open={modal.kind === "create" || modal.kind === "edit"} onOpenChange={(open) => !open && closeModal()}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {modal.kind === "edit" ? "تعديل بيانات الموظف" : "إضافة موظف جديد"}
@@ -401,7 +401,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
       </Dialog>
 
       <Dialog open={modal.kind === "detail"} onOpenChange={(open) => !open && closeModal()}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>تفاصيل الموظف</DialogTitle>
           </DialogHeader>

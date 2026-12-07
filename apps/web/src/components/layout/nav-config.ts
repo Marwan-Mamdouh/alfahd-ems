@@ -19,8 +19,7 @@ export interface NavSection {
 /**
  * Production dashboard navigation aligned with the Phase 2 (A2) role matrix.
  * Excluded Phase 2 modules (tickets, CRM, tracking, technicians, reports, settings)
- * are intentionally omitted; gated supply routes remain `comingSoon` until their
- * backend-connected pages ship.
+ * are intentionally omitted; all Phase 2 routes are live.
  */
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -65,14 +64,12 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/inventory",
         icon: "Package",
         permission: "products.read",
-        comingSoon: true,
       },
       {
         label: "الراوترات",
         href: "/routers",
         icon: "Router",
         permission: "routers.read",
-        comingSoon: true,
       },
       {
         label: "عناوين IP",

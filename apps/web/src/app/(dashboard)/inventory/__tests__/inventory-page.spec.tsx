@@ -7,23 +7,23 @@ import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { Role } from "@alfahd/types";
 import { api } from "@/core/api/axios-instance";
 import { useAuthStore } from "@/core/auth/auth.store";
-import InventoryPreviewPage from "../page";
+import InventoryPage from "../page";
 
 const originalAdapter = api.defaults.adapter;
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/inventory-preview",
+  usePathname: () => "/inventory",
 }));
 
 function renderPage(queryClient: QueryClient) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <InventoryPreviewPage />
+      <InventoryPage />
     </QueryClientProvider>
   );
 }
 
-describe("InventoryPreviewPage (#77)", () => {
+describe("InventoryPage (#77/#89)", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
@@ -452,5 +452,68 @@ describe("InventoryPreviewPage (#77)", () => {
 
     fireEvent.click(submitButton);
     expect(mutationRequests).toHaveLength(0);
+  });
+
+  it("allows TECHNICIAN read-only product catalog access without triggering warehouses, stock, movements, or lookup HTTP requests", async () => {
+    useAuthStore.setState({
+      accessToken: "test-token",
+      isRestoring: false,
+      user: {
+        id: "user-tech",
+        email: "tech@alfahd.local",
+        role: Role.TECHNICIAN,
+        isActive: true,
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    });
+
+    const requestedUrls: string[] = [];
+
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+      const url = config.url ?? "";
+      requestedUrls.push(url);
+      if (url === "/products") {
+        return {
+          data: {
+            data: {
+              items: [
+                {
+                  id: "prod-1",
+                  name: "راوتر فايبر",
+                  sku: "RTR-01",
+                  model: "AX3000",
+                  category: "Routers",
+                  description: null,
+                  lowStockThreshold: 5,
+                  isSerialized: true,
+                  isActive: true,
+                  createdAt: "2026-01-01T00:00:00Z",
+                  updatedAt: "2026-01-01T00:00:00Z",
+                },
+              ],
+              total: 1,
+            },
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+
+      throw new Error(`Unexpected request for TECHNICIAN role: ${url}`);
+    };
+
+    renderPage(queryClient);
+
+    await waitFor(() => {
+      expect(screen.getByText("راوتر فايبر")).toBeTruthy();
+    });
+
+    expect(screen.queryByRole("button", { name: /المخزون الحالي/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /سجل الحركات/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /إضافة صنف/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /تسجيل حركة/i })).toBeNull();
+    expect(requestedUrls).toEqual(["/products"]);
   });
 });

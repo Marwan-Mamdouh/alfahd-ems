@@ -26,13 +26,14 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   const db = drizzle(pool, { schema });
   const products = new ProductsRepository(db);
   const inventoryRepo = new InventoryRepository(db);
+  const ipRepo = new IpRepository(db);
   const repo = new RepositoryService(
     db,
     products,
     new WarehousesRepository(db),
     inventoryRepo,
     new RoutersRepository(db),
-    new IpRepository(db),
+    ipRepo,
     new UsersRepository(db),
   );
   const inventory = new InventoryService(repo);
@@ -1499,5 +1500,36 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     } finally {
       products.findByIdForUpdate = originalFindForUpdate;
     }
+  });
+
+  it('searches inet IP addresses and notes via host() without PostgreSQL operator errors', async () => {
+    const suffix = randomUUID().slice(0, 6);
+    const octet = (parseInt(suffix.slice(0, 2), 16) % 200) + 20;
+    const hostPart = (parseInt(suffix.slice(2, 4), 16) % 200) + 20;
+    const address = `10.241.${octet}.${hostPart}`;
+    const noteTag = `note-${suffix}`;
+
+    const created = await ips.create({ address, notes: noteTag }, actorId);
+
+    const byAddress = await ipRepo.findManyWithPagination({
+      search: address,
+      limit: 20,
+      offset: 0,
+    });
+    expect(byAddress.items.some((row) => row.id === created.id)).toBe(true);
+
+    const byNotes = await ipRepo.findManyWithPagination({
+      search: noteTag,
+      limit: 20,
+      offset: 0,
+    });
+    expect(byNotes.items.some((row) => row.id === created.id)).toBe(true);
+
+    const byCidrMask = await ipRepo.findManyWithPagination({
+      search: '/32',
+      limit: 20,
+      offset: 0,
+    });
+    expect(byCidrMask.items.some((row) => row.id === created.id)).toBe(false);
   });
 });

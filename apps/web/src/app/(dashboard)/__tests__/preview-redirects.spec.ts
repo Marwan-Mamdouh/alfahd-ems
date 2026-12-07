@@ -3,6 +3,8 @@ import EmployeesPreviewRedirectPage from "../employees-preview/page";
 import AttendancePreviewRedirectPage from "../attendance-preview/page";
 import IpPreviewRedirectPage from "../ip-preview/page";
 import WarehousesPreviewRedirectPage from "../warehouses-preview/page";
+import InventoryPreviewRedirectPage from "../inventory-preview/page";
+import RoutersPreviewRedirectPage from "../routers-preview/page";
 
 const { redirectMock } = vi.hoisted(() => ({
   redirectMock: vi.fn((target: string) => {
@@ -14,7 +16,7 @@ vi.mock("next/navigation", () => ({
   redirect: redirectMock,
 }));
 
-describe("Retired Preview Route Redirects (#88)", () => {
+describe("Retired Preview Route Redirects (#88 / #89)", () => {
   beforeEach(() => {
     redirectMock.mockClear();
   });
@@ -37,5 +39,15 @@ describe("Retired Preview Route Redirects (#88)", () => {
   it("redirects /warehouses-preview to /warehouses", () => {
     expect(() => WarehousesPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/warehouses");
     expect(redirectMock).toHaveBeenCalledWith("/warehouses");
+  });
+
+  it("redirects /inventory-preview to /inventory", () => {
+    expect(() => InventoryPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/inventory");
+    expect(redirectMock).toHaveBeenCalledWith("/inventory");
+  });
+
+  it("redirects /routers-preview to /routers", () => {
+    expect(() => RoutersPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/routers");
+    expect(redirectMock).toHaveBeenCalledWith("/routers");
   });
 });

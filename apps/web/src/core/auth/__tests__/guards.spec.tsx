@@ -85,7 +85,7 @@ describe("RoleGuard (#88)", () => {
 
     expect(screen.queryByTestId("dashboard")).toBeNull();
     const fallbackLink = screen.getByRole("link", { name: "العودة إلى الصفحة المتاحة" });
-    expect(fallbackLink.getAttribute("href")).toBe("/ip-management");
+    expect(fallbackLink.getAttribute("href")).toBe("/inventory");
   });
 
   it("supports anyOf permission checks", () => {
