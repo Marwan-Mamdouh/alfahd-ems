@@ -173,7 +173,9 @@ export class IpRepository extends BaseRepository<
     }
     if (params.search) {
       const s = `%${params.search.trim()}%`;
-      conditions.push(or(ilike(schema.ipAddresses.address, s), ilike(schema.ipAddresses.notes, s)));
+      conditions.push(
+        or(sql`host(${schema.ipAddresses.address}) ilike ${s}`, ilike(schema.ipAddresses.notes, s)),
+      );
     }
 
     const whereClause = conditions.length ? and(...conditions) : undefined;

@@ -179,13 +179,13 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
     ).toBeTruthy();
   });
 
-  it("excludes inactive and non-serialized products from onboarding selector options", () => {
+  it("excludes inactive products from onboarding selector while allowing active newly-created products", () => {
     render(
       <RouterForm
         products={[
           { id: "prod-active", name: "Active Router", sku: "ACT-01", isSerialized: true, isActive: true },
           { id: "prod-inactive", name: "Retired Router", sku: "RET-01", isSerialized: true, isActive: false },
-          { id: "prod-cable", name: "Fiber Cable", sku: "CBL-01", isSerialized: false, isActive: true },
+          { id: "prod-new", name: "New Router Model", sku: "NEW-01", isSerialized: false, isActive: true },
         ]}
         warehouses={mockWarehouses}
         onSubmit={vi.fn()}
@@ -194,7 +194,7 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
 
     const select = screen.getByLabelText("نوع وموديل الراوتر (كتالوج المنتجات) *");
     expect(select.textContent).toContain("Active Router");
+    expect(select.textContent).toContain("New Router Model");
     expect(select.textContent).not.toContain("Retired Router");
-    expect(select.textContent).not.toContain("Fiber Cable");
   });
 });

@@ -76,10 +76,8 @@ export function RouterForm({
 
   const loading = isSubmitting || localSubmitting;
 
-  // Filter products to active, serialized-eligible SKUs only
-  const serializedProducts = products.filter(
-    (p) => p.isSerialized !== false && p.isActive !== false
-  );
+  // Filter products to active SKUs eligible for router onboarding (first receipt marks isSerialized=true)
+  const activeProducts = products.filter((p) => p.isActive !== false);
 
   function updateField<K extends keyof RouterRegistrationFormValues>(
     field: K,
@@ -108,7 +106,7 @@ export function RouterForm({
       nextErrors.serialNumber = "الرقم التسلسلي يجب أن يتكون من 3 أحرف على الأقل.";
     }
 
-    if (!values.productId || !serializedProducts.some((p) => p.id === values.productId)) {
+    if (!values.productId || !activeProducts.some((p) => p.id === values.productId)) {
       nextErrors.productId = "يرجى اختيار موديل الراوتر من الكتالوج.";
     }
 
@@ -249,7 +247,7 @@ export function RouterForm({
             className={INPUT_CLASS}
           >
             <option value="">اختر الموديل من الكتالوج</option>
-            {serializedProducts.map((product) => (
+            {activeProducts.map((product) => (
               <option key={product.id} value={product.id}>
                 {product.name} {product.model ? `(${product.model})` : ""}{" "}
                 {product.sku ? `— ${product.sku}` : ""}

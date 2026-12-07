@@ -35,6 +35,9 @@ pnpm-debug.log*
 
 # Test coverage
 coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/web/playwright/.auth/
 
 #Markdown
 Markdown/

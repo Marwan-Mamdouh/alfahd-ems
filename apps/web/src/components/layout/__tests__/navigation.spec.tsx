@@ -74,18 +74,14 @@ describe("Production Navigation & Layout (#88)", () => {
 
     expect(screen.getByRole("link", { name: "الحضور" }).getAttribute("href")).toBe("/attendance");
     expect(screen.getByRole("link", { name: "المخازن" }).getAttribute("href")).toBe("/warehouses");
+    expect(screen.getByRole("link", { name: "المخزون" }).getAttribute("href")).toBe("/inventory");
+    expect(screen.getByRole("link", { name: "الراوترات" }).getAttribute("href")).toBe("/routers");
     expect(screen.getByRole("link", { name: "عناوين IP" }).getAttribute("href")).toBe(
       "/ip-management"
     );
-
-    // Unfinished supply modules remain disabled comingSoon spans, not live links
-    expect(screen.queryByRole("link", { name: "المخزون" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "الراوترات" })).toBeNull();
-    expect(screen.getByText("المخزون").closest("[aria-disabled='true']")).not.toBeNull();
-    expect(screen.getByText("الراوترات").closest("[aria-disabled='true']")).not.toBeNull();
   });
 
-  it("shows only IP management as live link for TECHNICIAN and keeps inventory/routers gated", () => {
+  it("shows live IP management, inventory, and routers links for TECHNICIAN", () => {
     setUserRole(Role.TECHNICIAN);
     mockNavigation.pathname = "/ip-management";
 
@@ -97,8 +93,8 @@ describe("Production Navigation & Layout (#88)", () => {
     expect(screen.queryByRole("link", { name: "الموظفون" })).toBeNull();
     expect(screen.queryByRole("link", { name: "الحضور" })).toBeNull();
     expect(screen.queryByText("المخازن")).toBeNull();
-    expect(screen.getByText("المخزون")).toBeDefined();
-    expect(screen.getByText("الراوترات")).toBeDefined();
+    expect(screen.getByRole("link", { name: "المخزون" }).getAttribute("href")).toBe("/inventory");
+    expect(screen.getByRole("link", { name: "الراوترات" }).getAttribute("href")).toBe("/routers");
   });
 
   it("denies IP management and HR routes in sidebar for WAREHOUSE_STAFF and CS", () => {
@@ -128,7 +124,7 @@ describe("Production Navigation & Layout (#88)", () => {
 
   it("computes default live route per role", () => {
     expect(getDefaultRouteForRole(Role.ADMIN)).toBe("/dashboard");
-    expect(getDefaultRouteForRole(Role.TECHNICIAN)).toBe("/ip-management");
+    expect(getDefaultRouteForRole(Role.TECHNICIAN)).toBe("/inventory");
     expect(getDefaultRouteForRole(Role.WAREHOUSE_STAFF)).toBe("/warehouses");
     expect(getDefaultRouteForRole(Role.CS)).toBe("/warehouses");
     expect(getDefaultRouteForRole(undefined)).toBeNull();
