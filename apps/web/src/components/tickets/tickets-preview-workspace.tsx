@@ -1,0 +1,494 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Plus, Ticket } from "lucide-react";
+import { Role, TicketStatus, TicketType } from "@alfahd/types";
+import { PageHeader } from "@/components/shared/page-header/page-header";
+import { Button } from "@/components/ui/button";
+import type {
+  AssignTicketInput,
+  CancelTicketInput,
+  CreateTicketFormValues,
+  RateTicketInput,
+  Remote,
+  TicketDetailModel,
+  TicketFilter,
+  TicketRow,
+} from "@/phase3-proposal/contracts";
+import {
+  PREVIEW_CUSTOMERS,
+  PREVIEW_TECHNICIANS,
+  PREVIEW_TICKETS,
+} from "@/phase3-proposal/fixtures";
+import { getProposedTicketCapabilities } from "@/phase3-proposal/permissions-proposal";
+import {
+  TicketAssignDialog,
+  TicketCancelDialog,
+  TicketPhotoUploadDialog,
+  TicketRatingDialog,
+} from "./ticket-action-dialogs";
+import { TicketDetail } from "./ticket-detail";
+import { TicketFilters } from "./ticket-filters";
+import { TicketForm } from "./ticket-form";
+import { TicketTable } from "./ticket-table";
+
+type PreviewMode = "ready" | "loading" | "empty" | "error";
+
+export function TicketsPreviewWorkspace() {
+  const [tickets, setTickets] = useState<TicketDetailModel[]>([...PREVIEW_TICKETS]);
+  const [filter, setFilter] = useState<TicketFilter>({});
+  const [page, setPage] = useState(1);
+  const [previewRole, setPreviewRole] = useState<Role>(Role.ADMIN);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("ready");
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<TicketRow | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<TicketRow | null>(null);
+  const [rateTarget, setRateTarget] = useState<TicketRow | null>(null);
+  const [photoTarget, setPhotoTarget] = useState<TicketRow | null>(null);
+
+  const capabilities = useMemo(() => getProposedTicketCapabilities(previewRole), [previewRole]);
+
+  const filteredTickets = useMemo(() => {
+    const query = filter.search?.trim().toLowerCase();
+    return tickets.filter((ticket) => {
+      if (filter.status && ticket.status !== filter.status) return false;
+      if (filter.type && ticket.type !== filter.type) return false;
+      if (filter.priority && ticket.priority !== filter.priority) return false;
+      if (
+        filter.assignedTechnicianId &&
+        ticket.assignedTechnician?.id !== filter.assignedTechnicianId
+      ) {
+        return false;
+      }
+      if (query) {
+        const matches =
+          ticket.ticketNumber.toLowerCase().includes(query) ||
+          ticket.customer.name.toLowerCase().includes(query) ||
+          ticket.customer.phone.toLowerCase().includes(query) ||
+          ticket.description.toLowerCase().includes(query);
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [tickets, filter]);
+
+  const pageSize = 10;
+  const pagedItems = filteredTickets.slice((page - 1) * pageSize, page * pageSize);
+
+  const tableRemote: Remote<{
+    items: readonly TicketRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> =
+    previewMode === "loading"
+      ? { kind: "loading" }
+      : previewMode === "error"
+        ? {
+            kind: "error",
+            message: "تعذر الاتصال بواجهة التذاكر (معاينة حالة الخطأ).",
+            retry: () => setPreviewMode("ready"),
+          }
+        : previewMode === "empty" || filteredTickets.length === 0
+          ? { kind: "empty" }
+          : {
+              kind: "ready",
+              value: {
+                items: pagedItems,
+                total: filteredTickets.length,
+                page,
+                pageSize,
+              },
+            };
+
+  const selectedTicket = useMemo(
+    () => tickets.find((t) => t.id === selectedTicketId) ?? null,
+    [tickets, selectedTicketId]
+  );
+
+  const handleCreateTicket = async (values: CreateTicketFormValues) => {
+    const customer = PREVIEW_CUSTOMERS.find((c) => c.id === values.customerId);
+    if (!customer) return;
+
+    const now = new Date().toISOString();
+    const nextNum = `TCK-20261208-${String(tickets.length + 1).padStart(4, "0")}`;
+    const created: TicketDetailModel = {
+      id: `tck-${Date.now()}`,
+      ticketNumber: nextNum,
+      customerId: customer.id,
+      customer,
+      type: values.type,
+      priority: values.priority,
+      status: TicketStatus.PENDING,
+      description: values.description,
+      assignedTechnician: null,
+      assignedRouter: null,
+      assignedIp: null,
+      assignedAt: null,
+      startedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      cancellationReason: null,
+      cancelledBy: null,
+      customerRating: null,
+      ratingFeedback: null,
+      ratedBy: null,
+      ratedAt: null,
+      createdBy: { id: "preview-user", name: "مستخدم المعاينة" },
+      createdAt: now,
+      updatedAt: now,
+      photosCount: 0,
+      photos: [],
+      history: [],
+    };
+    setTickets((prev) => [created, ...prev]);
+    setIsCreateOpen(false);
+    setPreviewMode("ready");
+  };
+
+  const handleAssign = async (input: AssignTicketInput) => {
+    if (!assignTarget) return;
+    const tech = PREVIEW_TECHNICIANS.find((t) => t.id === input.technicianId);
+    if (!tech) return;
+    const now = new Date().toISOString();
+
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === assignTarget.id
+          ? {
+              ...t,
+              status: TicketStatus.ASSIGNED,
+              assignedTechnician: { id: tech.id, name: tech.name },
+              assignedAt: now,
+              updatedAt: now,
+              history: [
+                ...t.history,
+                {
+                  id: `hist-${Date.now()}`,
+                  ticketId: t.id,
+                  fromStatus: t.status,
+                  toStatus: TicketStatus.ASSIGNED,
+                  changedBy: { id: "preview-user", name: "مستخدم المعاينة" },
+                  reason: input.notes ?? null,
+                  createdAt: now,
+                },
+              ],
+            }
+          : t
+      )
+    );
+    setAssignTarget(null);
+  };
+
+  const handleCancel = async (input: CancelTicketInput) => {
+    if (!cancelTarget) return;
+    const now = new Date().toISOString();
+
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === cancelTarget.id
+          ? {
+              ...t,
+              status: TicketStatus.CANCELLED,
+              cancelledAt: now,
+              cancellationReason: input.reason,
+              cancelledBy: { id: "preview-user", name: "مستخدم المعاينة" },
+              updatedAt: now,
+              history: [
+                ...t.history,
+                {
+                  id: `hist-${Date.now()}`,
+                  ticketId: t.id,
+                  fromStatus: t.status,
+                  toStatus: TicketStatus.CANCELLED,
+                  changedBy: { id: "preview-user", name: "مستخدم المعاينة" },
+                  reason: input.reason,
+                  createdAt: now,
+                },
+              ],
+            }
+          : t
+      )
+    );
+    setCancelTarget(null);
+  };
+
+  const handleRate = async (input: RateTicketInput) => {
+    if (!rateTarget) return;
+    const now = new Date().toISOString();
+
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === rateTarget.id
+          ? {
+              ...t,
+              customerRating: input.rating,
+              ratingFeedback: input.feedback ?? null,
+              ratedBy: { id: "preview-user", name: "مستخدم المعاينة" },
+              ratedAt: now,
+              updatedAt: now,
+            }
+          : t
+      )
+    );
+    setRateTarget(null);
+  };
+
+  const handleUploadPhoto = async (file: File) => {
+    if (!photoTarget) return;
+    const now = new Date().toISOString();
+
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === photoTarget.id
+          ? {
+              ...t,
+              photosCount: t.photos.length + 1,
+              photos: [
+                ...t.photos,
+                {
+                  id: `photo-${Date.now()}`,
+                  ticketId: t.id,
+                  photoUrl:
+                    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><rect width='100%25' height='100%25' fill='%230d9488'/><text x='50%25' y='50%25' fill='white' font-size='14' dominant-baseline='middle' text-anchor='middle'>Preview Upload</text></svg>",
+                  mimeType: file.type,
+                  sizeBytes: file.size,
+                  uploadedBy: { id: "preview-user", name: "فني المعاينة" },
+                  createdAt: now,
+                },
+              ],
+            }
+          : t
+      )
+    );
+    setPhotoTarget(null);
+  };
+
+  const handleStartTicket = (ticket: TicketDetailModel) => {
+    const now = new Date().toISOString();
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === ticket.id
+          ? {
+              ...t,
+              status: TicketStatus.IN_PROGRESS,
+              startedAt: now,
+              updatedAt: now,
+              history: [
+                ...t.history,
+                {
+                  id: `hist-${Date.now()}`,
+                  ticketId: t.id,
+                  fromStatus: t.status,
+                  toStatus: TicketStatus.IN_PROGRESS,
+                  changedBy: { id: "preview-tech", name: "فني المعاينة" },
+                  reason: "وصول الفني لموقع العميل",
+                  createdAt: now,
+                },
+              ],
+            }
+          : t
+      )
+    );
+  };
+
+  const handleCompleteTicket = (ticket: TicketDetailModel) => {
+    if (ticket.type === TicketType.INSTALLATION && ticket.photos.length === 0) return;
+    const now = new Date().toISOString();
+    setTickets((prev) =>
+      prev.map((t) =>
+        t.id === ticket.id
+          ? {
+              ...t,
+              status: TicketStatus.COMPLETED,
+              completedAt: now,
+              updatedAt: now,
+              history: [
+                ...t.history,
+                {
+                  id: `hist-${Date.now()}`,
+                  ticketId: t.id,
+                  fromStatus: t.status,
+                  toStatus: TicketStatus.COMPLETED,
+                  changedBy: { id: "preview-tech", name: "فني المعاينة" },
+                  reason: "إغلاق التذكرة",
+                  createdAt: now,
+                },
+              ],
+            }
+          : t
+      )
+    );
+  };
+
+  return (
+    <div className="space-y-6" dir="rtl" data-testid="tickets-preview-workspace">
+      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            <strong>معاينة المرحلة الثالثة (M3a Tickets — بيانات تجريبية معزولة):</strong> هذه
+            الواجهة غير متصلة بالخادم وتعمل بعقود أولية قيد المراجعة.
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="preview-role-select" className="font-semibold">
+              محاكاة الدور:
+            </label>
+            <select
+              id="preview-role-select"
+              value={previewRole}
+              onChange={(e) => setPreviewRole(e.target.value as Role)}
+              className="h-8 rounded-lg border border-amber-300 bg-background px-2 text-xs"
+            >
+              <option value={Role.ADMIN}>مدير النظام (ADMIN)</option>
+              <option value={Role.CS}>خدمة العملاء (CS)</option>
+              <option value={Role.TECHNICIAN}>فني (TECHNICIAN)</option>
+            </select>
+
+            <label htmlFor="preview-state-select" className="font-semibold">
+              الحالة:
+            </label>
+            <select
+              id="preview-state-select"
+              value={previewMode}
+              onChange={(e) => setPreviewMode(e.target.value as PreviewMode)}
+              className="h-8 rounded-lg border border-amber-300 bg-background px-2 text-xs"
+            >
+              <option value="ready">بيانات جاهزة</option>
+              <option value="loading">جارٍ التحميل</option>
+              <option value="empty">فارغة</option>
+              <option value="error">خطأ</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {selectedTicket ? (
+        <TicketDetail
+          data={{ kind: "ready", value: selectedTicket }}
+          capabilities={capabilities}
+          onBack={() => setSelectedTicketId(null)}
+          onAssign={(t) => setAssignTarget(t)}
+          onStart={handleStartTicket}
+          onComplete={handleCompleteTicket}
+          onCancel={(t) => setCancelTarget(t)}
+          onUploadPhoto={(t) => setPhotoTarget(t)}
+          onRate={(t) => setRateTarget(t)}
+        />
+      ) : (
+        <>
+          <PageHeader
+            title="إدارة التذاكر الميدانية (معاينة M3a)"
+            description="عرض التذاكر، البحث والفلترة، التعيين اليدوي، سجل الحالات، وإثباتات الإغلاق."
+            action={
+              capabilities.create && (
+                <Button
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                  className="bg-teal-600 text-white hover:bg-teal-700"
+                  data-testid="ticket-create-open-btn"
+                >
+                  <Plus className="me-1.5 size-4" aria-hidden="true" />
+                  تذكرة جديدة
+                </Button>
+              )
+            }
+          />
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>إجمالي التذاكر</span>
+                <Ticket className="size-4" aria-hidden="true" />
+              </div>
+              <p className="mt-2 text-2xl font-bold">{tickets.length}</p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <p className="text-xs text-amber-700 dark:text-amber-400">قيد الانتظار</p>
+              <p className="mt-2 text-2xl font-bold">
+                {tickets.filter((t) => t.status === TicketStatus.PENDING).length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <p className="text-xs text-indigo-700 dark:text-indigo-400">قيد التنفيذ</p>
+              <p className="mt-2 text-2xl font-bold">
+                {tickets.filter((t) => t.status === TicketStatus.IN_PROGRESS).length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <p className="text-xs text-emerald-700 dark:text-emerald-400">مكتملة</p>
+              <p className="mt-2 text-2xl font-bold">
+                {tickets.filter((t) => t.status === TicketStatus.COMPLETED).length}
+              </p>
+            </div>
+          </div>
+
+          <TicketFilters
+            filter={filter}
+            technicians={PREVIEW_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+            onFilterChange={(next) => {
+              setFilter(next);
+              setPage(1);
+            }}
+            onReset={() => {
+              setFilter({});
+              setPage(1);
+            }}
+          />
+
+          <TicketTable
+            data={tableRemote}
+            capabilities={capabilities}
+            onPageChange={setPage}
+            onViewDetail={(row) => setSelectedTicketId(row.id)}
+            onAssign={(row) => setAssignTarget(row)}
+            onCancel={(row) => setCancelTarget(row)}
+            onRate={(row) => setRateTarget(row)}
+          />
+        </>
+      )}
+
+      <TicketForm
+        isOpen={isCreateOpen}
+        customers={PREVIEW_CUSTOMERS}
+        onClose={() => setIsCreateOpen(false)}
+        onSubmit={handleCreateTicket}
+      />
+
+      <TicketAssignDialog
+        key={`assign-${assignTarget?.id ?? "none"}-${Boolean(assignTarget)}`}
+        isOpen={Boolean(assignTarget)}
+        ticket={assignTarget}
+        technicians={PREVIEW_TECHNICIANS}
+        onClose={() => setAssignTarget(null)}
+        onConfirm={handleAssign}
+      />
+
+      <TicketCancelDialog
+        key={`cancel-${cancelTarget?.id ?? "none"}-${Boolean(cancelTarget)}`}
+        isOpen={Boolean(cancelTarget)}
+        ticket={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={handleCancel}
+      />
+
+      <TicketRatingDialog
+        key={`rate-${rateTarget?.id ?? "none"}-${Boolean(rateTarget)}`}
+        isOpen={Boolean(rateTarget)}
+        ticket={rateTarget}
+        onClose={() => setRateTarget(null)}
+        onConfirm={handleRate}
+      />
+
+      <TicketPhotoUploadDialog
+        key={`photo-${photoTarget?.id ?? "none"}-${Boolean(photoTarget)}`}
+        isOpen={Boolean(photoTarget)}
+        ticket={photoTarget}
+        onClose={() => setPhotoTarget(null)}
+        onUpload={handleUploadPhoto}
+      />
+    </div>
+  );
+}
