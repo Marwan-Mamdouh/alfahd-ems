@@ -42,7 +42,7 @@
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "drizzle-orm": "^0.45.2",
-    "exceljs": "^4.4.0",
+    "exceljs": "npm:@xlvane/exceljs@^1",
     "ioredis": "^6.1.0",
     "nestjs-pino": "^5.3.2",
     "nodemailer": "^10.6.1",
