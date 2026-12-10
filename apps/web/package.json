@@ -46,7 +46,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "eslint-config-prettier": "^10.1.9",
-    "exceljs": "^4.4.0",
+    "exceljs": "npm:@xlvane/exceljs@^1",
     "jsdom": "^31.0.1",
     "prettier": "^3.10.1",
     "tailwindcss": "^4",
