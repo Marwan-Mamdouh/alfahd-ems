@@ -34,6 +34,7 @@ Distinguish three categories:
 | Single photo URL string on `tickets` row | Normalized **`ticket_photos`** one-to-many relationship supporting multiple photos. | Field technicians must be able to upload multiple completion proof photos (e.g. router backplate, optical fiber power meter, outdoor cable entry). |
 | Photo upload is optional for all tickets | **`INSTALLATION` tickets cannot reach `COMPLETED` with zero photos** (`400 Bad Request`). For maintenance/complaint, photos are optional. | Enforces SOW §2.1.12 proof-of-work invariant across all caller paths via a centralized service guard. |
 | Router, IP, and ticket updates on close run separately | **Single caller-owned database transaction (`tx`)**: closing an `INSTALLATION` ticket updates ticket status, marks router `INSTALLED_AT_CUSTOMER` with customer custody handoff, and marks IP address `RESERVED`. | Atomicity invariant: if any step fails (e.g. router is damaged or IP is already reserved), the entire operation rolls back cleanly. |
+| IP reserved only at ticket close (amended 2026-12-11) | **IP is reserved earlier, by the technician, via idempotent `POST /tickets/:id/allocate-ip`** (see §7.1). Close binds the customer to that reservation; CS/Admin cancellation auto-releases it. | M2b contract §7.3 deferred automatic technician allocation to the ticket milestone. One reservation per installation ticket, no human approval queue. |
 | Ticket assignment includes automated workload balancing | Auto-balancing belongs to **M3b (Morning Batch)**. M3a implements **manual assignment** by `CS` / `ADMIN`. | Strict milestone phasing per `PLAN.md` §3 M3a/M3b. |
 
 ---
@@ -214,9 +215,11 @@ export const ticketStatusHistory = pgTable(
 | `PENDING` | `CANCELLED` | `ADMIN`, `CS` | Requires mandatory non-blank `reason`. Sets `cancelledAt = now()`, `cancelledBy = currentUser.id`. |
 | `ASSIGNED` | `IN_PROGRESS` | `TECHNICIAN`, `ADMIN` | Technician marks arrival at customer site. Sets `startedAt = now()`. Technician ownership guard enforced. |
 | `ASSIGNED` | `PENDING` | `ADMIN`, `CS` | Unassigns technician. Clears `assignedTechnicianId` and `assignedAt`. |
-| `ASSIGNED` | `CANCELLED` | `ADMIN`, `CS` | Requires mandatory non-blank `reason`. Releases reserved hardware/IP if assigned. |
+| `ASSIGNED` | `ASSIGNED` (reassign) | `ADMIN`, `CS` | Amended 2026-12-11. Replaces `assignedTechnicianId`; history row records old and new technician; notifies both (see `push-payload` card). |
+| `IN_PROGRESS` | `ASSIGNED` (reassign) | `ADMIN`, `CS` | Amended 2026-12-11. Moves to the new technician as `ASSIGNED` (must be started again); `startedAt` cleared; any allocated IP stays on the ticket; notifies both technicians. Blocked once `COMPLETED`/`CANCELLED`. |
+| `ASSIGNED` | `CANCELLED` | `ADMIN`, `CS` | Requires mandatory non-blank `reason`. If an IP was allocated, releases it to `FREE` (`ip_history` `RELEASE`) in the same transaction. |
 | `IN_PROGRESS` | `COMPLETED` | `TECHNICIAN`, `ADMIN` | Sets `completedAt = now()`. **If INSTALLATION:** requires $\ge 1$ completion photo + atomic router & IP handoff in shared `tx`. |
-| `IN_PROGRESS` | `CANCELLED` | `ADMIN`, `CS` | Requires mandatory non-blank `reason`. Releases reserved hardware/IP. |
+| `IN_PROGRESS` | `CANCELLED` | `ADMIN`, `CS` | Requires mandatory non-blank `reason`. If an IP was allocated, releases it to `FREE` (`ip_history` `RELEASE`) in the same transaction. The router stays in the technician's custody. |
 | `COMPLETED` | *None* | — | **Terminal state.** No transitions allowed (`400 Bad Request`). |
 | `CANCELLED` | *None* | — | **Terminal state.** No transitions allowed (`400 Bad Request`). |
 
@@ -225,6 +228,7 @@ export const ticketStatusHistory = pgTable(
 2. **Technician Ownership Guard**: A `TECHNICIAN` can only transition tickets where `assignedTechnicianId === currentUser.userId`. Attempting to start or complete another technician's ticket returns `403 Forbidden`.
 3. **Mandatory Audit Logging**: Every status transition appends a record to `ticket_status_history` capturing `fromStatus`, `toStatus`, `changedBy`, `reason`, and `createdAt` in the exact same database transaction.
 4. **Ticket Identifier Generation**: Formatted as `TCK-YYYYMMDD-XXXX` (e.g. `TCK-20261105-0001`), generated deterministically using a date-prefixed collision-free sequence or transaction lock.
+5. **Default Priority by Ticket Type**: All four `TICKET_TYPES` are retained (`INSTALLATION`, `TECHNICAL_ISSUE`, `COMPLAINT`, `MAINTENANCE`). When `priority` is omitted on `POST /tickets`, outage types (`TECHNICAL_ISSUE`, `MAINTENANCE`) default to `HIGH`; `INSTALLATION` and `COMPLAINT` default to `MEDIUM`.
 
 ---
 
@@ -279,7 +283,22 @@ export type NewTicketPhoto = typeof ticketPhotos.$inferInsert;
 
 ## 7. Transactional Close-Time Integration with M2b (Supply Chain)
 
-When an **`INSTALLATION`** ticket transitions to `COMPLETED`, hardware and IP assignments commit in the exact same database transaction:
+### 7.1 IP allocation (amended 2026-12-11)
+
+`POST /tickets/:id/allocate-ip` (`TECHNICIAN` only; ticket must be `INSTALLATION`, `IN_PROGRESS`, and assigned to the caller):
+
+- Selects one non-archived `FREE` address, marks it `RESERVED` and stores it in `tickets.assigned_ip_id`, atomically (row lock / `FOR UPDATE SKIP LOCKED`).
+- Idempotent: repeating the call returns the same reservation and consumes no further address.
+- Pool exhausted → `409` with code `IP_POOL_EXHAUSTED`. Technicians can never release an IP.
+- On cancellation by CS/Admin the IP returns to `FREE` in the same transaction.
+
+### 7.2 Router selection
+
+The technician supplies `routerId` in the `complete` request. The server verifies the router is `ASSIGNED_TO_TECHNICIAN` with active `TECHNICIAN` custody held by the ticket's technician, then writes `tickets.assigned_router_id` at close.
+
+### 7.3 Close transaction
+
+When an **`INSTALLATION`** ticket transitions to `COMPLETED` (requires an allocated IP and `routerId`), hardware and customer binding commit in the exact same database transaction:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -290,18 +309,20 @@ When an **`INSTALLATION`** ticket transitions to `COMPLETED`, hardware and IP as
 │ 3. routers.transition (via RoutersService with tx):                    │
 │    - Status: INSTALLED_AT_CUSTOMER                                     │
 │    - Close active technician custody: releasedAt = now()               │
-│    - Open customer custody: holderType = 'CUSTOMER', notes = ticketNum │
+│    - Open customer custody: holderType = 'CUSTOMER',                   │
+│      router_assignments.customer_id = ticket.customerId (bare UUID,    │
+│      no FK until M4a), notes = ticketNum                               │
 │    - Clear physical warehouse location: warehouseId = null             │
-│ 4. ip_addresses.reserve (via IpService with tx):                       │
-│    - Status remains/becomes: RESERVED                                  │
-│    - Record customer/ticket linkage in notes or audit metadata         │
-│    - ip_history.insert: action = 'RESERVE', toStatus = 'RESERVED'      │
+│ 4. ip_addresses (already RESERVED by allocate-ip, via IpService + tx): │
+│    - Verify reservation belongs to this ticket                         │
+│    - Set customer_id = ticket.customerId                               │
+│    - ip_history.insert: UPDATE_METADATA with ticket/customer linkage   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Seam Implementation Rules:
 1. `RoutersService.transition(id, dto, { tx, actorId })`: Accepts the caller-owned transaction `tx`. If the router is not in `ASSIGNED_TO_TECHNICIAN` status or is physically damaged, it throws an error and rolls back the entire ticket completion transaction.
-2. `IpService.reserve(id, dto, { tx, actorId })`: Validates that the IP is eligible and commits the reservation under `tx`.
+2. `IpService` (with `tx`): `allocateForTicket()` performs the FREE→RESERVED allocation (§7.1); `bindCustomer()` links the customer at close; `release()` is used on cancellation. All accept a caller-owned `tx`.
 3. If either the router or IP operation fails, the ticket remains in `IN_PROGRESS` status with zero orphaned mutations.
 
 ---
@@ -338,11 +359,12 @@ Guards: `JwtAuthGuard`, `RolesGuard`
 | `POST` | `/tickets` | Create a new service ticket | `ADMIN`, `CS` | `201 Created` | `400`, `401`, `403` |
 | `GET` | `/tickets` | List tickets with filters & pagination | `ADMIN`, `CS`, `TECHNICIAN` | `200 OK` | `400`, `401`, `403` |
 | `GET` | `/tickets/:id` | Get ticket details, history & photos | `ADMIN`, `CS`, `TECHNICIAN` | `200 OK` | `400`, `401`, `403`, `404` |
-| `POST` | `/tickets/:id/assign` | Manually assign technician | `ADMIN`, `CS` | `200 OK` | `400`, `401`, `403`, `404`, `409` |
+| `POST` | `/tickets/:id/assign` | Manually assign or reassign technician (`PENDING`/`ASSIGNED`/`IN_PROGRESS`; see §5.3) | `ADMIN`, `CS` | `200 OK` | `400`, `401`, `403`, `404`, `409` |
 | `POST` | `/tickets/:id/start` | Technician marks arrival / starts work | `TECHNICIAN`, `ADMIN` | `200 OK` | `400`, `401`, `403`, `404` |
 | `POST` | `/tickets/:id/complete` | Complete ticket (validates photos & M2b) | `TECHNICIAN`, `ADMIN` | `200 OK` | `400`, `401`, `403`, `404` |
 | `POST` | `/tickets/:id/cancel` | Cancel ticket with mandatory reason | `ADMIN`, `CS` | `200 OK` | `400`, `401`, `403`, `404` |
 | `POST` | `/tickets/:id/photos` | Upload completion proof photo | `TECHNICIAN`, `ADMIN` | `201 Created` | `400`, `401`, `403`, `404` |
+| `POST` | `/tickets/:id/allocate-ip` | Idempotently reserve one FREE IP for an installation ticket (§7.1) | `TECHNICIAN` | `200 OK` | `400`, `401`, `403`, `404`, `409` |
 | `POST` | `/tickets/:id/rating` | Record customer satisfaction rating (1-5) | `ADMIN`, `CS` | `200 OK` | `400`, `401`, `403`, `404` |
 
 *Note for `TECHNICIAN`: `GET /tickets` automatically scopes results to tickets where `assignedTechnicianId === currentUser.userId` unless called by an Admin or CS.*
@@ -427,5 +449,11 @@ The following concrete technical points are frozen for implementation:
    - `assigned_router_id` (nullable UUID referencing `routers.id`) and `assigned_ip_id` (nullable UUID referencing `ip_addresses.id`) are stored on the `tickets` table upon assignment, allowing atomic verification and locking during closure.
 4. **Photo Storage Provider**:
    - Reuses `StorageService` (`StorageModule`) supporting Cloudinary and local disk / in-memory test mocks. Photos are uploaded via `multipart/form-data` with a 5MB limit and JPEG/PNG MIME validation.
-5. **IP Pool Allocation Status**:
-   - IP status on ticket completion is confirmed as `RESERVED` with customer identification recorded in audit history (`action: 'RESERVE'`).
+5. **IP Pool Allocation Status** (amended 2026-12-11):
+   - The IP is `RESERVED` at `allocate-ip` (`action: 'RESERVE'`), bound to the customer at close (`UPDATE_METADATA`), and released to `FREE` on cancellation (`action: 'RELEASE'`).
+6. **Router custody schema**: `router_assignments` gains a bare nullable `customer_id` UUID (no FK until M4a), added by the M3a migration and merged by WS-P.
+7. **Router selection**: supplied by the technician at `complete`, validated server-side (§7.2).
+8. **Reassignment**: allowed from `ASSIGNED` and `IN_PROGRESS` (§5.3); both technicians notified.
+9. **Pushes**: reassignment and urgent-assignment pushes follow the `push-payload` card (WS-D).
+10. **Assignment model**: assignment of pending tickets by the morning batch or intraday flow is suggest-then-confirm only (see ADR 0001); M3a's manual assign is the confirmation path.
+11. **Default priority**: `TECHNICAL_ISSUE` and `MAINTENANCE` default to `HIGH` when `priority` is omitted on creation; `INSTALLATION` and `COMPLAINT` default to `MEDIUM`.

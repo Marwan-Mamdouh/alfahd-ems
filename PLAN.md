@@ -216,10 +216,10 @@ _Lanes (other backend developer, Wave 4):_ Starts after the router-transition ca
 
 **Definition of done:**
 
-- Types `INSTALLATION | TECHNICAL_ISSUE | COMPLAINT | MAINTENANCE`; priority `LOW | MEDIUM | HIGH | URGENT`; status `PENDING → ASSIGNED → IN_PROGRESS → COMPLETED | CANCELLED`. Skipping a step → 400.
+- Types `INSTALLATION | TECHNICAL_ISSUE | COMPLAINT | MAINTENANCE`; priority `LOW | MEDIUM | HIGH | URGENT` (default `HIGH` when omitted for outage types `TECHNICAL_ISSUE` / `MAINTENANCE`, `MEDIUM` for `INSTALLATION` / `COMPLAINT`); status `PENDING → ASSIGNED → IN_PROGRESS → COMPLETED | CANCELLED`. Skipping a step → 400.
 - Installation ticket cannot reach `COMPLETED` with zero photos → 400; for maintenance/complaint the photo is optional. One shared validation path, not per-endpoint copies.
 - Every status change writes a `ticket_status_history` row (actor, timestamp).
-- On installation close: router → `INSTALLED_AT_CUSTOMER` (with its assignment-row handoff) and IP → `ASSIGNED`, **in the same transaction** as the ticket update.
+- On installation close: router → `INSTALLED_AT_CUSTOMER` (with its assignment-row handoff, `router_assignments.customer_id` set) and the ticket's already-reserved IP is bound to the customer (IP statuses are `FREE | RESERVED` only; allocation is the technician's idempotent `POST /tickets/:id/allocate-ip`; cancellation releases it), **in the same transaction** as the ticket update. See `docs/contracts/m3a-ticket-core-implementation.md` §7.
 - CS can cancel at any status with a reason; history retained and reportable.
 - Rating 1–5, entered by CS after closure.
 
@@ -251,6 +251,12 @@ _Wave 4. Paired session first (Marwan + other backend developer) for the algorit
 - Manual assign/reassign works at any time and any ticket status; reassignment notifies both the original technician (if any) and the new one.
 - The schedule comes from config (OI-05), commented as provisional.
 - Tickets that cannot be placed stay `PENDING`.
+- **Locked 2026-12-11 (updated for installation equity, configurable weekday schedule, and redistribution):**
+  - **4-rule ordered morning batch objective:** (1) **Eligibility** (`ACTIVE`, not `ON_LEAVE`, under `dailyCap` — check-in not required because batch runs while technicians are at warehouses), (2) **Monthly installation equity** (assign `INSTALLATION` tickets to eligible technicians with the fewest `COMPLETED` installations in the current calendar month + in-batch installations; equal weight per install; bonus/payroll calculation out of scope), (3) **Overall load balance** (minimize maximum `ASSIGNED` + `IN_PROGRESS` + in-batch count), (4) **Proximity clustering** (break ties by shortest Haversine distance to the technician's running cluster centroid, seeded at assigned warehouse and updated as tickets are added to their cluster; tickets without customer GPS remain unplaced for CS).
+  - **Weekdays-only configurable schedule (`system_settings`):** admin configures batch time, weekday mask, enabled flag, `dailyCap` (default `8`, provisional), and `loadPenaltyKm` (default `3`, provisional) from a web settings page. Changes are audited and re-upsert the BullMQ `upsertJobScheduler` (`tz: Africa/Cairo`). Assigns open `PENDING` tickets created yesterday or earlier still unclosed, plus a manual CS/Admin trigger.
+  - **Tables & audit trail:** `assignment_batches` / `assignment_suggestions` (states `PROPOSED | CONFIRMED | REJECTED | SUPERSEDED`; no timeout expiry; manual assign or cancel supersedes open suggestion). Each batch run snapshots every technician's monthly completed installation count at run time; CS/Admin overrides require a reason.
+  - **Intraday suggestion** (ticket created in work hours, `WORK_HOURS_START/END` env, provisional): suggest the eligible technician (`ACTIVE`, **checked in today**, under cap) with the lowest composite score `distanceKm + activeLoad * LOAD_PENALTY_KM` (default `3` km/ticket), using last live ping (≤180 s, warehouse fallback). Suggest only; CS confirms (ADR 0001). No customer GPS, no eligible technician, or outside work hours → stays `PENDING`. Ships after M3c ping ingestion, behind a feature flag.
+  - **Bulk technician redistribution:** when CS/Admin marks a technician `ON_LEAVE` / unavailable during the day, the system previews suggestions for their open tickets (`ASSIGNED` / `IN_PROGRESS`) across checked-in eligible replacements; CS confirms, transitioning `IN_PROGRESS` back to `ASSIGNED` and notifying both technicians.
 
 **Bad shape — reject if:**
 
@@ -416,7 +422,10 @@ _Lanes (all hands):_ Serial by design — the E2E suite, load validation and the
 | `ip_addresses` / `ip_history`                              | M2b        | —                                                                 | M4a (`customer_id`) |
 | `customers`                                                | M3a (stub) | M4a (full)                                                        | —                   |
 | `tickets` / `ticket_status_history` / `ticket_photos`      | M3a        | —                                                                 | M4a (`customer_id`) |
+| `assignment_batches` / `assignment_suggestions`            | M3b        | —                                                                 | —                   |
+| `system_settings`                                          | M3b        | M4b (extended config endpoints)                                   | —                   |
 | `technician_locations` / `ticket_routes` / `device_tokens` | M3c        | —                                                                 | —                   |
+| `router_assignments.customer_id` (bare UUID, no FK)        | —          | M3a (column added; FK in M4a)                                     | M4a                 |
 | Report-job pipeline (BullMQ, no table)                     | M2a        | —                                                                 | —                   |
 | `report_jobs` (persistence)                                | M4b        | —                                                                 | —                   |
 
