@@ -31,3 +31,5 @@ Holder types remain WAREHOUSE, TECHNICIAN and CUSTOMER. The latest approved empt
 ## M2b customer installation gate
 
 The current M2b operation rejects `ASSIGNED_TO_TECHNICIAN` → `INSTALLED_AT_CUSTOMER` until a customer custody target can be passed and validated. This preserves the technician's custody and avoids creating a customer assignment without an identifiable target. The M3a close-time handoff remains required by the M3a contract; removing this gate requires that integration and its target validation, not merely adding a customer foreign key.
+
+**Amended 2026-12-11 (Phase 3 decisions):** `router_assignments` gains a bare nullable `customer_id` UUID (no FK until M4a). When `transition()` receives `INSTALLED_AT_CUSTOMER` it must (a) require a `customerId` target, (b) verify the router's open custody is `TECHNICIAN` for the ticket's technician, and (c) close that row and open a `CUSTOMER` row carrying `customer_id`, all inside the caller-owned `tx`. Warehouse location is cleared. Target validation for the customer is by the ticket service (application level) until M4a adds the FK.
