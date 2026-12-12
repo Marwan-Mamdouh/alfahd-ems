@@ -11,9 +11,10 @@
 ## Clarifications
 
 ### Session 2026-12-11
-- Q: How is check-in gating checked without overloading Postgres on every ping? → A: `AttendanceService.isCheckedIn(userId)` backed by a Redis key invalidated on `checkIn()` and `checkOut()`.
-- Q: How is online/offline status computed? → A: `isOnline = isCheckedIn && (now - lastUpdatedAt) <= GPS_OFFLINE_THRESHOLD_SEC` (default `180`s).
-- Q: How do local dev and CI run without Firebase credentials? → A: `PUSH_PROVIDER=fcm|noop` (`noop` allowed in dev/test; `fcm` + service account credentials required when `NODE_ENV=production`).
+- Q: How is check-in gating checked without overloading Postgres on every ping? → A: `AttendanceService.isCheckedIn(userId)` backed by a Redis key (`ClockService` + `APP_TIMEZONE`) updated/invalidated on `checkIn()`, `checkOut()`, and `override()`.
+- Q: How is online/offline status computed? → A: `isOnline = isCheckedIn && (now - lastUpdatedAt) <= GPS_OFFLINE_THRESHOLD_SEC` (default `180`s). Mobile client emits every `GPS_PING_INTERVAL_SEC` (provisional `30`s per OI-10).
+- Q: How do local dev and CI run without Firebase credentials? → A: `PUSH_PROVIDER=fcm|noop` (`noop` allowed in dev/test; `fcm` + `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` required when `PUSH_PROVIDER=fcm` or `NODE_ENV=production`).
+- Q: How does `ticket_routes` retention align with Constitution Principle IV? → A: Constitution v2.3.0 adds an explicit telemetry retention exception allowing scheduled BullMQ `DELETE` on `ticket_routes` older than `GPS_RETENTION_DAYS` (provisional `365`d / 1 year per OI-12).
 
 ---
 
@@ -23,6 +24,10 @@
 
 As a checked-in field technician, my device sends periodic GPS pings over an authenticated Socket.io connection using the Redis adapter so live positions and per-ticket routes are recorded securely across API instances.
 
+**Why this priority**: P1 foundational realtime backbone required for live dispatch visibility, route history, and M3b intraday scoring.
+
+**Independent Test**: Connect to `/tracking` with valid vs invalid JWTs, send `location:ping` while checked in vs not checked in (and after `AttendanceService.override()`), and verify `technician_locations`, `ticket_routes`, and `live-map:update` broadcasts.
+
 **Acceptance Scenarios**:
 1. **Given** a client connecting to `/tracking` without a valid JWT in handshake auth, **Then** the gateway immediately disconnects the socket.
 2. **Given** an authenticated `TECHNICIAN` sending `location:ping` with a spoofed `technicianId` in payload, **Then** the server ignores the payload ID and uses `socket.data.user.userId` exclusively.
@@ -31,14 +36,18 @@ As a checked-in field technician, my device sends periodic GPS pings over an aut
 
 ---
 
-### User Story 2 - Live Map Snapshot, Route History & 90-Day Retention Cleanup (Priority: P1)
+### User Story 2 - Live Map Snapshot, Route History & 365-Day Retention Cleanup (Priority: P1)
 
 As CS or Admin, I view all technicians' live online/offline locations and inspect the route trail of any ticket, while old route data is bounded by a retention cleanup job.
+
+**Why this priority**: P1 operational visibility and bounded telemetry storage (OI-12).
+
+**Independent Test**: Query `GET /tracking/live` and `GET /tracking/tickets/:id/route` across `ADMIN`/`CS` vs `TECHNICIAN` roles, and run the `tracking-cleanup` BullMQ job against rows older than `GPS_RETENTION_DAYS`.
 
 **Acceptance Scenarios**:
 1. **Given** `ADMIN` or `CS` calling `GET /tracking/live`, **Then** each technician entry includes `technicianId, name, lat, lng, activeTicketId, activeTicketNumber, isOnline, isCheckedIn, lastUpdatedAt`, where `isOnline` is false if the last ping is older than `GPS_OFFLINE_THRESHOLD_SEC` (180s) or the technician checked out.
 2. **Given** a `TECHNICIAN` trying to join the `live-map` WebSocket room or call `GET /tracking/live` or `GET /tracking/tickets/:id/route`, **Then** access is denied (`403` / `FORBIDDEN`).
-3. **Given** `ticket_routes` rows older than `GPS_RETENTION_DAYS` (provisional `90` days, OI-12), **When** the daily BullMQ `upsertJobScheduler` cleanup job executes, **Then** expired rows are deleted cleanly in batches.
+3. **Given** `ticket_routes` rows older than `GPS_RETENTION_DAYS` (provisional `365` days / 1 year, OI-12), **When** the daily BullMQ `upsertJobScheduler` cleanup job executes (under Constitution Principle IV's telemetry exception), **Then** expired rows are pruned cleanly in batches.
 
 ---
 
@@ -46,11 +55,46 @@ As CS or Admin, I view all technicians' live online/offline locations and inspec
 
 As a Technician, my Android device registers its FCM token idempotently so I receive background push notifications with deep links when my morning batch is confirmed, when an urgent ticket is assigned, or when a ticket is reassigned to/from me.
 
+**Why this priority**: P1 field communication channel consumed by M3a reassignments and M3b batch confirmations.
+
+**Independent Test**: Call `POST /notifications/device-tokens` and `DELETE /notifications/device-tokens/:deviceId`, verify upsert + soft-deactivation, enqueue >500 tokens, and verify FCM chunking and stale-token deactivation under mocked `firebase-admin` and `NoopPushProvider`.
+
 **Acceptance Scenarios**:
 1. **Given** an authenticated user calling `POST /notifications/device-tokens` twice with the same `(userId, deviceId)` and a rotated token, **Then** the existing `device_tokens` row is updated (`isActive = true`) with zero duplicate rows.
 2. **Given** `NotificationsService.enqueuePush(...)` called on batch confirmation, urgent assign, or reassignment, **Then** jobs are enqueued on the BullMQ `notifications` queue (never blocking the HTTP request thread).
 3. **Given** the notification worker running with `PUSH_PROVIDER=fcm` and `> 500` target tokens, **Then** it chunks calls to `sendEachForMulticast` at `<= 500` tokens per call and marks any token returning `messaging/registration-token-not-registered` or `messaging/invalid-registration-token` as `isActive = false`.
 4. **Given** `PUSH_PROVIDER=noop` in local dev/CI tests, **Then** the worker completes without external network calls and logs the notification payload.
+
+---
+
+### Edge Cases
+
+- An admin calls `AttendanceService.override()` to set `checkOutAt` or shift `workDate` for today: Redis check-in cache is invalidated/updated immediately so subsequent pings return `NOT_CHECKED_IN`.
+- `location:ping` carries out-of-range `lat`/`lng` or missing credentials: socket rejects/disconnects without database writes.
+- FCM multicast returns partial failures (`messaging/registration-token-not-registered` or `messaging/invalid-registration-token`): only failed tokens are deactivated (`isActive = false`), while valid deliveries succeed.
+
+---
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: System MUST authenticate `/tracking` Socket.io handshakes via JWT, derive `technicianId` solely from `socket.data.user.userId`, use `@socket.io/redis-adapter`, and gate `location:ping` via Redis-cached `AttendanceService.isCheckedIn()` (invalidated by `checkIn`, `checkOut`, and `override`).
+- **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=365`, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md).
+- **FR-003**: System MUST provide idempotent `POST /notifications/device-tokens` upsert, soft-deactivate `DELETE /notifications/device-tokens/:deviceId`, and BullMQ `notifications` worker (`PUSH_PROVIDER=fcm|noop`, chunked at `<= 500`, string `data` values) per [push-payload.md](../../docs/contracts/push-payload.md).
+
+### Key Entities
+
+- **Technician Location**: Latest coordinate snapshot per technician (`technician_locations`, upserted on valid ping).
+- **Ticket Route**: Append-only telemetry trail (`ticket_routes`, tagged with active `IN_PROGRESS` `ticketId`, subject to 365-day retention cleanup).
+- **Device Token**: Soft-deactivated FCM registration per `(userId, deviceId)`.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: 100% of unauthenticated handshakes and non-checked-in `location:ping` events are rejected with zero rows written to `technician_locations` or `ticket_routes`.
+- **SC-002**: Multi-instance Socket.io broadcasts and >500-token FCM batching execute cleanly in automated unit/integration tests without external Redis/Firebase services required in CI.
 
 ---
 

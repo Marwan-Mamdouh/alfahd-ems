@@ -45,13 +45,13 @@ An individual IPv4 address already in use or allocated and unavailable to anothe
 _Avoid_: Pending approval as the meaning of RESERVED.
 
 **IP allocation**:
-Automatic selection and reservation of a free address for an eligible installation ticket, without a human approval queue.
-_Avoid_: Approval request for this automatic operation.
+Automatic selection and reservation of one **FREE IP** for an installation ticket on technician request, idempotent per ticket and auto-released by **CS** or Admin on ticket cancellation, without a human approval queue.
+_Avoid_: Approval request for this automatic operation, installation IP allocation.
 
 ## Ticketing and dispatch
 
 **Customer**:
-The external subscriber who receives service at a physical location; not a Customer Service employee.
+The external subscriber who receives service at a physical location; not a **CS** employee.
 _Avoid_: CS as a synonym for the subscriber.
 
 **CS**:
@@ -59,30 +59,27 @@ The internal Customer Service employee who creates, reviews, assigns and cancels
 _Avoid_: Customer as a synonym for the employee.
 
 **Morning batch**:
-The scheduled daily run that proposes technician assignments for pending tickets so that no technician carries more than needed; it proposes only and notifies nobody.
+The scheduled daily run that proposes technician **assignment suggestions** for pending tickets so that no technician carries more than needed; it proposes only and notifies nobody.
 _Avoid_: Auto-assignment.
 
 **Assignment suggestion**:
-A proposed pairing of one pending ticket with one technician that takes effect only when CS confirms it.
+A proposed pairing of one pending ticket with one **eligible technician** that takes effect only when **CS** confirms it.
 _Avoid_: Assignment as a synonym for an unconfirmed suggestion.
 
 **Intraday suggestion**:
-An assignment suggestion for a ticket created during work hours, naming the nearest eligible technician by live location.
+An **assignment suggestion** for a ticket created during work hours, naming the nearest **eligible technician** by live location.
 _Avoid_: Auto-assign.
 
 **Eligible technician**:
-- *Morning batch eligibility:* an `ACTIVE` technician (not `ON_LEAVE` or `INACTIVE`) under the daily ticket cap; check-in is not required because the batch runs while technicians are at warehouses before check-in.
-- *Intraday / redistribution eligibility:* an `ACTIVE` technician who has an active check-in today and is under the daily ticket cap.
-_Avoid_: Any technician as a synonym for an eligible one.
+
+- _Morning batch eligibility:_ an `ACTIVE` technician (not `ON_LEAVE` or `INACTIVE`) under the daily ticket cap with a valid `assignedWarehouseId` and warehouse GPS coordinates (missing warehouse excludes the technician like `ON_LEAVE`); check-in is not required because the batch runs while technicians are at warehouses before check-in.
+- _Intraday / redistribution eligibility:_ an `ACTIVE` technician who has an active check-in today, is under the daily ticket cap, and has a valid `assignedWarehouseId` and warehouse GPS coordinates.
+  _Avoid_: Any technician as a synonym for an eligible one.
 
 **Installation equity**:
-Fairly distributing installation tickets across eligible technicians based on each technician's cumulative `COMPLETED` installations in the current calendar month (equal weight per installation). Bonus/payroll calculation is out of scope; only assignment equity and auditable monthly counts are in scope.
+Fairly distributing installation tickets across **eligible technicians** based on each technician's cumulative `COMPLETED` installations in the current calendar month (equal weight per installation). Bonus/payroll calculation is out of scope; only assignment equity and auditable monthly counts are in scope.
 _Avoid_: Equal daily ticket count alone when installation bonuses depend on monthly installation counts.
 
 **Redistribution**:
-The bulk assignment-suggestion flow triggered when CS or Admin marks an active technician `ON_LEAVE` or unavailable during the day, proposing checked-in replacements for their open tickets (`ASSIGNED` / `IN_PROGRESS`) for CS confirmation.
+The bulk **assignment suggestion** flow triggered when **CS** or Admin marks an active technician `ON_LEAVE` or unavailable during the day, proposing checked-in **eligible technician** replacements for their open tickets (`ASSIGNED` / `IN_PROGRESS`) for **CS** confirmation.
 _Avoid_: Silent auto-reassignment without CS confirmation.
-
-**Installation IP allocation**:
-The automatic reservation of one free address for an installation ticket on technician request, idempotent per ticket and released if CS cancels the ticket.
-_Avoid_: Approval request for this operation.
