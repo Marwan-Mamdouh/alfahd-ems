@@ -22,6 +22,10 @@
 
 As CS or Admin, I create customer stubs and tickets, filter tickets, view ticket status history and completion photo gallery, manually assign/reassign technicians, cancel with a reason, and submit post-completion 1–5 star ratings.
 
+**Why this priority**: P1 primary operations console required for Wave 4 ticket workflows as soon as M3a OpenAPI freezes.
+
+**Independent Test**: Render ticket list/detail/create/cancel/rating components with mocked `LoadState` + callbacks and verify container wiring against M3a endpoints.
+
 **Acceptance Scenarios**:
 1. **Given** CS creating a ticket, **When** selecting type `TECHNICAL_ISSUE` or `MAINTENANCE`, **Then** the form defaults priority to `HIGH` (editable before submit) and maps customer stubs cleanly.
 2. **Given** a `COMPLETED` ticket viewed by CS/Admin, **Then** the rating widget allows submitting 1–5 stars + feedback; it is hidden/disabled for non-completed tickets and for `TECHNICIAN` role.
@@ -32,6 +36,10 @@ As CS or Admin, I create customer stubs and tickets, filter tickets, view ticket
 ### User Story 2 - Morning Batch Review, Redistribution & Settings UI (`M3b` UI) (Priority: P1)
 
 As CS, I review morning batch, intraday, and technician-redistribution suggestions side by side with technician monthly installation counts and loads, confirm or override with a reason, and as Admin I configure morning batch run time and weekdays.
+
+**Why this priority**: P1 human-in-the-loop dispatch interface enforcing `ADR 0001` suggest-then-confirm and `system_settings` management.
+
+**Independent Test**: Render batch review board, redistribution modal, and weekday dispatch settings form with mocked data/callbacks; verify mandatory override reason and role-gated settings edits.
 
 **Acceptance Scenarios**:
 1. **Given** a generated morning batch, **Then** CS sees each suggested `(ticket -> technician)` pairing with score details (`monthlyInstalls`, `activeLoad`, `distanceKm`), plus the `unplacedTicketIds` list (e.g. missing customer GPS) for manual handling, and can confirm all, override individual rows (with mandatory reason), or reject.
@@ -44,9 +52,43 @@ As CS, I review morning batch, intraday, and technician-redistribution suggestio
 
 As CS or Admin, I watch checked-in technicians in real time on an OpenStreetMap Leaflet map showing online/offline status and active tickets, and inspect any ticket's recorded GPS route trail.
 
+**Why this priority**: P1 live operational visibility and route auditing over OpenStreetMap without paid map providers.
+
+**Independent Test**: Render `/live-map` and ticket route viewer with mocked `GET /tracking/live`, Socket.io `live-map:update` events, and `GET /tracking/tickets/:id/route` polyline data.
+
 **Acceptance Scenarios**:
 1. **Given** CS/Admin opening `/live-map`, **Then** the container fetches `GET /tracking/live` and subscribes to Socket.io `/tracking` `live-map:update` events, rendering distinct online vs offline markers with technician name, active ticket link, and `lastUpdatedAt`.
 2. **Given** CS/Admin opening a ticket's route tab, **Then** Leaflet plots the polyline from `GET /tracking/tickets/:id/route` over OpenStreetMap tiles.
+
+---
+
+### Edge Cases
+
+- Batch review UI contains `unplacedTicketIds` (customers missing GPS or full warehouse capacity): UI surfaces them clearly for manual CS assignment without blocking confirmation of valid suggestions.
+- Socket.io `/tracking` disconnects or reconnects while viewing `/live-map`: container re-fetches `GET /tracking/live` snapshot on reconnect so marker staleness (`isOnline`) stays accurate.
+- Ticket has zero `ticket_routes` points or zero `ticket_photos`: map and gallery render clean empty states without throwing.
+
+---
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: System MUST implement ticket console, customer stub creation, completion photo gallery, cancellation reason dialog, and CS rating UI per [m3a-ticket-core-implementation.md](../../docs/contracts/m3a-ticket-core-implementation.md) using shadcn `base-nova` (`@base-ui/react`, zero `@radix-ui/*`).
+- **FR-002**: System MUST implement morning batch review, intraday/redistribution confirmation with mandatory `overrideReason`, and Admin weekday schedule settings UI per [suggestion-contract.md](../../docs/contracts/suggestion-contract.md) with zero auto-confirm timers.
+- **FR-003**: System MUST implement Leaflet.js + OpenStreetMap live map (`GET /tracking/live` + `/tracking` `live-map:update`) and ticket route polyline viewer (`GET /tracking/tickets/:ticketId/route`) per [ping-schema.md](../../docs/contracts/ping-schema.md).
+- **FR-004**: Prop-driven UI components MUST remain decoupled from `/api/*` calls and receive `LoadState` and callbacks from containers per [phase-2-handoff.md](../../docs/contracts/phase-2-handoff.md).
+
+### Key Entities
+
+- **UI Contracts (`WS-E`)**: Prop-driven view components (`TicketConsole`, `BatchReviewBoard`, `DispatchSettingsForm`, `LiveTechnicianMap`, `TicketRouteViewer`) paired with TanStack Query + Socket.io containers.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All new web UI components and containers pass `pnpm --filter fahd-dashboard test`, `lint`, and `typecheck` with zero `@radix-ui/*` or Google Maps dependencies.
+- **SC-002**: Every action enforcing RBAC in the UI is backed by server-side controller/guard assertions and matches the frozen Phase 3 OpenAPI snapshot.
 
 ---
 

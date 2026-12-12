@@ -2,7 +2,7 @@
 
 - **Status:** Proposed — ready for WS-P freeze
 - **Owner:** WS-C / WS-P
-- **Consumers:** M3a (`TicketsService`), M5 mobile (`apps/mobile`), Web dashboard (`apps/web`)
+- **Consumers:** M3a (`TicketsService`), M5 mobile client, Web dashboard (`apps/web`)
 - **Governing docs:** [m2b-supply-implementation.md](m2b-supply-implementation.md) §7, [m3a-ticket-core-implementation.md](m3a-ticket-core-implementation.md) §7.1, [GLOSSARY.md](../../GLOSSARY.md)
 
 ---
@@ -27,9 +27,10 @@ Replaces human IP approval queues with automatic, atomic, per-ticket IPv4 reserv
 ### Idempotency & Allocation Algorithm
 
 Inside `this.repo.transaction(async (tx) => ...)`:
+
 1. Lock the ticket row (`FOR UPDATE`).
 2. If `ticket.assignedIpId` is already non-null:
-   - Fetch that `ip_addresses` row and return `200 OK` with `{ ipAddress: IpAddressDto, alreadyAllocated: true }` without consuming another address or writing duplicate `ip_history`.
+   - Fetch that `ip_addresses` row and return `200 OK` with `{ ticketId: ticket.id, ipAddress: IpAddressDto, alreadyAllocated: true }` without consuming another address or writing duplicate `ip_history`.
 3. Otherwise select one candidate IP:
    - `WHERE status = 'FREE' AND is_archived = false`
    - `ORDER BY address ASC` (deterministic)
@@ -48,16 +49,18 @@ export interface AllocateTicketIpResponseDto {
 }
 ```
 
-## 3. Lifecycle Seams (`IpService` with caller-owned `tx`)
+## 3. Lifecycle Seams (`IpService` with caller-owned `Db` transaction)
 
-- `allocateForTicket(ticketId: string, ticketNumber: string, actorId: string, tx: DbTx): Promise<AllocateTicketIpResponseDto>`
-- `bindCustomer(ipId: string, customerId: string, ticketNumber: string, actorId: string, tx: DbTx): Promise<IpAddressDto>`
+- `allocateForTicket(ticketId: string, ticketNumber: string, actorId: string, tx: Db): Promise<AllocateTicketIpResponseDto>`
+- `bindCustomer(ipId: string, customerId: string, ticketNumber: string, actorId: string, tx: Db): Promise<IpAddressDto>`
   - Called inside `TicketsService.complete()` in the same `tx` as ticket completion and router handoff.
   - Verifies `ip.status === 'RESERVED'` and sets `ip_addresses.customerId = customerId`; appends `ip_history` (`action: 'UPDATE_METADATA'`, `fromStatus: 'RESERVED'`, `toStatus: 'RESERVED'`, `reason: 'Bound to customer on ticket <ticketNumber>'`).
-- `release(ipId: string, reason: string, actorId: string, tx?: DbTx): Promise<IpAddressDto>`
+- `release(ipId: string, reason: string, actorId: string, externalTx?: Db): Promise<IpAddressDto>`
   - Called automatically inside `TicketsService.cancel()` when `CS` or `ADMIN` cancels a ticket that has `assignedIpId != null`, in the same `tx`.
-  - Sets `status = 'FREE'`, `customerId = null`, clears `tickets.assignedIpId` (or leaves historical reference? Ticket keeps `assignedIpId` cleared or retains? Note: clearing `assignedIpId` on ticket or keeping it? Wait — `tickets.assigned_ip_id` references `ip_addresses.id`; clearing or keeping? Let's keep `tickets.assignedIpId` null on cancel release or note it in `ticket_status_history` reason so the IP cannot look active on a cancelled ticket).
+  - Sets `ip_addresses.status = 'FREE'`, `ip_addresses.customerId = null`, clears `tickets.assignedIpId = null` so the released IP cannot look active on a cancelled ticket, and records the released IP address in `ticket_status_history.reason`.
   - Writes `ip_history` (`fromStatus: 'RESERVED'`, `toStatus: 'FREE'`, `action: 'RELEASE'`).
+
+_(Note: `Db` is `NodePgDatabase<typeof schema>` from `apps/api/src/database/database.module.ts`.)_
 
 ## 4. Invariants
 

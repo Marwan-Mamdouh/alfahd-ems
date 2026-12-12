@@ -11,19 +11,19 @@ Implementation ground truth for spec-kit. Every phase states what it must produc
 
 ## 1. Constitution — locked across every phase
 
-| Layer                  | Choice                                                                                                                                             | Rule for the agent                                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Backend                | NestJS + TypeScript, **ESM**, compiled with **SWC**                                                                                                | Do not "fix" problems by switching to CJS. See ESM/SWC rules below.                                                          |
-| ORM / DB               | Drizzle ORM `^0.45.2` + drizzle-kit `^0.31.10` (legacy journal layout), PostgreSQL                                                                  | Keep compatible semver ranges rather than exact pins; resolve installs through the pnpm lockfile. Drizzle v1 is out of scope until a recorded decision. Prisma is not used; never add it. |
-| Queue / Cache          | Redis + BullMQ                                                                                                                                     | Background work never runs on the request thread.                                                                            |
-| Auth                   | `@nestjs/passport` + `@nestjs/jwt`, **argon2id** (`argon2` package), refresh tokens in **Redis**, custom guards                                    | bcrypt is not used. Library-default argon2id parameters unless benchmarked on the target host; do not hand-tune from memory. |
-| Enums                  | **No TypeScript `enum` keyword.** `as const` tuples in `packages/types`, union types derived from them, Drizzle `pgEnum` built from the same tuple | One tuple = one source of truth for API, DB and mobile. Enforce with ESLint `no-restricted-syntax` on `TSEnumDeclaration`.   |
-| Real-time              | Socket.io + Redis adapter                                                                                                                          | Multi-instance support is a requirement.                                                                                     |
-| Storage / Email / Push | Cloudflare R2 · SendGrid · FCM                                                                                                                     | —                                                                                                                            |
-| Mobile                 | React Native + Expo (EAS Starter), Android only                                                                                                    | iOS is a separately priced future phase.                                                                                     |
-| Maps                   | Leaflet.js + OpenStreetMap                                                                                                                         | No Google Maps.                                                                                                              |
-| Infra                  | **Docker Compose locally** (postgres:16, redis:7-alpine). Railway deploy is deferred to the deploy gate before M4a                                 | Nothing before the gate may require Railway to work.                                                                         |
-| Monorepo               | pnpm workspaces, no Turborepo/Nx; shared code in `packages/types` (`@alfahd/types`)                                                                | `@alfahd/types` stays runtime-light: no Nest, Drizzle or Node-only imports, so Metro can consume it.                         |
+| Layer                  | Choice                                                                                                                                             | Rule for the agent                                                                                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend                | NestJS + TypeScript, **ESM**, compiled with **SWC**                                                                                                | Do not "fix" problems by switching to CJS. See ESM/SWC rules below.                                                                                                                       |
+| ORM / DB               | Drizzle ORM `^0.45.2` + drizzle-kit `^0.31.10` (legacy journal layout), PostgreSQL                                                                 | Keep compatible semver ranges rather than exact pins; resolve installs through the pnpm lockfile. Drizzle v1 is out of scope until a recorded decision. Prisma is not used; never add it. |
+| Queue / Cache          | Redis + BullMQ                                                                                                                                     | Background work never runs on the request thread.                                                                                                                                         |
+| Auth                   | `@nestjs/passport` + `@nestjs/jwt`, **argon2id** (`argon2` package), refresh tokens in **Redis**, custom guards                                    | bcrypt is not used. Library-default argon2id parameters unless benchmarked on the target host; do not hand-tune from memory.                                                              |
+| Enums                  | **No TypeScript `enum` keyword.** `as const` tuples in `packages/types`, union types derived from them, Drizzle `pgEnum` built from the same tuple | One tuple = one source of truth for API, DB and mobile. Enforce with ESLint `no-restricted-syntax` on `TSEnumDeclaration`.                                                                |
+| Real-time              | Socket.io + Redis adapter                                                                                                                          | Multi-instance support is a requirement.                                                                                                                                                  |
+| Storage / Email / Push | Cloudflare R2 · SendGrid · FCM                                                                                                                     | —                                                                                                                                                                                         |
+| Mobile                 | React Native + Expo (EAS Starter), Android only                                                                                                    | iOS is a separately priced future phase.                                                                                                                                                  |
+| Maps                   | Leaflet.js + OpenStreetMap                                                                                                                         | No Google Maps.                                                                                                                                                                           |
+| Infra                  | **Docker Compose locally** (postgres:16, redis:7-alpine). Railway deploy is deferred to the deploy gate before M4a                                 | Nothing before the gate may require Railway to work.                                                                                                                                      |
+| Monorepo               | pnpm workspaces, no Turborepo/Nx; shared code in `packages/types` (`@alfahd/types`)                                                                | `@alfahd/types` stays runtime-light: no Nest, Drizzle or Node-only imports, so Metro can consume it.                                                                                      |
 
 ```ts
 // packages/types — the pattern, not the only file
@@ -81,7 +81,7 @@ A Postgres enum value can be added by migration but not cleanly removed or renam
 | OI-08 | Subscription plan           | **OPEN**          | Plain label field. No pricing/bandwidth logic.                                                                 |
 | OI-10 | GPS polling interval        | **OPEN**          | Configurable constant on the client.                                                                           |
 | OI-11 | Peak concurrent users       | OPEN              | Not a coding blocker.                                                                                          |
-| OI-12 | GPS/route retention         | **OPEN**          | Conservative provisional default (e.g. 90 days) plus a cleanup job, commented as provisional. Never unbounded. |
+| OI-12 | GPS/route retention         | **OPEN**          | Conservative provisional default (`365` days / 1 year) plus a cleanup job, commented as provisional. Never unbounded. |
 | OI-13 | Mobile dev ownership        | OPEN              | Affects M5 schedule, not scope.                                                                                |
 | OI-07 | Non-router inventory        | **CONTRADICTION** | See §5 Risk 1.                                                                                                 |
 
@@ -248,14 +248,14 @@ _Wave 4. Paired session first (Marwan + other backend developer) for the algorit
 - The exact load-balance metric is written into the spec **before** the algorithm (e.g. "minimize the maximum tickets per technician" vs "even count"). If `/specify` has no answer, stop and ask.
 - Technicians with `status = ON_LEAVE` are excluded.
 - Generating suggestions notifies nobody. Technicians are notified only after CS confirms.
-- Manual assign/reassign works at any time and any ticket status; reassignment notifies both the original technician (if any) and the new one.
+- Manual assign/reassign works at any time on any non-terminal ticket status (`PENDING`, `ASSIGNED`, `IN_PROGRESS`); reassignment notifies both the original technician (if any) and the new one.
 - The schedule comes from config (OI-05), commented as provisional.
 - Tickets that cannot be placed stay `PENDING`.
 - **Locked 2026-12-11 (updated for installation equity, configurable weekday schedule, and redistribution):**
-  - **4-rule ordered morning batch objective:** (1) **Eligibility** (`ACTIVE`, not `ON_LEAVE`, under `dailyCap` — check-in not required because batch runs while technicians are at warehouses), (2) **Monthly installation equity** (assign `INSTALLATION` tickets to eligible technicians with the fewest `COMPLETED` installations in the current calendar month + in-batch installations; equal weight per install; bonus/payroll calculation out of scope), (3) **Overall load balance** (minimize maximum `ASSIGNED` + `IN_PROGRESS` + in-batch count), (4) **Proximity clustering** (break ties by shortest Haversine distance to the technician's running cluster centroid, seeded at assigned warehouse and updated as tickets are added to their cluster; tickets without customer GPS remain unplaced for CS).
-  - **Weekdays-only configurable schedule (`system_settings`):** admin configures batch time, weekday mask, enabled flag, `dailyCap` (default `8`, provisional), and `loadPenaltyKm` (default `3`, provisional) from a web settings page. Changes are audited and re-upsert the BullMQ `upsertJobScheduler` (`tz: Africa/Cairo`). Assigns open `PENDING` tickets created yesterday or earlier still unclosed, plus a manual CS/Admin trigger.
+  - **4-rule ordered morning batch objective:** (1) **Eligibility** (`ACTIVE`, `isActive = true`, not `ON_LEAVE`, under `dailyCap`, with non-null `assignedWarehouseId` whose warehouse has valid `gpsLat`/`gpsLng` — if `assignedWarehouseId` or its GPS is null, exclude from batches like `ON_LEAVE`; check-in is not required because the batch runs while technicians are at warehouses), **Warehouse zone scoping** (for each ticket with customer GPS, match eligible technicians at the customer's **nearest warehouse** first, spilling over to the next nearest warehouse only if all technicians there are unavailable or at `dailyCap`), then within that warehouse: (2) **Monthly installation equity** (assign `INSTALLATION` tickets to eligible technicians with the fewest `COMPLETED` installations in the current calendar month + in-batch installations; equal weight per install; bonus/payroll calculation out of scope), (3) **Overall load balance** (minimize maximum `ASSIGNED` + `IN_PROGRESS` + in-batch count), (4) **Proximity clustering** (break ties by shortest Haversine distance to the technician's cluster anchor: `assignedWarehouse` GPS when the technician has 0 tickets in the batch, and the **ticket-only** centroid of their batch tickets once they have ≥1 ticket; tickets without customer GPS remain unplaced for CS).
+  - **Weekdays-only configurable schedule (`system_settings`):** admin configures batch time, weekday mask, enabled flag, `dailyCap` (default `8`, provisional), and `loadPenaltyKm` (default `3`, provisional) from a web settings page. Changes are audited and re-upsert the BullMQ `upsertJobScheduler` (`tz: Africa/Cairo`). Assigns all open `PENDING` tickets regardless of creation date, plus a manual CS/Admin trigger.
   - **Tables & audit trail:** `assignment_batches` / `assignment_suggestions` (states `PROPOSED | CONFIRMED | REJECTED | SUPERSEDED`; no timeout expiry; manual assign or cancel supersedes open suggestion). Each batch run snapshots every technician's monthly completed installation count at run time; CS/Admin overrides require a reason.
-  - **Intraday suggestion** (ticket created in work hours, `WORK_HOURS_START/END` env, provisional): suggest the eligible technician (`ACTIVE`, **checked in today**, under cap) with the lowest composite score `distanceKm + activeLoad * LOAD_PENALTY_KM` (default `3` km/ticket), using last live ping (≤180 s, warehouse fallback). Suggest only; CS confirms (ADR 0001). No customer GPS, no eligible technician, or outside work hours → stays `PENDING`. Ships after M3c ping ingestion, behind a feature flag.
+  - **Intraday suggestion** (ticket created in work hours, `WORK_HOURS_START=09:00` / `WORK_HOURS_END=17:00` in `APP_TIMEZONE=Africa/Cairo`, provisional): suggest the eligible technician (`ACTIVE`, **checked in today**, under cap, valid `assignedWarehouseId` + warehouse GPS) with the lowest composite score `distanceKm + activeLoad * LOAD_PENALTY_KM` (default `3` km/ticket), using last live ping (≤180 s, warehouse fallback). Suggest only; CS confirms (ADR 0001). No customer GPS, no eligible technician, or outside work hours → stays `PENDING`. Ships after M3c ping ingestion, behind a feature flag.
   - **Bulk technician redistribution:** when CS/Admin marks a technician `ON_LEAVE` / unavailable during the day, the system previews suggestions for their open tickets (`ASSIGNED` / `IN_PROGRESS`) across checked-in eligible replacements; CS confirms, transitioning `IN_PROGRESS` back to `ASSIGNED` and notifying both technicians.
 
 **Bad shape — reject if:**
@@ -274,7 +274,7 @@ _6 issues · requires M3a and M3b_
 
 **Goal:** live GPS and push infrastructure.
 
-_Lanes (other backend developer, Wave 5):_ Starts after M3a and M3b merge. The ping-schema card freezes in Wave 4.
+_Lanes (Marwan, WS-D, Waves 4–5):_ Schemas and check-in gate freeze in Wave 4; gateway, live map, and FCM ship in Wave 5 after M3a and M3b merge.
 
 **Issues:** schema (`technician_locations`, `ticket_routes`, `device_tokens`) · WebSocket ingestion · live map channel · route history · FCM token registration · push notifications.
 
@@ -423,7 +423,7 @@ _Lanes (all hands):_ Serial by design — the E2E suite, load validation and the
 | `customers`                                                | M3a (stub) | M4a (full)                                                        | —                   |
 | `tickets` / `ticket_status_history` / `ticket_photos`      | M3a        | —                                                                 | M4a (`customer_id`) |
 | `assignment_batches` / `assignment_suggestions`            | M3b        | —                                                                 | —                   |
-| `system_settings`                                          | M3b        | M4b (extended config endpoints)                                   | —                   |
+| `system_settings` / `system_setting_history`               | M3b        | M4b (extended config endpoints)                                   | —                   |
 | `technician_locations` / `ticket_routes` / `device_tokens` | M3c        | —                                                                 | —                   |
 | `router_assignments.customer_id` (bare UUID, no FK)        | —          | M3a (column added; FK in M4a)                                     | M4a                 |
 | Report-job pipeline (BullMQ, no table)                     | M2a        | —                                                                 | —                   |
@@ -453,15 +453,15 @@ A phase that touches a table before its "Created" phase, or adds an FK before it
 
 Team: 2 backend devs + 1 web-frontend dev + 1 mobile dev (mobile joins at M5 scope but may base its scaffold on backend work earlier; the backend builds the first integration for web and mobile whenever the dedicated dev is not yet on board — same for both).
 
-| Stream | Default owner | Owns (module + tables) | Consumes |
-| ------------------------ | ------------------------------------ | ------------------------------------------------------------ | ------------------------------- |
-| **WS-P** Platform & contracts | Marwan (10–15h), plus integration | `@alfahd/types` enum tuples, migration-chain merge order, contract registry, CI, OpenAPI snapshots, deploy gate | — |
-| **WS-A** People | Other backend developer (30–35h), sequential | HR/employee CRUD, `attendance_records`, check-in/out, **report-job pipeline** (M2a) | `users` schema (M1 + M2a extension) |
-| **WS-B** Supply | Other backend developer (30–35h), sequential | `warehouses`, `routers`, `router_assignments`, `ip_addresses`, `ip_history` (M2b) | `report-pipeline` card (WS-A) |
-| **WS-C** Tickets | Other backend developer (30–35h), sequential | `customers` (stub → M4a), `tickets`, `ticket_status_history`, `ticket_photos` (M3a + M3b) | `router-transition` card (WS-B), `push-payload` card (WS-D) |
-| **WS-D** Realtime | Other backend developer (30–35h), sequential | Socket.io + Redis adapter, `technician_locations`, `ticket_routes`, `device_tokens`, FCM (M3c) | check-in fact (WS-A), active ticket (WS-C) |
-| **WS-E** Web | Frontend developer (10–15h, web and React Native); Marwan integrates | `apps/web` dashboard modules | frozen OpenAPI per module |
-| **WS-F** Mobile | Frontend developer (10–15h, web and React Native); Marwan integrates | Expo app (M5) | frozen OpenAPI, `push-payload` card |
+| Stream                        | Default owner                                                        | Owns (module + tables)                                                                                          | Consumes                                                    |
+| ----------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| **WS-P** Platform & contracts | Marwan (10–15h), plus integration                                    | `@alfahd/types` enum tuples, migration-chain merge order, contract registry, CI, OpenAPI snapshots, deploy gate | —                                                           |
+| **WS-A** People               | Other backend developer (30–35h), sequential                         | HR/employee CRUD, `attendance_records`, check-in/out, **report-job pipeline** (M2a)                             | `users` schema (M1 + M2a extension)                         |
+| **WS-B** Supply               | Other backend developer (30–35h), sequential                         | `warehouses`, `routers`, `router_assignments`, `ip_addresses`, `ip_history` (M2b)                               | `report-pipeline` card (WS-A)                               |
+| **WS-C** Tickets              | Other backend developer (30–35h), sequential                         | `customers` (stub → M4a), `tickets`, `ticket_status_history`, `ticket_photos` (M3a + M3b)                       | `router-transition` card (WS-B), `push-payload` card (WS-D) |
+| **WS-D** Realtime             | Marwan (10–15h), alongside WS-P                                      | Socket.io + Redis adapter, `technician_locations`, `ticket_routes`, `device_tokens`, FCM (M3c)                  | check-in fact (WS-A), active ticket (WS-C)                  |
+| **WS-E** Web                  | Frontend developer (10–15h, web and React Native); Marwan integrates | `apps/web` dashboard modules                                                                                    | frozen OpenAPI per module                                   |
+| **WS-F** Mobile               | Frontend developer (10–15h, web and React Native); Marwan integrates | Expo app (M5)                                                                                                   | frozen OpenAPI, `push-payload` card                         |
 
 Owners are assigned by hours, not stream size. Feature streams are sequential for the one backend developer who owns them.
 
@@ -486,28 +486,30 @@ Owners are assigned by hours, not stream size. Feature streams are sequential fo
 
 ### 7a. Contract cards (the only serialization points)
 
-| Card | Owner | Must be frozen before | Consumers |
-| ----------------- | ----- | --------------------- | --------- |
-| `auth-service` — shapes of `login()`, `refresh()`, `revoke()` | WS-P | Wave 0 M1 split | both M1 lanes |
-| `report-pipeline` — BullMQ queue name, job payload, `GET /jobs/:id` response shape | WS-A | Wave 2 | WS-B router report; M4b `report_jobs`; WS-E report UI |
-| `router-transition` — `RoutersService.transition()` signature incl. assignment-row handoff semantics | WS-B | Wave 2 | WS-C install-close issue |
-| `ping-schema` — GPS ping payload + check-in gating fact | WS-A (active-ticket field co-designed with WS-C) | Wave 4 | WS-D ingestion, WS-F attendance screens |
-| `push-payload` — notification types, FCM payload, deep-link shape | WS-D | Wave 4 (M3b) | M3b, WS-F push handling + deep link |
-| `openapi/<module>` snapshot | module owner + WS-P | before WS-E or WS-F builds that module | WS-E, WS-F |
+| Card                                                                                                   | Owner                                 | Must be frozen before                  | Consumers                                                            |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------- | -------------------------------------- | -------------------------------------------------------------------- |
+| `auth-service` — shapes of `login()`, `refresh()`, `revoke()`                                          | WS-P                                  | Wave 0 M1 split                        | both M1 lanes                                                        |
+| `report-pipeline` — BullMQ queue name, job payload, `GET /jobs/:id` response shape                     | WS-A                                  | Wave 2                                 | WS-B router report; M4b `report_jobs`; WS-E report UI                |
+| `router-transition` — `RoutersService.transition()` signature incl. assignment-row handoff semantics   | WS-B                                  | Wave 2                                 | WS-C install-close issue                                             |
+| `allocate-ip` — idempotent `POST /tickets/:id/allocate-ip` + `IpService` `tx` seams                    | WS-C / WS-P                           | Wave 4                                 | M3a, WS-E, M5 mobile client                                          |
+| `suggestion-contract` — `system_settings`, batch/suggestion schema, 4-rule + intraday + redistribution | WS-P / WS-C                           | Wave 4                                 | M3b, M3a, WS-E                                                       |
+| `ping-schema` — GPS ping payload + check-in gating fact                                                | WS-D (co-designed with WS-A and WS-C) | Wave 4                                 | WS-D ingestion, M3b intraday, WS-E live map, WS-F attendance screens |
+| `push-payload` — notification types, FCM payload, deep-link shape                                      | WS-D                                  | Wave 4 (M3b)                           | M3b, WS-F push handling + deep link                                  |
+| `openapi/<module>` snapshot                                                                            | module owner + WS-P                   | before WS-E or WS-F builds that module | WS-E, WS-F                                                           |
 
 ### 7b. Waves (each row is capacity-based, not a calendar date)
 
-| Wave | Marwan (WS-P, review, integration) | Other backend developer (WS-A/B/C/D) | Frontend (WS-E/F) |
-| ---- | ---------------------------------- | ------------------------------------ | ----------------- |
-| **0** | Close remaining M1 issues; freeze auth-service | — | Web login scaffold |
-| **1** | Create `docs/contracts/` and OpenAPI snapshot CI | M2a: report pipeline, then employee schema and CRUD | Web shell and design system |
-| **2** | Freeze report-pipeline; review M2a | M2a: check-in/out, photo upload, R2, override, attendance export | Web: employee screens once `openapi/employees` is frozen |
-| **3** | Freeze router-transition; review M2a/M2b | M2b: warehouses, routers, transitions, assignment, IP import and history | Web: HR screens; supply screens once `openapi/supply` is frozen |
-| **4** | Paired M3b algorithm session; start deploy gate | M3a tickets; M3b confirm and manual assign | Web: supply screens; RN scaffold and login |
-| **5** | M4a audit review; finish deploy gate | M3c: ping schema, ingestion, live map | Web: tickets; RN attendance |
-| **6** | Integration checkpoint | M3c: FCM and notifications; M4b reports | Web: CRM and reports; RN tasks |
-| **7** | M4b OpenAPI freezes; FK constraint merge | M4b: CRM and performance reports | Web and RN polish; integration |
-| **8** | M5b all-hands | M5b | M5b |
+| Wave  | Marwan (WS-P, review, integration)                                    | Other backend developer (WS-A/B/C/D)                                     | Frontend (WS-E/F)                                               |
+| ----- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| **0** | Close remaining M1 issues; freeze auth-service                        | —                                                                        | Web login scaffold                                              |
+| **1** | Create `docs/contracts/` and OpenAPI snapshot CI                      | M2a: report pipeline, then employee schema and CRUD                      | Web shell and design system                                     |
+| **2** | Freeze report-pipeline; review M2a                                    | M2a: check-in/out, photo upload, R2, override, attendance export         | Web: employee screens once `openapi/employees` is frozen        |
+| **3** | Freeze router-transition; review M2a/M2b                              | M2b: warehouses, routers, transitions, assignment, IP import and history | Web: HR screens; supply screens once `openapi/supply` is frozen |
+| **4** | Paired M3b algorithm session; start deploy gate                       | M3a tickets; M3b confirm and manual assign                               | Web: supply screens; RN scaffold and login                      |
+| **5** | M4a audit review; finish deploy gate; WS-D: ping ingestion & live map | M3b intraday / M4b reports                                               | Web: tickets; RN attendance                                     |
+| **6** | Integration checkpoint; WS-D: FCM and notifications                   | M4b reports                                                              | Web: CRM and reports; RN tasks                                  |
+| **7** | M4b OpenAPI freezes; FK constraint merge                              | M4b: CRM and performance reports                                         | Web and RN polish; integration                                  |
+| **8** | M5b all-hands                                                         | M5b                                                                      | M5b                                                             |
 
 Waves are capacity-based defaults, not dates — a wave moves when its owner finishes, not when a calendar slot opens.
 
