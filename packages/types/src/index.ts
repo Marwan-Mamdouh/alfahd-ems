@@ -417,6 +417,7 @@ export interface RouterAssignmentDto {
   warehouseName?: string | null;
   technicianId: string | null;
   technicianName?: string | null;
+  /** Optional until M3a adds `router_assignments.customer_id` */
   customerId?: string | null;
   assignedAt: string;
   releasedAt: string | null;
@@ -807,12 +808,7 @@ export interface CreateCustomerDto {
   gpsLng?: number | null;
 }
 
-export interface UpdateCustomerDto {
-  name?: string;
-  phone?: string;
-  address?: string;
-  gpsLat?: number | null;
-  gpsLng?: number | null;
+export interface UpdateCustomerDto extends Partial<CreateCustomerDto> {
   status?: CustomerStatus;
 }
 
@@ -1069,3 +1065,5 @@ export interface SendPushJobPayloadDto {
   body: string;
   data: Record<string, string>;
 }
+
+export type SendPushJobPayload = SendPushJobPayloadDto;
