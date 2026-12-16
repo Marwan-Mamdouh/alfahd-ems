@@ -32,6 +32,7 @@ function makeAssignment(overrides: Partial<RouterAssignment> = {}): RouterAssign
     holderType: 'TECHNICIAN',
     warehouseId: null,
     technicianId: '55555555-5555-4555-8555-555555555555',
+    customerId: null,
     assignedAt: new Date('2026-01-11T10:00:00Z'),
     releasedAt: null,
     assignedBy: '66666666-6666-4666-8666-666666666666',
