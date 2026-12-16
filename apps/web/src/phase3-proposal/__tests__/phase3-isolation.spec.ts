@@ -5,6 +5,8 @@ import { PERMISSIONS } from "@/core/permissions/permissions";
 import {
   PROPOSED_PHASE3_NAV_CATALOG,
   getProposedCustomerCapabilities,
+  getProposedMorningAssignmentCapabilities,
+  getProposedTechnicianCapabilities,
   getProposedTicketCapabilities,
   hasProposedPermission,
 } from "../permissions-proposal";
@@ -82,9 +84,13 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(hasProposedPermission(null, "tickets.read")).toBe(false);
   });
 
-  it("derives preliminary customer capabilities safely", () => {
+  it("derives preliminary customer, technician, and morning-assignment capabilities safely", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
-    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(2);
+    expect(getProposedTechnicianCapabilities(Role.CS).assignTicket).toBe(true);
+    expect(getProposedTechnicianCapabilities(Role.WAREHOUSE_STAFF).read).toBe(false);
+    expect(getProposedMorningAssignmentCapabilities(Role.CS).confirmBatch).toBe(true);
+    expect(getProposedMorningAssignmentCapabilities(Role.TECHNICIAN).view).toBe(false);
+    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(4);
   });
 });

@@ -13,8 +13,10 @@ import {
 } from "@alfahd/types";
 import type {
   CustomerStubRow,
+  MorningAssignmentBatch,
   TechnicianDetailModel,
   TicketDetailModel,
+  TicketRow,
 } from "./contracts";
 
 export const PREVIEW_CUSTOMERS: readonly CustomerStubRow[] = [
@@ -421,3 +423,46 @@ export const PREVIEW_TECHNICIANS: readonly TechnicianDetailModel[] = [
     assignedTickets: [],
   },
 ];
+
+export const PREVIEW_MORNING_BATCH: MorningAssignmentBatch = {
+  batchId: "batch-20261208",
+  targetDate: "2026-12-08",
+  generatedAt: "2026-12-08T07:00:00.000Z",
+  scheduleLabel: "07:00 صباحاً (موعد تجريبي - OI-05)",
+  isConfirmed: false,
+  confirmedAt: null,
+  confirmedBy: null,
+  suggestions: [
+    {
+      id: "sug-1",
+      ticket: PREVIEW_TICKETS[1] as TicketRow,
+      suggestedTechnician: { id: "tech-2", name: "كريم طارق إبراهيم" },
+      suggestionStatus: "SUGGESTED",
+      unplaceableReason: null,
+      distanceHintLabel: "نطاق المعادي (مُقدّم من الخادم)",
+    },
+    {
+      id: "sug-2",
+      ticket: PREVIEW_TICKETS[4] as TicketRow,
+      suggestedTechnician: { id: "tech-1", name: "أحمد حسن محمود" },
+      suggestionStatus: "SUGGESTED",
+      unplaceableReason: null,
+      distanceHintLabel: "تذكرة قريبة من المسار",
+    },
+    {
+      id: "sug-3",
+      ticket: {
+        ...PREVIEW_TICKETS[1],
+        id: "tck-unplaced",
+        ticketNumber: "TCK-20261208-0009",
+        type: TicketType.INSTALLATION,
+        priority: TicketPriority.HIGH,
+        description: "تركيب عاجل - بانتظار توفر فني متاح في النطاق (تبقى PENDING).",
+      },
+      suggestedTechnician: null,
+      suggestionStatus: "UNPLACEABLE",
+      unplaceableReason: "جميع الفنيين المؤهلين في هذا النطاق في إجازة أو وصلوا للحد المقرر",
+      distanceHintLabel: null,
+    },
+  ],
+};

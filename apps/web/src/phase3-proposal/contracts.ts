@@ -231,4 +231,58 @@ export interface TechnicianDetailModel extends TechnicianOperationRow {
   assignedTickets: readonly TicketRow[];
 }
 
+export interface TechnicianFilter {
+  search?: string;
+  status?: UserStatus;
+  warehouseId?: string;
+}
+
+export interface TechnicianCapabilities {
+  read: boolean;
+  assignTicket: boolean;
+}
+
+// ─── M3b Morning Batch Assignment (Proposal Only; No Algorithm) ──────────────
+
+/** @preliminary Proposed suggestion item status before CS confirmation. */
+export const SUGGESTION_ITEM_STATUSES = [
+  "SUGGESTED",
+  "MODIFIED",
+  "UNPLACEABLE",
+  "CONFIRMED",
+] as const;
+
+export type SuggestionItemStatus = (typeof SUGGESTION_ITEM_STATUSES)[number];
+
+/** @preliminary Single proposed ticket-to-technician suggestion from M3b backend. */
+export interface MorningAssignmentSuggestionItem {
+  id: string;
+  ticket: TicketRow;
+  suggestedTechnician: HistoricalPerson | null;
+  suggestionStatus: SuggestionItemStatus;
+  /** Unresolved: backend reason when a ticket stays PENDING / unplaceable. */
+  unplaceableReason: string | null;
+  /** Unresolved: display-only hint from backend balancing metric (never calculated in UI). */
+  distanceHintLabel?: string | null;
+}
+
+/** @preliminary Daily batch envelope for CS review (`PLAN.md` §3 M3b). */
+export interface MorningAssignmentBatch {
+  batchId: string;
+  targetDate: string;
+  generatedAt: string;
+  /** Provisional schedule label per OI-05. */
+  scheduleLabel: string;
+  isConfirmed: boolean;
+  confirmedAt: string | null;
+  confirmedBy: HistoricalPerson | null;
+  suggestions: readonly MorningAssignmentSuggestionItem[];
+}
+
+export interface MorningAssignmentCapabilities {
+  view: boolean;
+  confirmBatch: boolean;
+  overrideSuggestion: boolean;
+}
+
 export type Phase3ProposalRole = Role;
