@@ -24,6 +24,14 @@ const eslintConfig = [
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
       "no-console": ["warn", { allow: ["warn", "error"] }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use `as const` tuples and derived union types instead of TypeScript enums (PLAN.md §1).",
+        },
+      ],
     },
   },
 ];

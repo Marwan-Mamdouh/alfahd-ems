@@ -6,11 +6,17 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { isIP } from 'class-validator';
-import type { IpAddressDto, IpHistoryDto, IpImportResultDto } from '@alfahd/types';
+import type {
+  AllocateTicketIpResponseDto,
+  IpAddressDto,
+  IpHistoryDto,
+  IpImportResultDto,
+} from '@alfahd/types';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../../database/schema/index.js';
 import { RepositoryService } from '../repository/repository.service.js';
@@ -532,6 +538,33 @@ export class IpService {
 
   async importCsv(csvContent: string, actorId: string): Promise<IpImportResultDto> {
     return this.processImportJob(csvContent, actorId, randomUUID());
+  }
+
+  async allocateForTicket(
+    _ticketId: string,
+    _ticketNumber: string,
+    _actorId: string,
+    _tx: NodePgDatabase<typeof schema>,
+  ): Promise<AllocateTicketIpResponseDto> {
+    // TODO(WS-C): Implement atomic FREE -> RESERVED allocation per docs/contracts/allocate-ip.md §2-§3
+    throw new ServiceUnavailableException({
+      code: 'contract-pending',
+      message: 'IpService.allocateForTicket is not yet implemented (pending WS-C)',
+    });
+  }
+
+  async bindCustomer(
+    _ipId: string,
+    _customerId: string,
+    _ticketNumber: string,
+    _actorId: string,
+    _tx: NodePgDatabase<typeof schema>,
+  ): Promise<IpAddressDto> {
+    // TODO(WS-C): Implement customer binding on ticket close per docs/contracts/allocate-ip.md §3
+    throw new ServiceUnavailableException({
+      code: 'contract-pending',
+      message: 'IpService.bindCustomer is not yet implemented (pending WS-C)',
+    });
   }
 
   private mapToDto(ip: schema.IpAddress): IpAddressDto {

@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import { AttendanceService } from './attendance.service.js';
@@ -690,6 +695,18 @@ describe('AttendanceService', () => {
       });
 
       expect(res.hoursWorked).toBe(8.5);
+    });
+  });
+
+  describe('isCheckedIn (contract stub)', () => {
+    it('throws 503 contract-pending until WS-A implements check-in lookup', async () => {
+      await expect(service.isCheckedIn('tech-123')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      await expect(service.isCheckedIn('tech-123')).rejects.toMatchObject({
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        response: { code: 'contract-pending' },
+      });
     });
   });
 });

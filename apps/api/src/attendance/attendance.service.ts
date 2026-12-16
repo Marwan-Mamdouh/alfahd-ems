@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -451,5 +452,13 @@ export class AttendanceService {
     );
 
     return { jobId: String(job.id) };
+  }
+
+  async isCheckedIn(_userId: string): Promise<boolean> {
+    // TODO(WS-A): Implement Redis-cached check-in status lookup per docs/contracts/ping-schema.md §2
+    throw new ServiceUnavailableException({
+      code: 'contract-pending',
+      message: 'AttendanceService.isCheckedIn is not yet implemented (pending WS-A)',
+    });
   }
 }

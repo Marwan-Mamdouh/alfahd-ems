@@ -1,6 +1,6 @@
 # Contract Card: `allocate-ip` — Technician Installation IP Allocation
 
-- **Status:** Proposed — ready for WS-P freeze
+- **Status:** Frozen — WS-P (#142)
 - **Owner:** WS-C / WS-P
 - **Consumers:** M3a (`TicketsService`), M5 mobile client, Web dashboard (`apps/web`)
 - **Governing docs:** [m2b-supply-implementation.md](m2b-supply-implementation.md) §7, [m3a-ticket-core-implementation.md](m3a-ticket-core-implementation.md) §7.1, [GLOSSARY.md](../../GLOSSARY.md)
