@@ -231,4 +231,34 @@ export interface TechnicianDetailModel extends TechnicianOperationRow {
   assignedTickets: readonly TicketRow[];
 }
 
+// ─── M3c Live Tracking (Structure Only; Isolated from WebSocket/Polling) ──────
+
+/** @preliminary Live connection/location availability states (`PLAN.md` §3 M3c). */
+export const TRACKING_AVAILABILITY_STATES = ["ONLINE", "OFFLINE", "LOCATION_UNAVAILABLE"] as const;
+
+export type TrackingAvailabilityState = (typeof TRACKING_AVAILABILITY_STATES)[number];
+
+/** @preliminary Live map technician marker payload (`PLAN.md` §3 M3c DoD). */
+export interface LiveTechnicianMarker {
+  technicianId: string;
+  name: string;
+  photoUrl: string | null;
+  availability: TrackingAvailabilityState;
+  isCheckedIn: boolean;
+  lat: number | null;
+  lng: number | null;
+  lastUpdatedAt: string | null;
+  activeTicket: {
+    id: string;
+    ticketNumber: string;
+    customerName: string;
+    customerAddress: string;
+  } | null;
+}
+
+export interface TrackingFilter {
+  search?: string;
+  availability?: TrackingAvailabilityState | "ALL";
+}
+
 export type Phase3ProposalRole = Role;

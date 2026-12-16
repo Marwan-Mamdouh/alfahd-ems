@@ -82,9 +82,11 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(hasProposedPermission(null, "tickets.read")).toBe(false);
   });
 
-  it("derives preliminary customer capabilities safely", () => {
+  it("derives preliminary customer and tracking capabilities safely", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
-    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(2);
+    expect(hasProposedPermission(Role.CS, "tracking.view")).toBe(true);
+    expect(hasProposedPermission(Role.TECHNICIAN, "tracking.view")).toBe(false);
+    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(3);
   });
 });

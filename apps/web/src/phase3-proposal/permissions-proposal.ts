@@ -27,6 +27,9 @@ export const PROPOSED_PHASE3_PERMISSIONS = {
   "customers.create": ["ADMIN", "CS"],
   "customers.edit": ["ADMIN", "CS"],
   "customers.status": ["ADMIN", "CS"],
+
+  // M3c Live Tracking (Preliminary — CS visibility pending Marwan confirmation)
+  "tracking.view": ["ADMIN", "CS"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type ProposedPhase3Permission = keyof typeof PROPOSED_PHASE3_PERMISSIONS;
@@ -84,5 +87,12 @@ export const PROPOSED_PHASE3_NAV_CATALOG: readonly ProposedNavEntry[] = [
     proposedProductionHref: "/customers",
     permission: "customers.read",
     milestone: "M3a",
+  },
+  {
+    label: "التتبع المباشر للفنيين",
+    previewHref: "/tracking-preview",
+    proposedProductionHref: "/tracking",
+    permission: "tracking.view",
+    milestone: "M3c",
   },
 ];

@@ -13,6 +13,7 @@ import {
 } from "@alfahd/types";
 import type {
   CustomerStubRow,
+  LiveTechnicianMarker,
   TechnicianDetailModel,
   TicketDetailModel,
 } from "./contracts";
@@ -419,5 +420,57 @@ export const PREVIEW_TECHNICIANS: readonly TechnicianDetailModel[] = [
     assignedTicketsCount: 0,
     inProgressTicketNumber: null,
     assignedTickets: [],
+  },
+];
+
+export const PREVIEW_TRACKING_MARKERS: readonly LiveTechnicianMarker[] = [
+  {
+    technicianId: "tech-1",
+    name: "أحمد حسن محمود",
+    photoUrl: null,
+    availability: "ONLINE",
+    isCheckedIn: true,
+    lat: 30.0561,
+    lng: 31.3301,
+    lastUpdatedAt: "2026-12-08T10:14:30.000Z",
+    activeTicket: {
+      id: "tck-1",
+      ticketNumber: "TCK-20261208-0001",
+      customerName: "شركة النور للتجارة والتوزيع",
+      customerAddress: "مدينة نصر - شارع عباس العقاد",
+    },
+  },
+  {
+    technicianId: "tech-2",
+    name: "كريم طارق إبراهيم",
+    photoUrl: null,
+    availability: "ONLINE",
+    isCheckedIn: true,
+    lat: 29.9602,
+    lng: 31.2569,
+    lastUpdatedAt: "2026-12-08T10:12:05.000Z",
+    activeTicket: null,
+  },
+  {
+    technicianId: "tech-3",
+    name: "يوسف علاء الدين",
+    photoUrl: null,
+    availability: "OFFLINE",
+    isCheckedIn: false,
+    lat: 30.0444,
+    lng: 31.2357,
+    lastUpdatedAt: "2026-12-07T16:40:00.000Z",
+    activeTicket: null,
+  },
+  {
+    technicianId: "tech-4",
+    name: "مصطفى عادل فؤاد",
+    photoUrl: null,
+    availability: "LOCATION_UNAVAILABLE",
+    isCheckedIn: true,
+    lat: null,
+    lng: null,
+    lastUpdatedAt: null,
+    activeTicket: null,
   },
 ];
