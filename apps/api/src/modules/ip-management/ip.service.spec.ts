@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpStatus,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { Db } from '../../database/database.module.js';
 import { IpService } from './ip.service.js';
 import { RepositoryService } from '../repository/repository.service.js';
 import type { IpAddress, IpHistory } from '../../database/schema/index.js';
@@ -585,6 +592,36 @@ not-an-ip,Invalid IP
       expect(result.errors).toEqual([
         { row: 3, address: '192.168.1.99', reason: 'Unable to import row' },
       ]);
+    });
+  });
+
+  describe('M3a transaction seam stubs', () => {
+    it('throws 503 contract-pending for allocateForTicket stub', async () => {
+      const fakeTx = {} as unknown as Db;
+
+      await expect(
+        service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
+      ).rejects.toMatchObject({
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        response: { code: 'contract-pending' },
+      });
+    });
+
+    it('throws 503 contract-pending for bindCustomer stub', async () => {
+      const fakeTx = {} as unknown as Db;
+
+      await expect(
+        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
+      ).rejects.toMatchObject({
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        response: { code: 'contract-pending' },
+      });
     });
   });
 });

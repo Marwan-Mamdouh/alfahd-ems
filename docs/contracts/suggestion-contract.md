@@ -1,6 +1,6 @@
 # Contract Card: `suggestion-contract` — Morning Batch, Intraday & Redistribution Suggestions
 
-- **Status:** Proposed — ready for WS-P freeze
+- **Status:** Frozen — WS-P (#142)
 - **Owner:** WS-P / WS-C
 - **Consumers:** M3b (`DispatchModule`), Web dashboard (`apps/web`), M3a (`TicketsService` superseding & reassignment hooks)
 - **Governing docs:** [ADR 0001](../adr/0001-assignment-is-suggest-then-confirm.md), [PLAN.md](../../PLAN.md) §3 M3b, [GLOSSARY.md](../../GLOSSARY.md)

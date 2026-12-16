@@ -1,6 +1,6 @@
 # Contract Card: `push-payload` — FCM Push Notifications & Device Tokens
 
-- **Status:** Proposed — ready for WS-P freeze
+- **Status:** Frozen — WS-P (#142)
 - **Owner:** WS-D
 - **Consumers:** M3a (`TicketsService`), M3b (`DispatchModule`), M5 mobile client
 - **Governing docs:** [PLAN.md](../../PLAN.md) §1, §3 M3b, §3 M3c

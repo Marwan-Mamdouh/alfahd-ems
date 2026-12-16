@@ -1,3 +1,9 @@
+type ValueMap<T extends readonly string[]> = { readonly [Value in T[number]]: Value };
+
+function toValueMap<const T extends readonly string[]>(values: T): ValueMap<T> {
+  return Object.fromEntries(values.map((value) => [value, value])) as ValueMap<T>;
+}
+
 // ─── Roles ────────────────────────────────────────────────────────────────────
 export const Role = {
   ADMIN: 'ADMIN',
@@ -74,33 +80,28 @@ export interface UpdateUserDto {
 }
 
 // ─── Ticket ───────────────────────────────────────────────────────────────────
-export const TicketStatus = {
-  PENDING: 'PENDING',
-  ASSIGNED: 'ASSIGNED',
-  IN_PROGRESS: 'IN_PROGRESS',
-  COMPLETED: 'COMPLETED',
-  CANCELLED: 'CANCELLED',
-} as const;
+export const TICKET_STATUSES = [
+  'PENDING',
+  'ASSIGNED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
+export const TicketStatus = toValueMap(TICKET_STATUSES);
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
-export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
+export const TICKET_TYPES = [
+  'INSTALLATION',
+  'TECHNICAL_ISSUE',
+  'COMPLAINT',
+  'MAINTENANCE',
+] as const;
+export const TicketType = toValueMap(TICKET_TYPES);
+export type TicketType = (typeof TICKET_TYPES)[number];
 
-export const TicketType = {
-  INSTALLATION: 'INSTALLATION',
-  TECHNICAL_ISSUE: 'TECHNICAL_ISSUE',
-  COMPLAINT: 'COMPLAINT',
-  MAINTENANCE: 'MAINTENANCE',
-} as const;
-
-export type TicketType = (typeof TicketType)[keyof typeof TicketType];
-
-export const TicketPriority = {
-  LOW: 'LOW',
-  MEDIUM: 'MEDIUM',
-  HIGH: 'HIGH',
-  URGENT: 'URGENT',
-} as const;
-
-export type TicketPriority = (typeof TicketPriority)[keyof typeof TicketPriority];
+export const TICKET_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
+export const TicketPriority = toValueMap(TICKET_PRIORITIES);
+export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 export const ROUTER_STATUSES = [
@@ -113,12 +114,6 @@ export const ROUTER_STATUSES = [
   'LOST',
   'DECOMMISSIONED',
 ] as const;
-
-type ValueMap<T extends readonly string[]> = { readonly [Value in T[number]]: Value };
-
-function toValueMap<const T extends readonly string[]>(values: T): ValueMap<T> {
-  return Object.fromEntries(values.map((value) => [value, value])) as ValueMap<T>;
-}
 
 // Keep the existing object API while making each tuple the source of truth.
 export const RouterStatus = toValueMap(ROUTER_STATUSES);
@@ -182,13 +177,9 @@ export const AttendanceStatus = {
 } as const;
 
 // ─── Customer ─────────────────────────────────────────────────────────────────
-export const CustomerStatus = {
-  ACTIVE: 'ACTIVE',
-  INACTIVE: 'INACTIVE',
-  SUSPENDED: 'SUSPENDED',
-} as const;
-
-export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus];
+export const CUSTOMER_STATUSES = ['ACTIVE', 'INACTIVE', 'SUSPENDED'] as const;
+export const CustomerStatus = toValueMap(CUSTOMER_STATUSES);
+export type CustomerStatus = (typeof CUSTOMER_STATUSES)[number];
 
 // ─── Department ───────────────────────────────────────────────────────────────
 export const DEPARTMENTS = [
@@ -426,6 +417,7 @@ export interface RouterAssignmentDto {
   warehouseName?: string | null;
   technicianId: string | null;
   technicianName?: string | null;
+  customerId?: string | null;
   assignedAt: string;
   releasedAt: string | null;
   assignedBy: string;
@@ -485,6 +477,8 @@ export interface TransitionRouterDto {
   status: RouterStatus;
   reason: string;
   targetWarehouseId?: string;
+  customerId?: string;
+  expectedTechnicianId?: string;
   notes?: string;
 }
 
@@ -759,4 +753,319 @@ export interface QueryStockMovementsDto {
   technicianId?: string;
   limit?: number;
   offset?: number;
+}
+
+// ─── Phase 3: Dispatch & Push Notification Enums ──────────────────────────────
+export const ASSIGNMENT_BATCH_TYPES = ['MORNING', 'INTRADAY', 'REDISTRIBUTION'] as const;
+export const AssignmentBatchType = toValueMap(ASSIGNMENT_BATCH_TYPES);
+export type AssignmentBatchType = (typeof ASSIGNMENT_BATCH_TYPES)[number];
+
+export const ASSIGNMENT_BATCH_STATUSES = ['DRAFT', 'PARTIAL', 'COMPLETED'] as const;
+export const AssignmentBatchStatus = toValueMap(ASSIGNMENT_BATCH_STATUSES);
+export type AssignmentBatchStatus = (typeof ASSIGNMENT_BATCH_STATUSES)[number];
+
+export const ASSIGNMENT_SUGGESTION_STATUSES = [
+  'PROPOSED',
+  'CONFIRMED',
+  'REJECTED',
+  'SUPERSEDED',
+] as const;
+export const AssignmentSuggestionStatus = toValueMap(ASSIGNMENT_SUGGESTION_STATUSES);
+export type AssignmentSuggestionStatus = (typeof ASSIGNMENT_SUGGESTION_STATUSES)[number];
+
+export const PUSH_NOTIFICATION_TYPES = [
+  'BATCH_CONFIRMED',
+  'URGENT_ASSIGNED',
+  'TICKET_REASSIGNED_IN',
+  'TICKET_REASSIGNED_OUT',
+] as const;
+export const PushNotificationType = toValueMap(PUSH_NOTIFICATION_TYPES);
+export type PushNotificationType = (typeof PUSH_NOTIFICATION_TYPES)[number];
+
+export const DEVICE_PLATFORMS = ['ANDROID'] as const;
+export const DevicePlatform = toValueMap(DEVICE_PLATFORMS);
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+// ─── Phase 3: Customer Stub DTOs (M3a) ────────────────────────────────────────
+export interface CustomerDto {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  gpsLat: number | null;
+  gpsLng: number | null;
+  status: CustomerStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCustomerDto {
+  name: string;
+  phone: string;
+  address: string;
+  gpsLat?: number | null;
+  gpsLng?: number | null;
+}
+
+export interface UpdateCustomerDto {
+  name?: string;
+  phone?: string;
+  address?: string;
+  gpsLat?: number | null;
+  gpsLng?: number | null;
+  status?: CustomerStatus;
+}
+
+export interface QueryCustomersDto {
+  status?: CustomerStatus;
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+// ─── Phase 3: Ticket DTOs (M3a) ───────────────────────────────────────────────
+export interface TicketStatusHistoryDto {
+  id: string;
+  ticketId: string;
+  fromStatus: TicketStatus;
+  toStatus: TicketStatus;
+  changedBy: string;
+  changedByName?: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface TicketPhotoDto {
+  id: string;
+  ticketId: string;
+  photoUrl: string;
+  storageKey: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  uploadedBy: string;
+  uploadedByName?: string | null;
+  createdAt: string;
+}
+
+export interface TicketDto {
+  id: string;
+  ticketNumber: string;
+  customerId: string;
+  customer?: Pick<CustomerDto, 'id' | 'name' | 'phone' | 'address' | 'gpsLat' | 'gpsLng'> | null;
+  type: TicketType;
+  priority: TicketPriority;
+  status: TicketStatus;
+  description: string;
+  assignedTechnicianId: string | null;
+  assignedTechnicianName?: string | null;
+  assignedRouterId: string | null;
+  assignedRouterSerialNumber?: string | null;
+  assignedIpId: string | null;
+  assignedIpAddress?: string | null;
+  assignedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  cancelledBy: string | null;
+  customerRating: number | null;
+  ratingFeedback: string | null;
+  ratedBy: string | null;
+  ratedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+  statusHistory?: TicketStatusHistoryDto[];
+  photos?: TicketPhotoDto[];
+}
+
+export interface CreateTicketDto {
+  customerId: string;
+  type: TicketType;
+  priority?: TicketPriority;
+  description: string;
+}
+
+export interface QueryTicketsDto {
+  status?: TicketStatus;
+  type?: TicketType;
+  priority?: TicketPriority;
+  assignedTechnicianId?: string;
+  customerId?: string;
+  from?: string;
+  to?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AssignTicketDto {
+  technicianId: string;
+  reason?: string;
+}
+
+export interface CompleteTicketDto {
+  routerId?: string;
+  notes?: string;
+}
+
+export interface CancelTicketDto {
+  reason: string;
+}
+
+export interface SubmitTicketRatingDto {
+  rating: number;
+  feedback?: string;
+}
+
+export interface AllocateTicketIpResponseDto {
+  ticketId: string;
+  ipAddress: IpAddressDto;
+  alreadyAllocated: boolean;
+}
+
+// ─── Phase 3: Dispatch & Assignment Batch DTOs (M3b) ──────────────────────────
+export interface MorningBatchSettingsDto {
+  enabled: boolean;
+  cronTime: string;
+  weekdays: number[];
+  dailyCap: number;
+  loadPenaltyKm: number;
+}
+
+export interface UpdateMorningBatchSettingsDto extends Partial<MorningBatchSettingsDto> {
+  reason: string;
+}
+
+export interface TechnicianBatchSnapshotDto {
+  monthlyCompletedInstalls: number;
+  activeLoadAtRun: number;
+  warehouseId: string | null;
+}
+
+export interface AssignmentSuggestionScoreDetailsDto {
+  rule: string;
+  monthlyInstalls: number;
+  activeLoad: number;
+  distanceKm: number | null;
+  warehouseFallback: boolean;
+}
+
+export interface AssignmentSuggestionDto {
+  id: string;
+  batchId: string;
+  ticketId: string;
+  ticketNumber?: string;
+  ticketType?: TicketType;
+  ticketPriority?: TicketPriority;
+  suggestedTechnicianId: string;
+  suggestedTechnicianName?: string | null;
+  confirmedTechnicianId: string | null;
+  confirmedTechnicianName?: string | null;
+  status: AssignmentSuggestionStatus;
+  scoreDetails: AssignmentSuggestionScoreDetailsDto;
+  overrideReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface AssignmentBatchDto {
+  id: string;
+  type: AssignmentBatchType;
+  status: AssignmentBatchStatus;
+  runDate: string;
+  triggeredBy: string | null;
+  technicianSnapshots: Record<string, TechnicianBatchSnapshotDto>;
+  unplacedTicketIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  suggestions?: AssignmentSuggestionDto[];
+}
+
+export interface QueryAssignmentBatchesDto {
+  type?: AssignmentBatchType;
+  status?: AssignmentBatchStatus;
+  runDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface DecideAssignmentSuggestionDto {
+  decision: 'CONFIRMED' | 'REJECTED';
+  overrideTechnicianId?: string;
+  overrideReason?: string;
+}
+
+export interface BatchSuggestionDecisionDto extends DecideAssignmentSuggestionDto {
+  suggestionId: string;
+}
+
+export interface ConfirmAssignmentBatchDto {
+  decisions: BatchSuggestionDecisionDto[];
+}
+
+export interface RedistributionPreviewResponseDto {
+  sourceTechnicianId: string;
+  batch: AssignmentBatchDto;
+}
+
+// ─── Phase 3: Live GPS Tracking DTOs (M3c) ────────────────────────────────────
+export interface LocationPingPayloadDto {
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+  speedMps?: number;
+  recordedAt?: string;
+}
+
+export interface LocationPingAckDto {
+  ok: boolean;
+  code?: 'NOT_CHECKED_IN' | 'FORBIDDEN' | 'INVALID_PAYLOAD';
+  serverReceivedAt?: string;
+}
+
+export interface LiveTechnicianLocationDto {
+  technicianId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  activeTicketId: string | null;
+  activeTicketNumber: string | null;
+  isOnline: boolean;
+  isCheckedIn: boolean;
+  lastUpdatedAt: string;
+}
+
+export interface TicketRoutePointDto {
+  lat: number;
+  lng: number;
+  recordedAt: string;
+}
+
+// ─── Phase 3: Push Notification & Device Token DTOs (M3c) ─────────────────────
+export interface RegisterDeviceTokenDto {
+  deviceId: string;
+  token: string;
+  platform?: DevicePlatform;
+}
+
+export interface DeviceTokenDto {
+  id: string;
+  userId: string;
+  deviceId: string;
+  token: string;
+  platform: DevicePlatform;
+  isActive: boolean;
+  lastSeenAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SendPushJobPayloadDto {
+  type: PushNotificationType;
+  recipientUserId: string;
+  title: string;
+  body: string;
+  data: Record<string, string>;
 }

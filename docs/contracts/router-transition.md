@@ -1,6 +1,6 @@
 # Contract Card: `router-transition` — Router Lifecycle Transitions & Customer Custody
 
-- **Status:** Proposed — ready for WS-P freeze
+- **Status:** Frozen — WS-P (#142)
 - **Owner:** WS-B / WS-P
 - **Consumers:** M3a (`TicketsService`), M2b (`RoutersModule`), Web dashboard (`apps/web`)
 - **Governing docs:** [M2b implementation contract](m2b-supply-implementation.md), [M3a Ticket Core contract](m3a-ticket-core-implementation.md) §7.2–7.3, [PLAN.md](../../PLAN.md) §3 M2b/M3a/§4

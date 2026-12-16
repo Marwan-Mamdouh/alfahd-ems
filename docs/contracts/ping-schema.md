@@ -1,6 +1,6 @@
 # Contract Card: `ping-schema` — Live GPS Tracking & Route History
 
-- **Status:** Proposed — ready for WS-P freeze
+- **Status:** Frozen — WS-P (#142)
 - **Owner:** WS-D (co-designed with WS-A and WS-C)
 - **Consumers:** M3c (`TrackingModule`), M3b intraday (`DispatchModule`), Web Live Map (`apps/web`), M5 mobile client
 - **Governing docs:** [PLAN.md](../../PLAN.md) §2a, §3 M3c, OI-10, OI-12

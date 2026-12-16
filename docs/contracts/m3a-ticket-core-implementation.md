@@ -6,7 +6,7 @@
 - **Business decisions:** Ahmed & Marwan, confirmed in implementation planning and supply chain reconciliation
 - **Backend delivery:** Ahmed (WS-B / WS-C)
 - **Integration, contract review and schema merge:** Marwan (WS-P)
-- **Status:** Approved business direction; technical freeze items aligned with `PLAN.md` and M2b contracts.
+- **Status:** Frozen — WS-P (#142); technical freeze items aligned with `PLAN.md` and M2b contracts.
 
 ---
 
