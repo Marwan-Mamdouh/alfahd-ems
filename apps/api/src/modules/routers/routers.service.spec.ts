@@ -40,6 +40,7 @@ describe('RoutersService', () => {
     holderType: 'WAREHOUSE',
     warehouseId: mockRouter.warehouseId,
     technicianId: null,
+    customerId: null,
     assignedAt: new Date('2026-01-01T00:00:00Z'),
     releasedAt: null,
     assignedBy: 'user-admin',

@@ -70,6 +70,27 @@
       "when": 1794783741309,
       "tag": "0009_mighty_domino",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797462461951,
+      "tag": "0010_m3a_ticket_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797462477561,
+      "tag": "0011_m3b_morning_batch_dispatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797462493164,
+      "tag": "0012_m3c_tracking_notifications",
+      "breakpoints": true
     }
   ],
   "version": "7"

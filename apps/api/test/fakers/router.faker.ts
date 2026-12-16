@@ -34,6 +34,7 @@ export function makeRouterAssignment(overrides: Partial<RouterAssignment> = {}):
     holderType: 'TECHNICIAN',
     warehouseId: null,
     technicianId: faker.string.uuid(),
+    customerId: null,
     assignedBy: faker.string.uuid(),
     assignedAt: faker.date.recent(),
     releasedAt: null,
