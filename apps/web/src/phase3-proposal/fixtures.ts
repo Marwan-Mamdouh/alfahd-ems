@@ -12,9 +12,14 @@ import {
   UserStatus,
 } from "@alfahd/types";
 import type {
+  AssignmentSuggestionItem,
   CustomerStubRow,
+  MorningAssignmentBatch,
+  MorningBatchSettings,
+  RedistributionPreviewModel,
   TechnicianDetailModel,
   TicketDetailModel,
+  TicketRow,
 } from "./contracts";
 
 export const PREVIEW_CUSTOMERS: readonly CustomerStubRow[] = [
@@ -421,3 +426,183 @@ export const PREVIEW_TECHNICIANS: readonly TechnicianDetailModel[] = [
     assignedTickets: [],
   },
 ];
+
+export const PREVIEW_MORNING_SETTINGS: MorningBatchSettings = {
+  enabled: true,
+  cronTime: "08:00",
+  weekdays: [0, 1, 2, 3, 4],
+  dailyCap: 8,
+  loadPenaltyKm: 3,
+};
+
+export const PREVIEW_UNPLACED_TICKET: TicketRow = {
+  ...PREVIEW_TICKETS[1],
+  id: "tck-unplaced",
+  ticketNumber: "TCK-20261208-0009",
+  type: TicketType.INSTALLATION,
+  priority: TicketPriority.HIGH,
+  customer: {
+    ...PREVIEW_TICKETS[1].customer,
+    id: "cust-103",
+    name: "عيادات الشفاء التخصصية",
+    address: "الدقي - ميدان المساحة - مبنى 12",
+    gpsLat: null,
+    gpsLng: null,
+  },
+  description: "تركيب عاجل - بانتظار توفر إحداثيات العميل أو فني متاح (تبقى PENDING).",
+};
+
+export const PREVIEW_MORNING_BATCH: MorningAssignmentBatch = {
+  id: "batch-20261208",
+  type: "MORNING",
+  status: "DRAFT",
+  runDate: "2026-12-08",
+  triggeredBy: "cs-1",
+  triggeredByName: "سارة خالد (خدمة العملاء)",
+  technicianSnapshots: {
+    "tech-1": {
+      monthlyCompletedInstalls: 4,
+      activeLoadAtRun: 1,
+      warehouseId: "wh-1",
+    },
+    "tech-2": {
+      monthlyCompletedInstalls: 2,
+      activeLoadAtRun: 1,
+      warehouseId: "wh-2",
+    },
+  },
+  unplacedTicketIds: ["tck-unplaced"],
+  unplacedTickets: [PREVIEW_UNPLACED_TICKET],
+  suggestions: [
+    {
+      id: "sug-1",
+      batchId: "batch-20261208",
+      ticketId: PREVIEW_TICKETS[1].id,
+      ticketNumber: PREVIEW_TICKETS[1].ticketNumber,
+      ticketType: PREVIEW_TICKETS[1].type,
+      ticketPriority: PREVIEW_TICKETS[1].priority,
+      ticket: PREVIEW_TICKETS[1] as TicketRow,
+      suggestedTechnicianId: "tech-2",
+      suggestedTechnicianName: "كريم طارق إبراهيم",
+      confirmedTechnicianId: null,
+      confirmedTechnicianName: null,
+      status: "PROPOSED",
+      scoreDetails: {
+        rule: "nearest_warehouse_equity",
+        monthlyInstalls: 2,
+        activeLoad: 1,
+        distanceKm: 2.4,
+        warehouseFallback: false,
+      },
+      overrideReason: null,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: "2026-12-08T08:00:00.000Z",
+    },
+    {
+      id: "sug-2",
+      batchId: "batch-20261208",
+      ticketId: PREVIEW_TICKETS[4].id,
+      ticketNumber: PREVIEW_TICKETS[4].ticketNumber,
+      ticketType: PREVIEW_TICKETS[4].type,
+      ticketPriority: PREVIEW_TICKETS[4].priority,
+      ticket: PREVIEW_TICKETS[4] as TicketRow,
+      suggestedTechnicianId: "tech-1",
+      suggestedTechnicianName: "أحمد حسن محمود",
+      confirmedTechnicianId: null,
+      confirmedTechnicianName: null,
+      status: "PROPOSED",
+      scoreDetails: {
+        rule: "warehouse_spillover_load_balance",
+        monthlyInstalls: 4,
+        activeLoad: 1,
+        distanceKm: null,
+        warehouseFallback: true,
+      },
+      overrideReason: null,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: "2026-12-08T08:00:00.000Z",
+    },
+  ],
+  createdAt: "2026-12-08T08:00:00.000Z",
+  updatedAt: "2026-12-08T08:00:00.000Z",
+};
+
+export const PREVIEW_INTRADAY_SUGGESTION: AssignmentSuggestionItem = {
+  id: "sug-intraday-1",
+  batchId: "batch-intraday-20261208",
+  ticketId: PREVIEW_TICKETS[1].id,
+  ticketNumber: PREVIEW_TICKETS[1].ticketNumber,
+  ticketType: PREVIEW_TICKETS[1].type,
+  ticketPriority: PREVIEW_TICKETS[1].priority,
+  ticket: PREVIEW_TICKETS[1] as TicketRow,
+  suggestedTechnicianId: "tech-2",
+  suggestedTechnicianName: "كريم طارق إبراهيم",
+  confirmedTechnicianId: null,
+  confirmedTechnicianName: null,
+  status: "PROPOSED",
+  scoreDetails: {
+    rule: "intraday_live_proximity",
+    monthlyInstalls: 2,
+    activeLoad: 1,
+    distanceKm: 1.8,
+    warehouseFallback: false,
+  },
+  overrideReason: null,
+  decidedBy: null,
+  decidedAt: null,
+  createdAt: "2026-12-08T10:15:00.000Z",
+};
+
+export const PREVIEW_REDISTRIBUTION_PREVIEW: RedistributionPreviewModel = {
+  sourceTechnicianId: "tech-1",
+  sourceTechnicianName: "أحمد حسن محمود",
+  affectedTickets: [PREVIEW_TICKETS[0]],
+  batch: {
+    id: "batch-redist-20261208",
+    type: "REDISTRIBUTION",
+    status: "DRAFT",
+    runDate: "2026-12-08",
+    triggeredBy: "cs-1",
+    triggeredByName: "سارة خالد (خدمة العملاء)",
+    technicianSnapshots: {
+      "tech-2": {
+        monthlyCompletedInstalls: 2,
+        activeLoadAtRun: 1,
+        warehouseId: "wh-2",
+      },
+    },
+    unplacedTicketIds: [],
+    unplacedTickets: [],
+    suggestions: [
+      {
+        id: "sug-redist-1",
+        batchId: "batch-redist-20261208",
+        ticketId: PREVIEW_TICKETS[0].id,
+        ticketNumber: PREVIEW_TICKETS[0].ticketNumber,
+        ticketType: PREVIEW_TICKETS[0].type,
+        ticketPriority: PREVIEW_TICKETS[0].priority,
+        ticket: PREVIEW_TICKETS[0] as TicketRow,
+        suggestedTechnicianId: "tech-2",
+        suggestedTechnicianName: "كريم طارق إبراهيم",
+        confirmedTechnicianId: null,
+        confirmedTechnicianName: null,
+        status: "PROPOSED",
+        scoreDetails: {
+          rule: "redistribution_equity_proximity",
+          monthlyInstalls: 2,
+          activeLoad: 1,
+          distanceKm: 3.1,
+          warehouseFallback: false,
+        },
+        overrideReason: null,
+        decidedBy: null,
+        decidedAt: null,
+        createdAt: "2026-12-08T11:00:00.000Z",
+      },
+    ],
+    createdAt: "2026-12-08T11:00:00.000Z",
+    updatedAt: "2026-12-08T11:00:00.000Z",
+  },
+};

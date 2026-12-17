@@ -1,0 +1,353 @@
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeftRight,
+  CheckCircle2,
+  Loader2,
+  UserCheck,
+  UserCog,
+  X,
+  XCircle,
+} from "lucide-react";
+import { SuggestionOverrideDialog } from "@/components/morning-assignment/suggestion-override-dialog";
+import {
+  SuggestionScoreDetails,
+  SuggestionStatusBadge,
+} from "@/components/morning-assignment/suggestion-score-details";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
+import {
+  TicketPriorityBadge,
+  TicketStatusBadge,
+  TicketTypeBadge,
+} from "@/components/tickets/ticket-badges";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type {
+  ActionState,
+  AssignmentSuggestionItem,
+  OverrideSuggestionInput,
+  RedistributionPreviewModel,
+  Remote,
+  TechnicianCapabilities,
+  TechnicianOperationRow,
+} from "@/phase3-proposal/contracts";
+
+export interface TechnicianRedistributionDialogProps {
+  isOpen: boolean;
+  technician: TechnicianOperationRow | null;
+  previewState: Remote<RedistributionPreviewModel>;
+  availableTechnicians: readonly TechnicianOperationRow[];
+  capabilities?: Partial<Pick<TechnicianCapabilities, "redistribute">>;
+  confirmAction?: ActionState;
+  onClose: () => void;
+  onConfirmRedistribution?: (technicianId: string, batchId: string) => Promise<void>;
+  onOverrideSuggestion?: (input: OverrideSuggestionInput) => Promise<void>;
+  onRejectSuggestion?: (suggestionId: string) => Promise<void>;
+}
+
+function TechnicianRedistributionDialogBody({
+  technician,
+  previewState,
+  availableTechnicians,
+  capabilities,
+  confirmAction,
+  onClose,
+  onConfirmRedistribution,
+  onOverrideSuggestion,
+  onRejectSuggestion,
+}: Omit<TechnicianRedistributionDialogProps, "isOpen" | "technician"> & {
+  technician: TechnicianOperationRow;
+}) {
+  const [explicitAck, setExplicitAck] = useState(false);
+  const [overrideTarget, setOverrideTarget] = useState<AssignmentSuggestionItem | null>(null);
+  const [localPending, setLocalPending] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+
+  const canRedistribute = capabilities?.redistribute === true;
+  const busy = Boolean(confirmAction?.pending) || localPending;
+  const activeError = localError ?? confirmAction?.conflict ?? confirmAction?.error ?? null;
+
+  const readyPreview = previewState.kind === "ready" ? previewState.value : null;
+  const proposedCount =
+    readyPreview?.batch.suggestions.filter((s) => s.status === "PROPOSED").length ?? 0;
+
+  const canConfirm =
+    canRedistribute &&
+    Boolean(onConfirmRedistribution) &&
+    Boolean(readyPreview) &&
+    explicitAck &&
+    !busy;
+
+  const handleConfirm = async () => {
+    if (!canConfirm || !readyPreview || !onConfirmRedistribution || submittingRef.current) return;
+    try {
+      submittingRef.current = true;
+      setLocalPending(true);
+      setLocalError(null);
+      await onConfirmRedistribution(technician.id, readyPreview.batch.id);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "تعذر تأكيد إعادة توزيع التذاكر.");
+    } finally {
+      submittingRef.current = false;
+      setLocalPending(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogContent
+        dir="rtl"
+        className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl"
+        data-testid="technician-redistribution-dialog"
+      >
+        <DialogHeader className="text-start sm:text-start">
+          <div className="flex items-center gap-2">
+            <ArrowLeftRight className="size-5 text-teal-600" aria-hidden="true" />
+            <DialogTitle>معاينة إعادة توزيع التذاكر المفتوحة (ON_LEAVE)</DialogTitle>
+          </div>
+          <DialogDescription>
+            مراجعة البدائل المقترحة لتذاكر الفني <strong>{technician.name}</strong> قبل تأكيد تحويله
+            إلى إجازة. لا تتغير حالة التذاكر أو الفني إلا بعد التأكيد الصريح.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!canRedistribute && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+            data-testid="redistribution-forbidden-alert"
+          >
+            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+            <span>غير مصرح بتنفيذ إعادة توزيع تذاكر الفنيين.</span>
+          </div>
+        )}
+
+        {activeError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+            data-testid="redistribution-error-alert"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{activeError}</span>
+          </div>
+        )}
+
+        {previewState.kind === "loading" && (
+          <LoadingState label="جارٍ تجهيز معاينة إعادة التوزيع..." />
+        )}
+
+        {previewState.kind === "error" && (
+          <ErrorState message={previewState.message} onRetry={previewState.retry} />
+        )}
+
+        {previewState.kind === "empty" && (
+          <EmptyState
+            title="لا توجد تذاكر مفتوحة لإعادة التوزيع"
+            description="لا يحمل هذا الفني تذاكر بحالة ASSIGNED أو IN_PROGRESS حالياً."
+          />
+        )}
+
+        {readyPreview && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+              عدد المقترحات الجاهزة للتأكيد:{" "}
+              <strong className="text-foreground">{proposedCount}</strong> • تذاكر تعذر إيجاد بديل
+              لها:{" "}
+              <strong className="text-foreground">
+                {readyPreview.batch.unplacedTicketIds.length}
+              </strong>
+            </div>
+
+            {readyPreview.batch.suggestions.length > 0 && (
+              <div className="space-y-2.5" data-testid="redistribution-suggestions-list">
+                {readyPreview.batch.suggestions.map((item) => {
+                  const affected = readyPreview.affectedTickets?.find(
+                    (t) => t.id === item.ticketId
+                  );
+                  const ticketNumber =
+                    item.ticketNumber ??
+                    item.ticket?.ticketNumber ??
+                    affected?.ticketNumber ??
+                    item.ticketId;
+                  const ticketType = item.ticketType ?? item.ticket?.type ?? affected?.type;
+                  const ticketPriority =
+                    item.ticketPriority ?? item.ticket?.priority ?? affected?.priority;
+                  const ticketStatus = item.ticket?.status ?? affected?.status;
+                  const suggestedName =
+                    item.suggestedTechnicianName ??
+                    availableTechnicians.find((t) => t.id === item.suggestedTechnicianId)?.name ??
+                    item.suggestedTechnicianId;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-border bg-card p-3.5 space-y-2"
+                      data-testid={`redistribution-item-${item.id}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span dir="ltr" className="font-mono text-xs font-bold text-foreground">
+                            {ticketNumber}
+                          </span>
+                          {ticketStatus && <TicketStatusBadge status={ticketStatus} />}
+                          {ticketType && <TicketTypeBadge type={ticketType} />}
+                          {ticketPriority && <TicketPriorityBadge priority={ticketPriority} />}
+                          <SuggestionStatusBadge status={item.status} />
+                        </div>
+
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                          <UserCheck className="size-3.5 text-teal-600" aria-hidden="true" />
+                          <span>{suggestedName}</span>
+                        </div>
+                      </div>
+
+                      <SuggestionScoreDetails scoreDetails={item.scoreDetails} />
+
+                      {item.status === "PROPOSED" &&
+                        canRedistribute &&
+                        (onOverrideSuggestion || onRejectSuggestion) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {onOverrideSuggestion && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => setOverrideTarget(item)}
+                                data-testid={`redistribution-override-${item.id}`}
+                              >
+                                <UserCog className="me-1 size-3.5" aria-hidden="true" />
+                                تغيير البديل
+                              </Button>
+                            )}
+                            {onRejectSuggestion && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={busy}
+                                onClick={() => void onRejectSuggestion(item.id)}
+                                data-testid={`redistribution-reject-${item.id}`}
+                              >
+                                <XCircle className="me-1 size-3.5" aria-hidden="true" />
+                                استبعاد
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {readyPreview.batch.unplacedTicketIds.length > 0 && (
+              <div
+                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 space-y-1.5"
+                data-testid="redistribution-unplaced-panel"
+              >
+                <p className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="size-4 text-amber-600" aria-hidden="true" />
+                  تذاكر تعذر اقتراح بديل متاح لها ({readyPreview.batch.unplacedTicketIds.length})
+                </p>
+                <ul className="list-disc ps-5 font-mono text-[11px]" dir="ltr">
+                  {readyPreview.batch.unplacedTicketIds.map((id) => (
+                    <li key={id}>{id}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {canRedistribute && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-border bg-muted/20 p-3 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={explicitAck}
+                  disabled={busy}
+                  onChange={(e) => setExplicitAck(e.target.checked)}
+                  className="mt-0.5 size-4 accent-teal-600"
+                  data-testid="redistribution-explicit-ack"
+                />
+                <span>
+                  أؤكد مراجعة خطة إعادة التوزيع أعلاه واعتماد تحويل الفني إلى إجازة (ON_LEAVE)
+                  وإشعار الفنيين المعنيين.
+                </span>
+              </label>
+            )}
+          </div>
+        )}
+
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onClose}
+            data-testid="redistribution-cancel-btn"
+          >
+            <X className="me-1.5 size-4" aria-hidden="true" />
+            إلغاء
+          </Button>
+          {canRedistribute && readyPreview && (
+            <Button
+              type="button"
+              disabled={!canConfirm}
+              onClick={handleConfirm}
+              className="bg-teal-600 text-white hover:bg-teal-700"
+              data-testid="redistribution-confirm-btn"
+            >
+              {busy ? (
+                <Loader2 className="me-1.5 size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="me-1.5 size-4" aria-hidden="true" />
+              )}
+              {busy ? "جارٍ التنفيذ..." : "تأكيد إعادة التوزيع"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+
+      <SuggestionOverrideDialog
+        isOpen={Boolean(overrideTarget)}
+        suggestion={overrideTarget}
+        technicians={availableTechnicians.filter((t) => t.id !== technician.id)}
+        isSubmitting={busy}
+        onClose={() => setOverrideTarget(null)}
+        onSubmit={async (input) => {
+          if (!onOverrideSuggestion) return;
+          await onOverrideSuggestion(input);
+          setOverrideTarget(null);
+        }}
+      />
+    </>
+  );
+}
+
+export function TechnicianRedistributionDialog({
+  isOpen,
+  technician,
+  ...rest
+}: TechnicianRedistributionDialogProps) {
+  if (!isOpen || !technician) return null;
+
+  return (
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => !open && !rest.confirmAction?.pending && rest.onClose()}
+    >
+      <TechnicianRedistributionDialogBody key={technician.id} technician={technician} {...rest} />
+    </Dialog>
+  );
+}

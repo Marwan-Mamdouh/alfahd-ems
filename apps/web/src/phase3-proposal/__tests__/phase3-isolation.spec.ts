@@ -5,6 +5,9 @@ import { PERMISSIONS } from "@/core/permissions/permissions";
 import {
   PROPOSED_PHASE3_NAV_CATALOG,
   getProposedCustomerCapabilities,
+  getProposedDispatchSettingsCapabilities,
+  getProposedMorningAssignmentCapabilities,
+  getProposedTechnicianCapabilities,
   getProposedTicketCapabilities,
   hasProposedPermission,
 } from "../permissions-proposal";
@@ -82,9 +85,42 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(hasProposedPermission(null, "tickets.read")).toBe(false);
   });
 
-  it("derives preliminary customer capabilities safely", () => {
+  it("derives preliminary customer, technician, morning-assignment, and admin-only dispatch settings capabilities safely", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
-    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(2);
+    expect(getProposedTechnicianCapabilities(Role.CS)).toEqual({
+      read: true,
+      assignTicket: true,
+      redistribute: true,
+    });
+    expect(getProposedTechnicianCapabilities(Role.WAREHOUSE_STAFF).read).toBe(false);
+    expect(getProposedMorningAssignmentCapabilities(Role.CS)).toEqual({
+      view: true,
+      runBatch: true,
+      confirmBatch: true,
+      overrideSuggestion: true,
+      rejectSuggestion: true,
+    });
+    expect(getProposedMorningAssignmentCapabilities(Role.TECHNICIAN).view).toBe(false);
+
+    // Admin-only batch schedule settings fail closed for CS, TECHNICIAN, and null
+    expect(getProposedDispatchSettingsCapabilities(Role.ADMIN)).toEqual({
+      view: true,
+      edit: true,
+    });
+    expect(getProposedDispatchSettingsCapabilities(Role.CS)).toEqual({
+      view: false,
+      edit: false,
+    });
+    expect(getProposedDispatchSettingsCapabilities(Role.TECHNICIAN)).toEqual({
+      view: false,
+      edit: false,
+    });
+    expect(getProposedDispatchSettingsCapabilities(null)).toEqual({
+      view: false,
+      edit: false,
+    });
+
+    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(4);
   });
 });

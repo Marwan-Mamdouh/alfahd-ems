@@ -15,9 +15,18 @@ import {
   XCircle,
 } from "lucide-react";
 import { TicketStatus, TicketType } from "@alfahd/types";
+import { IntradaySuggestionCard } from "@/components/morning-assignment/intraday-suggestion-card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import type { Remote, TicketCapabilities, TicketDetailModel } from "@/phase3-proposal/contracts";
+import type {
+  AssignmentSuggestionItem,
+  MorningAssignmentCapabilities,
+  OverrideSuggestionInput,
+  Remote,
+  TechnicianOperationRow,
+  TicketCapabilities,
+  TicketDetailModel,
+} from "@/phase3-proposal/contracts";
 import {
   TicketPriorityBadge,
   TicketStatusBadge,
@@ -39,6 +48,16 @@ export interface TicketDetailProps {
   onCancel?: (ticket: TicketDetailModel) => void;
   onUploadPhoto?: (ticket: TicketDetailModel) => void;
   onRate?: (ticket: TicketDetailModel) => void;
+  intradaySuggestion?: AssignmentSuggestionItem | null;
+  intradayTechnicians?: readonly TechnicianOperationRow[];
+  intradayCapabilities?: Partial<
+    Pick<MorningAssignmentCapabilities, "confirmBatch" | "overrideSuggestion" | "rejectSuggestion">
+  >;
+  intradayActionPending?: boolean;
+  intradayActionError?: string | null;
+  onConfirmIntradaySuggestion?: (suggestionId: string) => Promise<void>;
+  onOverrideIntradaySuggestion?: (input: OverrideSuggestionInput) => Promise<void>;
+  onRejectIntradaySuggestion?: (suggestionId: string) => Promise<void>;
 }
 
 export function TicketDetail({
@@ -52,6 +71,14 @@ export function TicketDetail({
   onCancel,
   onUploadPhoto,
   onRate,
+  intradaySuggestion = null,
+  intradayTechnicians = [],
+  intradayCapabilities,
+  intradayActionPending = false,
+  intradayActionError = null,
+  onConfirmIntradaySuggestion,
+  onOverrideIntradaySuggestion,
+  onRejectIntradaySuggestion,
 }: TicketDetailProps) {
   if (data.kind === "loading") {
     return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
@@ -263,6 +290,19 @@ export function TicketDetail({
           </p>
         </div>
       )}
+
+      {/* Intraday Suggestion Card (M3b — PENDING tickets only) */}
+      <IntradaySuggestionCard
+        suggestion={intradaySuggestion}
+        ticketStatus={ticket.status}
+        technicians={intradayTechnicians}
+        capabilities={intradayCapabilities}
+        actionPending={intradayActionPending}
+        actionError={intradayActionError}
+        onConfirm={onConfirmIntradaySuggestion}
+        onOverride={onOverrideIntradaySuggestion}
+        onReject={onRejectIntradaySuggestion}
+      />
 
       {/* Description & Key Parties */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

@@ -231,4 +231,139 @@ export interface TechnicianDetailModel extends TechnicianOperationRow {
   assignedTickets: readonly TicketRow[];
 }
 
+export interface TechnicianFilter {
+  search?: string;
+  status?: UserStatus;
+  warehouseId?: string;
+}
+
+export interface TechnicianCapabilities {
+  read: boolean;
+  assignTicket: boolean;
+  redistribute: boolean;
+}
+
+// ─── M3b Morning Batch, Intraday & Redistribution (`suggestion-contract.md`) ──
+
+/** Frozen `AssignmentBatchType` enum values (`suggestion-contract.md` §1). */
+export const ASSIGNMENT_BATCH_TYPES = ["MORNING", "INTRADAY", "REDISTRIBUTION"] as const;
+export type AssignmentBatchType = (typeof ASSIGNMENT_BATCH_TYPES)[number];
+
+/** Frozen `AssignmentBatchStatus` enum values (`suggestion-contract.md` §1). */
+export const ASSIGNMENT_BATCH_STATUSES = ["DRAFT", "PARTIAL", "COMPLETED"] as const;
+export type AssignmentBatchStatus = (typeof ASSIGNMENT_BATCH_STATUSES)[number];
+
+/** Frozen `AssignmentSuggestionStatus` enum values (`suggestion-contract.md` §1). */
+export const ASSIGNMENT_SUGGESTION_STATUSES = [
+  "PROPOSED",
+  "CONFIRMED",
+  "REJECTED",
+  "SUPERSEDED",
+] as const;
+export type AssignmentSuggestionStatus = (typeof ASSIGNMENT_SUGGESTION_STATUSES)[number];
+
+/** Frozen `TechnicianBatchSnapshotDto` (`suggestion-contract.md` §2). */
+export interface TechnicianBatchSnapshot {
+  monthlyCompletedInstalls: number;
+  activeLoadAtRun: number;
+  warehouseId: string | null;
+}
+
+/** Frozen `AssignmentSuggestionScoreDetailsDto` (`suggestion-contract.md` §2). */
+export interface AssignmentSuggestionScoreDetails {
+  rule: string;
+  monthlyInstalls: number;
+  activeLoad: number;
+  distanceKm: number | null;
+  warehouseFallback: boolean;
+}
+
+/** Frozen `AssignmentSuggestionDto` with optional hydrated `ticket` for UI context. */
+export interface AssignmentSuggestionItem {
+  id: string;
+  batchId: string;
+  ticketId: string;
+  ticketNumber?: string;
+  ticketType?: TicketType;
+  ticketPriority?: TicketPriority;
+  /** Optional hydrated ticket context supplied by container/preview (never fabricated). */
+  ticket?: TicketRow;
+  suggestedTechnicianId: string;
+  suggestedTechnicianName?: string | null;
+  confirmedTechnicianId: string | null;
+  confirmedTechnicianName?: string | null;
+  status: AssignmentSuggestionStatus;
+  scoreDetails: AssignmentSuggestionScoreDetails;
+  overrideReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+/** Frozen `AssignmentBatchDto` (`suggestion-contract.md` §2). */
+export interface MorningAssignmentBatch {
+  id: string;
+  type: AssignmentBatchType;
+  status: AssignmentBatchStatus;
+  runDate: string;
+  triggeredBy: string | null;
+  triggeredByName?: string | null;
+  technicianSnapshots: Record<string, TechnicianBatchSnapshot>;
+  unplacedTicketIds: readonly string[];
+  /** Optional supplied ticket details matching `unplacedTicketIds` (never fabricated). */
+  unplacedTickets?: readonly TicketRow[];
+  suggestions: readonly AssignmentSuggestionItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OverrideSuggestionInput {
+  suggestionId: string;
+  overrideTechnicianId: string;
+  overrideReason: string;
+}
+
+export interface DecideSuggestionInput {
+  decision: "CONFIRMED" | "REJECTED";
+  overrideTechnicianId?: string;
+  overrideReason?: string;
+}
+
+/** Frozen `MorningBatchSettingsDto` (`suggestion-contract.md` §2). */
+export interface MorningBatchSettings {
+  enabled: boolean;
+  /** `HH:mm` in `Africa/Cairo`. */
+  cronTime: string;
+  /** `0 = Sun .. 6 = Sat`. */
+  weekdays: number[];
+  dailyCap: number;
+  loadPenaltyKm: number;
+}
+
+/** Frozen `UpdateMorningBatchSettingsDto` (`suggestion-contract.md` §4). */
+export interface UpdateMorningBatchSettingsInput extends MorningBatchSettings {
+  reason: string;
+}
+
+/** Frozen `RedistributionPreviewResponseDto` with optional supplied ticket context. */
+export interface RedistributionPreviewModel {
+  sourceTechnicianId: string;
+  sourceTechnicianName?: string | null;
+  batch: MorningAssignmentBatch;
+  affectedTickets?: readonly TicketRow[];
+}
+
+export interface MorningAssignmentCapabilities {
+  view: boolean;
+  runBatch: boolean;
+  confirmBatch: boolean;
+  overrideSuggestion: boolean;
+  rejectSuggestion: boolean;
+}
+
+export interface DispatchSettingsCapabilities {
+  view: boolean;
+  edit: boolean;
+}
+
 export type Phase3ProposalRole = Role;
