@@ -18,9 +18,13 @@ import type {
 import {
   PREVIEW_CUSTOMERS,
   PREVIEW_TECHNICIANS,
+  PREVIEW_TICKET_ROUTES,
   PREVIEW_TICKETS,
 } from "@/phase3-proposal/fixtures";
-import { getProposedTicketCapabilities } from "@/phase3-proposal/permissions-proposal";
+import {
+  getProposedTicketCapabilities,
+  getProposedTrackingCapabilities,
+} from "@/phase3-proposal/permissions-proposal";
 import {
   TicketAssignDialog,
   TicketCancelDialog,
@@ -62,6 +66,10 @@ export function TicketsPreviewWorkspace() {
   const [photoTarget, setPhotoTarget] = useState<TicketRow | null>(null);
 
   const capabilities = useMemo(() => getProposedTicketCapabilities(previewRole), [previewRole]);
+  const trackingCapabilities = useMemo(
+    () => getProposedTrackingCapabilities(previewRole),
+    [previewRole]
+  );
 
   const invalidDateRange = isTicketDateRangeInvalid(filter.from, filter.to);
 
@@ -405,8 +413,16 @@ export function TicketsPreviewWorkspace() {
 
       {selectedTicket ? (
         <TicketDetail
+          key={selectedTicket.id}
           data={{ kind: "ready", value: selectedTicket }}
           capabilities={capabilities}
+          canViewRoute={trackingCapabilities.viewTicketRoute}
+          routeState={
+            PREVIEW_TICKET_ROUTES[selectedTicket.id] &&
+            PREVIEW_TICKET_ROUTES[selectedTicket.id].length > 0
+              ? { kind: "ready", value: PREVIEW_TICKET_ROUTES[selectedTicket.id] }
+              : { kind: "empty" }
+          }
           onBack={() => setSelectedTicketId(null)}
           onAssign={(t) => setAssignTarget(t)}
           onStart={handleStartTicket}

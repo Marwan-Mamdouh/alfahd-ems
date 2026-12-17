@@ -9,6 +9,7 @@ import type { Role } from "@alfahd/types";
 import type {
   CustomerStubCapabilities,
   TicketCapabilities,
+  TrackingCapabilities,
 } from "./contracts";
 
 export const PROPOSED_PHASE3_PERMISSIONS = {
@@ -28,8 +29,9 @@ export const PROPOSED_PHASE3_PERMISSIONS = {
   "customers.edit": ["ADMIN", "CS"],
   "customers.status": ["ADMIN", "CS"],
 
-  // M3c Live Tracking (Preliminary — CS visibility pending Marwan confirmation)
+  // M3c Live Tracking (`ping-schema.md` §1 & §5: ADMIN and CS only)
   "tracking.view": ["ADMIN", "CS"],
+  "tracking.route.view": ["ADMIN", "CS"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type ProposedPhase3Permission = keyof typeof PROPOSED_PHASE3_PERMISSIONS;
@@ -61,6 +63,14 @@ export function getProposedCustomerCapabilities(role?: Role | null): CustomerStu
     create: hasProposedPermission(role, "customers.create"),
     edit: hasProposedPermission(role, "customers.edit"),
     changeStatus: hasProposedPermission(role, "customers.status"),
+  };
+}
+
+export function getProposedTrackingCapabilities(role?: Role | null): TrackingCapabilities {
+  return {
+    view: hasProposedPermission(role, "tracking.view"),
+    viewActiveTicket: hasProposedPermission(role, "tickets.read"),
+    viewTicketRoute: hasProposedPermission(role, "tracking.route.view"),
   };
 }
 

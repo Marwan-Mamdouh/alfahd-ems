@@ -13,9 +13,10 @@ import {
 } from "@alfahd/types";
 import type {
   CustomerStubRow,
-  LiveTechnicianMarker,
+  LiveTechnicianLocation,
   TechnicianDetailModel,
   TicketDetailModel,
+  TicketRoutePoint,
 } from "./contracts";
 
 export const PREVIEW_CUSTOMERS: readonly CustomerStubRow[] = [
@@ -423,54 +424,68 @@ export const PREVIEW_TECHNICIANS: readonly TechnicianDetailModel[] = [
   },
 ];
 
-export const PREVIEW_TRACKING_MARKERS: readonly LiveTechnicianMarker[] = [
+export const PREVIEW_TRACKING_MARKERS: readonly LiveTechnicianLocation[] = [
   {
     technicianId: "tech-1",
     name: "أحمد حسن محمود",
     photoUrl: null,
-    availability: "ONLINE",
+    isOnline: true,
     isCheckedIn: true,
     lat: 30.0561,
     lng: 31.3301,
     lastUpdatedAt: "2026-12-08T10:14:30.000Z",
-    activeTicket: {
-      id: "tck-1",
-      ticketNumber: "TCK-20261208-0001",
-      customerName: "شركة النور للتجارة والتوزيع",
-      customerAddress: "مدينة نصر - شارع عباس العقاد",
-    },
+    activeTicketId: "tck-1",
+    activeTicketNumber: "TCK-20261208-0001",
   },
   {
     technicianId: "tech-2",
     name: "كريم طارق إبراهيم",
     photoUrl: null,
-    availability: "ONLINE",
+    isOnline: true,
     isCheckedIn: true,
     lat: 29.9602,
     lng: 31.2569,
     lastUpdatedAt: "2026-12-08T10:12:05.000Z",
-    activeTicket: null,
+    activeTicketId: null,
+    activeTicketNumber: null,
   },
   {
     technicianId: "tech-3",
     name: "يوسف علاء الدين",
     photoUrl: null,
-    availability: "OFFLINE",
+    isOnline: false,
     isCheckedIn: false,
     lat: 30.0444,
     lng: 31.2357,
     lastUpdatedAt: "2026-12-07T16:40:00.000Z",
-    activeTicket: null,
+    activeTicketId: null,
+    activeTicketNumber: null,
   },
   {
     technicianId: "tech-4",
     name: "مصطفى عادل فؤاد",
     photoUrl: null,
-    availability: "LOCATION_UNAVAILABLE",
+    isOnline: false,
     isCheckedIn: true,
     lat: null,
     lng: null,
     lastUpdatedAt: null,
-    activeTicket: null,
+    activeTicketId: null,
+    activeTicketNumber: null,
   },
 ];
+
+export const PREVIEW_TICKET_ROUTES: Record<string, readonly TicketRoutePoint[]> = {
+  "tck-1": [
+    { lat: 30.0498, lng: 31.3182, recordedAt: "2026-12-08T08:30:00.000Z" },
+    { lat: 30.0521, lng: 31.3229, recordedAt: "2026-12-08T08:35:00.000Z" },
+    { lat: 30.0545, lng: 31.3274, recordedAt: "2026-12-08T08:40:00.000Z" },
+    { lat: 30.0561, lng: 31.3301, recordedAt: "2026-12-08T08:45:00.000Z" },
+  ],
+  "tck-3": [
+    { lat: 29.9612, lng: 31.2571, recordedAt: "2026-12-07T09:00:00.000Z" },
+    { lat: 30.0114, lng: 31.2988, recordedAt: "2026-12-07T09:10:00.000Z" },
+    { lat: 30.0561, lng: 31.3301, recordedAt: "2026-12-07T09:20:00.000Z" },
+  ],
+  "tck-2": [],
+};

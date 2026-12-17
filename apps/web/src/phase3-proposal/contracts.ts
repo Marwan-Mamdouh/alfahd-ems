@@ -231,34 +231,44 @@ export interface TechnicianDetailModel extends TechnicianOperationRow {
   assignedTickets: readonly TicketRow[];
 }
 
-// ─── M3c Live Tracking (Structure Only; Isolated from WebSocket/Polling) ──────
+// ─── M3c Live Tracking & Route History (`ping-schema.md`) ──────────────────────
 
-/** @preliminary Live connection/location availability states (`PLAN.md` §3 M3c). */
-export const TRACKING_AVAILABILITY_STATES = ["ONLINE", "OFFLINE", "LOCATION_UNAVAILABLE"] as const;
-
-export type TrackingAvailabilityState = (typeof TRACKING_AVAILABILITY_STATES)[number];
-
-/** @preliminary Live map technician marker payload (`PLAN.md` §3 M3c DoD). */
-export interface LiveTechnicianMarker {
+/**
+ * Live technician location view model aligned with frozen `LiveTechnicianLocationDto`
+ * (`docs/contracts/ping-schema.md` §3). Coordinates and `lastUpdatedAt` may be null
+ * when a technician has not emitted a valid GPS ping yet; connection (`isOnline`) and
+ * attendance (`isCheckedIn`) remain strictly separate from location availability.
+ */
+export interface LiveTechnicianLocation {
   technicianId: string;
   name: string;
-  photoUrl: string | null;
-  availability: TrackingAvailabilityState;
-  isCheckedIn: boolean;
   lat: number | null;
   lng: number | null;
+  activeTicketId: string | null;
+  activeTicketNumber: string | null;
+  isOnline: boolean;
+  isCheckedIn: boolean;
   lastUpdatedAt: string | null;
-  activeTicket: {
-    id: string;
-    ticketNumber: string;
-    customerName: string;
-    customerAddress: string;
-  } | null;
+  photoUrl?: string | null;
+}
+
+/** Frozen `TicketRoutePointDto` (`docs/contracts/ping-schema.md` §5). */
+export interface TicketRoutePoint {
+  lat: number;
+  lng: number;
+  recordedAt: string;
 }
 
 export interface TrackingFilter {
   search?: string;
-  availability?: TrackingAvailabilityState | "ALL";
+  connection?: "ALL" | "ONLINE" | "OFFLINE";
+  checkedIn?: "ALL" | "CHECKED_IN" | "NOT_CHECKED_IN";
+}
+
+export interface TrackingCapabilities {
+  view: boolean;
+  viewActiveTicket: boolean;
+  viewTicketRoute: boolean;
 }
 
 export type Phase3ProposalRole = Role;
