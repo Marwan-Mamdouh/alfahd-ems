@@ -23,6 +23,7 @@ import {
   TicketStatusBadge,
   TicketTypeBadge,
   formatTicketDate,
+  isTicketAssignable,
   ticketStatusLabel,
 } from "./ticket-badges";
 import { TicketIpExtensionCard } from "./ticket-ip-extension-card";
@@ -83,9 +84,7 @@ export function TicketDetail({
     ticket.type === TicketType.INSTALLATION && ticket.photos.length === 0;
 
   const canAssign =
-    capabilities?.assign === true &&
-    (ticket.status === TicketStatus.PENDING || ticket.status === TicketStatus.ASSIGNED) &&
-    Boolean(onAssign);
+    capabilities?.assign === true && isTicketAssignable(ticket.status) && Boolean(onAssign);
   const canStart =
     capabilities?.start === true && ticket.status === TicketStatus.ASSIGNED && Boolean(onStart);
   const canUploadPhoto =

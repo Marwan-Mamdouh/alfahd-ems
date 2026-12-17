@@ -39,12 +39,18 @@ const PRIORITY_VALUES: readonly TicketPriority[] = [
   TicketPriority.LOW,
 ];
 
+export function isTicketDateRangeInvalid(from?: string, to?: string): boolean {
+  return Boolean(from && to && from > to);
+}
+
 export function TicketFilters({
   filter,
   technicians = [],
   onFilterChange,
   onReset,
 }: TicketFiltersProps) {
+  const invalidDateRange = isTicketDateRangeInvalid(filter.from, filter.to);
+
   const hasActiveFilters = Boolean(
     filter.search ||
     filter.status ||
@@ -55,8 +61,19 @@ export function TicketFilters({
     filter.to
   );
 
+  const updateField = <K extends keyof TicketFilter>(field: K, value: TicketFilter[K]) => {
+    const next: TicketFilter = { ...filter };
+    if (value) {
+      next[field] = value;
+    } else {
+      delete next[field];
+    }
+    onFilterChange(next);
+  };
+
   return (
     <div
+      dir="rtl"
       className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3"
       data-testid="ticket-filters"
     >
@@ -69,12 +86,7 @@ export function TicketFilters({
           <Input
             type="text"
             value={filter.search ?? ""}
-            onChange={(e) =>
-              onFilterChange({
-                ...filter,
-                search: e.target.value || undefined,
-              })
-            }
+            onChange={(e) => updateField("search", e.target.value || undefined)}
             placeholder="بحث برقم التذكرة، اسم العميل، الهاتف، أو الوصف..."
             aria-label="بحث في التذاكر"
             className="h-10 rounded-xl pe-4 ps-10 text-xs"
@@ -86,10 +98,7 @@ export function TicketFilters({
           aria-label="تصفية حسب الحالة"
           value={filter.status ?? ""}
           onChange={(e) =>
-            onFilterChange({
-              ...filter,
-              status: (e.target.value || undefined) as TicketStatus | undefined,
-            })
+            updateField("status", (e.target.value || undefined) as TicketStatus | undefined)
           }
           className={SELECT_CLASS}
           data-testid="ticket-filter-status"
@@ -106,10 +115,7 @@ export function TicketFilters({
           aria-label="تصفية حسب النوع"
           value={filter.type ?? ""}
           onChange={(e) =>
-            onFilterChange({
-              ...filter,
-              type: (e.target.value || undefined) as TicketType | undefined,
-            })
+            updateField("type", (e.target.value || undefined) as TicketType | undefined)
           }
           className={SELECT_CLASS}
           data-testid="ticket-filter-type"
@@ -126,10 +132,7 @@ export function TicketFilters({
           aria-label="تصفية حسب الأولوية"
           value={filter.priority ?? ""}
           onChange={(e) =>
-            onFilterChange({
-              ...filter,
-              priority: (e.target.value || undefined) as TicketPriority | undefined,
-            })
+            updateField("priority", (e.target.value || undefined) as TicketPriority | undefined)
           }
           className={SELECT_CLASS}
           data-testid="ticket-filter-priority"
@@ -145,12 +148,7 @@ export function TicketFilters({
         <select
           aria-label="تصفية حسب الفني"
           value={filter.assignedTechnicianId ?? ""}
-          onChange={(e) =>
-            onFilterChange({
-              ...filter,
-              assignedTechnicianId: e.target.value || undefined,
-            })
-          }
+          onChange={(e) => updateField("assignedTechnicianId", e.target.value || undefined)}
           className={SELECT_CLASS}
           data-testid="ticket-filter-technician"
         >
@@ -163,20 +161,62 @@ export function TicketFilters({
         </select>
       </div>
 
-      {hasActiveFilters && (
-        <div className="flex items-center justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => (onReset ? onReset() : onFilterChange({}))}
-            className="text-xs text-muted-foreground hover:text-foreground"
-            data-testid="ticket-filters-reset"
-          >
-            <RotateCcw className="me-1.5 size-3.5" aria-hidden="true" />
-            مسح الفلاتر
-          </Button>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+        <div className="space-y-1">
+          <label htmlFor="ticket-filter-from" className="block text-xs text-muted-foreground">
+            من تاريخ
+          </label>
+          <Input
+            id="ticket-filter-from"
+            type="date"
+            value={filter.from ?? ""}
+            aria-invalid={invalidDateRange}
+            onChange={(e) => updateField("from", e.target.value || undefined)}
+            className="h-10 rounded-xl px-3 text-xs"
+            data-testid="ticket-filter-from"
+          />
         </div>
+
+        <div className="space-y-1">
+          <label htmlFor="ticket-filter-to" className="block text-xs text-muted-foreground">
+            إلى تاريخ
+          </label>
+          <Input
+            id="ticket-filter-to"
+            type="date"
+            value={filter.to ?? ""}
+            aria-invalid={invalidDateRange}
+            onChange={(e) => updateField("to", e.target.value || undefined)}
+            className="h-10 rounded-xl px-3 text-xs"
+            data-testid="ticket-filter-to"
+          />
+        </div>
+
+        {hasActiveFilters && (
+          <div className="flex items-center justify-end sm:col-span-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => (onReset ? onReset() : onFilterChange({}))}
+              className="text-xs text-muted-foreground hover:text-foreground"
+              data-testid="ticket-filters-reset"
+            >
+              <RotateCcw className="me-1.5 size-3.5" aria-hidden="true" />
+              مسح الفلاتر
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {invalidDateRange && (
+        <p
+          role="alert"
+          className="text-xs font-medium text-destructive"
+          data-testid="ticket-filter-date-error"
+        >
+          تاريخ البداية يجب أن يكون قبل أو مساوياً لتاريخ النهاية.
+        </p>
       )}
     </div>
   );

@@ -13,6 +13,7 @@ import {
   TicketStatusBadge,
   TicketTypeBadge,
   formatTicketDate,
+  isTicketAssignable,
 } from "./ticket-badges";
 
 export interface TicketTableProps {
@@ -118,9 +119,7 @@ export function TicketTable({
         render: (row) => {
           const isTerminal =
             row.status === TicketStatus.COMPLETED || row.status === TicketStatus.CANCELLED;
-          const canAssignRow =
-            canAssign &&
-            (row.status === TicketStatus.PENDING || row.status === TicketStatus.ASSIGNED);
+          const canAssignRow = canAssign && isTicketAssignable(row.status);
           const canCancelRow = canCancel && !isTerminal;
           const canRateRow =
             canRate && row.status === TicketStatus.COMPLETED && row.customerRating === null;
