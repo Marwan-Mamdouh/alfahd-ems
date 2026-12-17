@@ -28,9 +28,22 @@ import {
   TicketRatingDialog,
 } from "./ticket-action-dialogs";
 import { TicketDetail } from "./ticket-detail";
-import { TicketFilters } from "./ticket-filters";
+import { TicketFilters, isTicketDateRangeInvalid } from "./ticket-filters";
 import { TicketForm } from "./ticket-form";
 import { TicketTable } from "./ticket-table";
+
+const CAIRO_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Cairo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function toCairoDateKey(isoTimestamp: string): string | null {
+  const parsed = new Date(isoTimestamp);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return CAIRO_DATE_FORMATTER.format(parsed);
+}
 
 type PreviewMode = "ready" | "loading" | "empty" | "error";
 
@@ -50,7 +63,10 @@ export function TicketsPreviewWorkspace() {
 
   const capabilities = useMemo(() => getProposedTicketCapabilities(previewRole), [previewRole]);
 
+  const invalidDateRange = isTicketDateRangeInvalid(filter.from, filter.to);
+
   const filteredTickets = useMemo(() => {
+    if (invalidDateRange) return [];
     const query = filter.search?.trim().toLowerCase();
     return tickets.filter((ticket) => {
       if (filter.status && ticket.status !== filter.status) return false;
@@ -62,6 +78,12 @@ export function TicketsPreviewWorkspace() {
       ) {
         return false;
       }
+      if (filter.from || filter.to) {
+        const createdDateKey = toCairoDateKey(ticket.createdAt);
+        if (!createdDateKey) return false;
+        if (filter.from && createdDateKey < filter.from) return false;
+        if (filter.to && createdDateKey > filter.to) return false;
+      }
       if (query) {
         const matches =
           ticket.ticketNumber.toLowerCase().includes(query) ||
@@ -72,7 +94,7 @@ export function TicketsPreviewWorkspace() {
       }
       return true;
     });
-  }, [tickets, filter]);
+  }, [tickets, filter, invalidDateRange]);
 
   const pageSize = 10;
   const pagedItems = filteredTickets.slice((page - 1) * pageSize, page * pageSize);
@@ -91,17 +113,32 @@ export function TicketsPreviewWorkspace() {
             message: "تعذر الاتصال بواجهة التذاكر (معاينة حالة الخطأ).",
             retry: () => setPreviewMode("ready"),
           }
-        : previewMode === "empty" || filteredTickets.length === 0
-          ? { kind: "empty" }
-          : {
-              kind: "ready",
-              value: {
-                items: pagedItems,
-                total: filteredTickets.length,
-                page,
-                pageSize,
+        : invalidDateRange
+          ? {
+              kind: "error",
+              message:
+                "نطاق التاريخ غير صالح: تاريخ البداية يجب أن يكون قبل أو مساوياً لتاريخ النهاية.",
+              retry: () => {
+                setFilter((prev) => {
+                  const next = { ...prev };
+                  delete next.from;
+                  delete next.to;
+                  return next;
+                });
+                setPage(1);
               },
-            };
+            }
+          : previewMode === "empty" || filteredTickets.length === 0
+            ? { kind: "empty" }
+            : {
+                kind: "ready",
+                value: {
+                  items: pagedItems,
+                  total: filteredTickets.length,
+                  page,
+                  pageSize,
+                },
+              };
 
   const selectedTicket = useMemo(
     () => tickets.find((t) => t.id === selectedTicketId) ?? null,
@@ -162,6 +199,7 @@ export function TicketsPreviewWorkspace() {
               status: TicketStatus.ASSIGNED,
               assignedTechnician: { id: tech.id, name: tech.name },
               assignedAt: now,
+              startedAt: t.status === TicketStatus.IN_PROGRESS ? null : t.startedAt,
               updatedAt: now,
               history: [
                 ...t.history,
@@ -451,6 +489,7 @@ export function TicketsPreviewWorkspace() {
       )}
 
       <TicketForm
+        key={`create-${isCreateOpen}`}
         isOpen={isCreateOpen}
         customers={PREVIEW_CUSTOMERS}
         onClose={() => setIsCreateOpen(false)}

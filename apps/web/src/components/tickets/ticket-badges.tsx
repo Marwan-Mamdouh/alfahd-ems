@@ -103,6 +103,16 @@ export const TICKET_TYPE_CONFIG: Record<TicketType, StatusBadgeConfig> = {
   },
 };
 
+export const ASSIGNABLE_TICKET_STATUSES: ReadonlySet<TicketStatus> = new Set([
+  TicketStatus.PENDING,
+  TicketStatus.ASSIGNED,
+  TicketStatus.IN_PROGRESS,
+]);
+
+export function isTicketAssignable(status: TicketStatus): boolean {
+  return ASSIGNABLE_TICKET_STATUSES.has(status);
+}
+
 export function ticketStatusLabel(status: TicketStatus): string {
   return TICKET_STATUS_CONFIG[status]?.label ?? status;
 }
