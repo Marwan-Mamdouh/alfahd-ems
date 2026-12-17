@@ -231,4 +231,44 @@ export interface TechnicianDetailModel extends TechnicianOperationRow {
   assignedTickets: readonly TicketRow[];
 }
 
+// ─── M3c Live Tracking & Route History (`ping-schema.md`) ──────────────────────
+
+/**
+ * Live technician location view model aligned with frozen `LiveTechnicianLocationDto`
+ * (`docs/contracts/ping-schema.md` §3). Coordinates and `lastUpdatedAt` may be null
+ * when a technician has not emitted a valid GPS ping yet; connection (`isOnline`) and
+ * attendance (`isCheckedIn`) remain strictly separate from location availability.
+ */
+export interface LiveTechnicianLocation {
+  technicianId: string;
+  name: string;
+  lat: number | null;
+  lng: number | null;
+  activeTicketId: string | null;
+  activeTicketNumber: string | null;
+  isOnline: boolean;
+  isCheckedIn: boolean;
+  lastUpdatedAt: string | null;
+  photoUrl?: string | null;
+}
+
+/** Frozen `TicketRoutePointDto` (`docs/contracts/ping-schema.md` §5). */
+export interface TicketRoutePoint {
+  lat: number;
+  lng: number;
+  recordedAt: string;
+}
+
+export interface TrackingFilter {
+  search?: string;
+  connection?: "ALL" | "ONLINE" | "OFFLINE";
+  checkedIn?: "ALL" | "CHECKED_IN" | "NOT_CHECKED_IN";
+}
+
+export interface TrackingCapabilities {
+  view: boolean;
+  viewActiveTicket: boolean;
+  viewTicketRoute: boolean;
+}
+
 export type Phase3ProposalRole = Role;

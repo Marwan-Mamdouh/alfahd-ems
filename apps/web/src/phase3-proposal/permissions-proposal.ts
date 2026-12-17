@@ -9,6 +9,7 @@ import type { Role } from "@alfahd/types";
 import type {
   CustomerStubCapabilities,
   TicketCapabilities,
+  TrackingCapabilities,
 } from "./contracts";
 
 export const PROPOSED_PHASE3_PERMISSIONS = {
@@ -27,6 +28,10 @@ export const PROPOSED_PHASE3_PERMISSIONS = {
   "customers.create": ["ADMIN", "CS"],
   "customers.edit": ["ADMIN", "CS"],
   "customers.status": ["ADMIN", "CS"],
+
+  // M3c Live Tracking (`ping-schema.md` §1 & §5: ADMIN and CS only)
+  "tracking.view": ["ADMIN", "CS"],
+  "tracking.route.view": ["ADMIN", "CS"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type ProposedPhase3Permission = keyof typeof PROPOSED_PHASE3_PERMISSIONS;
@@ -61,6 +66,14 @@ export function getProposedCustomerCapabilities(role?: Role | null): CustomerStu
   };
 }
 
+export function getProposedTrackingCapabilities(role?: Role | null): TrackingCapabilities {
+  return {
+    view: hasProposedPermission(role, "tracking.view"),
+    viewActiveTicket: hasProposedPermission(role, "tickets.read"),
+    viewTicketRoute: hasProposedPermission(role, "tracking.route.view"),
+  };
+}
+
 export interface ProposedNavEntry {
   label: string;
   previewHref: string;
@@ -84,5 +97,12 @@ export const PROPOSED_PHASE3_NAV_CATALOG: readonly ProposedNavEntry[] = [
     proposedProductionHref: "/customers",
     permission: "customers.read",
     milestone: "M3a",
+  },
+  {
+    label: "التتبع المباشر للفنيين",
+    previewHref: "/tracking-preview",
+    proposedProductionHref: "/tracking",
+    permission: "tracking.view",
+    milestone: "M3c",
   },
 ];
