@@ -1,12 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  BadRequestException,
-  HttpException,
-  HttpStatus,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
 import { AttendanceService } from './attendance.service.js';
 import type { User, Warehouse, AttendanceRecord } from '../database/schema/index.js';
 import type { Db } from '../database/database.module.js';
@@ -22,6 +18,11 @@ describe('AttendanceService', () => {
   let configServiceMock: { get: ReturnType<typeof vi.fn> };
   let clockServiceMock: { now: ReturnType<typeof vi.fn> };
   let reportsQueueMock: { add: ReturnType<typeof vi.fn> };
+  let redisMock: {
+    get: ReturnType<typeof vi.fn>;
+    set: ReturnType<typeof vi.fn>;
+    del: ReturnType<typeof vi.fn>;
+  };
 
   const mockTechnician: User = {
     id: 'tech-123',
@@ -89,6 +90,12 @@ describe('AttendanceService', () => {
       add: vi.fn().mockResolvedValue({ id: 'job-987' }),
     };
 
+    redisMock = {
+      get: vi.fn().mockResolvedValue(null),
+      set: vi.fn().mockResolvedValue('OK'),
+      del: vi.fn().mockResolvedValue(1),
+    };
+
     dbMock = {
       select: vi.fn(),
       insert: vi.fn(),
@@ -100,6 +107,7 @@ describe('AttendanceService', () => {
       configServiceMock as unknown as ConfigService,
       clockServiceMock as unknown as ClockService,
       reportsQueueMock as unknown as Queue,
+      redisMock as unknown as Redis,
     );
   });
 
@@ -698,15 +706,314 @@ describe('AttendanceService', () => {
     });
   });
 
-  describe('isCheckedIn (contract stub)', () => {
-    it('throws 503 contract-pending until WS-A implements check-in lookup', async () => {
-      await expect(service.isCheckedIn('tech-123')).rejects.toBeInstanceOf(
-        ServiceUnavailableException,
-      );
-      await expect(service.isCheckedIn('tech-123')).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
+  describe('isCheckedIn and check-in cache sync', () => {
+    it("returns true on Redis hit '1' without querying Postgres", async () => {
+      redisMock.get.mockResolvedValue('1');
+
+      const result = await service.isCheckedIn('tech-123');
+
+      expect(result).toBe(true);
+      expect(redisMock.get).toHaveBeenCalledWith('attendance:checked-in:tech-123:2026-10-11');
+      expect(dbMock.select).not.toHaveBeenCalled();
+      expect(redisMock.set).not.toHaveBeenCalled();
+    });
+
+    it("returns false on Redis hit '0' without querying Postgres", async () => {
+      redisMock.get.mockResolvedValue('0');
+
+      const result = await service.isCheckedIn('tech-123');
+
+      expect(result).toBe(false);
+      expect(redisMock.get).toHaveBeenCalledWith('attendance:checked-in:tech-123:2026-10-11');
+      expect(dbMock.select).not.toHaveBeenCalled();
+      expect(redisMock.set).not.toHaveBeenCalled();
+    });
+
+    it("falls back to Postgres on cache miss and caches '1' until end of Africa/Cairo day when open record exists", async () => {
+      // 2026-10-11T06:30:00.000Z in Cairo (UTC+3 DST in Oct) = 09:30:00 -> 52200s remaining
+      redisMock.get.mockResolvedValue(null);
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'att-123' }]),
+          }),
+        }),
       });
+
+      const result = await service.isCheckedIn('tech-123');
+
+      expect(result).toBe(true);
+      expect(dbMock.select).toHaveBeenCalledTimes(1);
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '1',
+        'EX',
+        52200,
+      );
+    });
+
+    it("falls back to Postgres on cache miss and caches '0' for 300s when no open record exists", async () => {
+      redisMock.get.mockResolvedValue(null);
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      });
+
+      const result = await service.isCheckedIn('tech-123');
+
+      expect(result).toBe(false);
+      expect(dbMock.select).toHaveBeenCalledTimes(1);
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '0',
+        'EX',
+        300,
+      );
+    });
+
+    it('uses Africa/Cairo local date and remaining-day TTL across UTC midnight boundary', async () => {
+      // 2026-01-15T22:30:00.000Z is 2026-01-16 00:30:00 in Africa/Cairo (UTC+2) -> 84600s left
+      clockServiceMock.now.mockReturnValue(new Date('2026-01-15T22:30:00.000Z'));
+      redisMock.get.mockResolvedValue(null);
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'att-456' }]),
+          }),
+        }),
+      });
+
+      const result = await service.isCheckedIn('tech-123');
+
+      expect(result).toBe(true);
+      expect(redisMock.get).toHaveBeenCalledWith('attendance:checked-in:tech-123:2026-01-16');
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-01-16',
+        '1',
+        'EX',
+        84600,
+      );
+    });
+
+    it("sets Redis key to '1' immediately on checkIn()", async () => {
+      const selectCalls = [
+        [mockTechnician],
+        [mockWarehouse],
+        [], // no existing check-in today
+      ];
+      let selectIdx = 0;
+      dbMock.select.mockImplementation(() => ({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockImplementation(async () => selectCalls[selectIdx++]),
+          }),
+        }),
+      }));
+      dbMock.insert.mockReturnValue({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([mockAttendance]),
+        }),
+      });
+
+      await service.checkIn('tech-123', mockWarehouse.gpsLat!, mockWarehouse.gpsLng!);
+
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '1',
+        'EX',
+        52200,
+      );
+    });
+
+    it("sets Redis key to '0' immediately on checkOut() with zero GPS check", async () => {
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([mockAttendance]),
+          }),
+        }),
+      });
+      const checkedOutAt = new Date('2026-10-11T06:30:00.000Z');
+      dbMock.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...mockAttendance, checkOutAt: checkedOutAt }]),
+          }),
+        }),
+      });
+
+      const res = await service.checkOut('tech-123');
+
+      expect(res.checkOutAt).toBe(checkedOutAt.toISOString());
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '0',
+        'EX',
+        300,
+      );
+    });
+
+    it("updates Redis key to '0' when override() sets checkOutAt on today's record", async () => {
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([mockAttendance]),
+          }),
+        }),
+      });
+      dbMock.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([
+              {
+                ...mockAttendance,
+                checkOutAt: new Date('2026-10-11T14:30:00.000Z'),
+              },
+            ]),
+          }),
+        }),
+      });
+
+      await service.override('att-123', 'admin-1', {
+        overrideReason: 'manual checkout',
+        checkOutAt: '2026-10-11T14:30:00.000Z',
+      });
+
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '0',
+        'EX',
+        300,
+      );
+    });
+
+    it("clears today's Redis key to '0' when override() shifts today's record to another workDate", async () => {
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([mockAttendance]),
+          }),
+        }),
+      });
+      dbMock.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([
+              {
+                ...mockAttendance,
+                workDate: '2026-10-10',
+                checkInAt: new Date('2026-10-10T06:00:00.000Z'),
+              },
+            ]),
+          }),
+        }),
+      });
+
+      await service.override('att-123', 'admin-1', {
+        overrideReason: 'moved to previous day',
+        checkInAt: '2026-10-10T06:00:00.000Z',
+      });
+
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '0',
+        'EX',
+        300,
+      );
+    });
+
+    it('does not touch Redis when override() modifies a past date record', async () => {
+      const pastRecord: AttendanceRecord = {
+        ...mockAttendance,
+        workDate: '2026-10-10',
+        checkInAt: new Date('2026-10-10T06:00:00.000Z'),
+      };
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([pastRecord]),
+          }),
+        }),
+      });
+      dbMock.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([
+              {
+                ...pastRecord,
+                checkOutAt: new Date('2026-10-10T14:00:00.000Z'),
+              },
+            ]),
+          }),
+        }),
+      });
+
+      await service.override('att-123', 'admin-1', {
+        overrideReason: 'backfill yesterday checkout',
+        checkOutAt: '2026-10-10T14:00:00.000Z',
+      });
+
+      expect(redisMock.set).not.toHaveBeenCalled();
+    });
+
+    it('falls back cleanly to Postgres when redis.get fails in isCheckedIn()', async () => {
+      redisMock.get.mockRejectedValueOnce(new Error('redis read timeout'));
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'att-123' }]),
+          }),
+        }),
+      });
+
+      await expect(service.isCheckedIn('tech-123')).resolves.toBe(true);
+      expect(dbMock.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('evicts cache best-effort on transient redis.set failure after checkOut() and self-heals on retry', async () => {
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([mockAttendance]),
+          }),
+        }),
+      });
+      const checkedOutAt = new Date('2026-10-11T06:30:00.000Z');
+      dbMock.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{ ...mockAttendance, checkOutAt: checkedOutAt }]),
+          }),
+        }),
+      });
+      redisMock.set.mockRejectedValueOnce(new Error('redis write timeout'));
+
+      const res = await service.checkOut('tech-123');
+      expect(res.checkOutAt).toBe(checkedOutAt.toISOString());
+      expect(redisMock.del).toHaveBeenCalledWith('attendance:checked-in:tech-123:2026-10-11');
+
+      // Retry when Postgres already has checkOutAt set: self-heals cache to '0' before throwing 409
+      dbMock.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ ...mockAttendance, checkOutAt: checkedOutAt }]),
+          }),
+        }),
+      });
+
+      await expect(service.checkOut('tech-123')).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { code: 'ALREADY_CHECKED_OUT' },
+      });
+      expect(redisMock.set).toHaveBeenLastCalledWith(
+        'attendance:checked-in:tech-123:2026-10-11',
+        '0',
+        'EX',
+        300,
+      );
     });
   });
 });

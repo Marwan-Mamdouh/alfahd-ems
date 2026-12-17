@@ -3,6 +3,7 @@ import {
   ClockService,
   formatLocalTimestamp,
   getLocalWorkDate,
+  getSecondsUntilEndOfLocalDay,
   isAfterCutoff,
 } from './clock.service.js';
 
@@ -98,6 +99,44 @@ describe('ClockService & Timezone Helpers', () => {
     it("returns '-' for unparseable input", () => {
       expect(formatLocalTimestamp('not-a-date')).toBe('-');
       expect(formatLocalTimestamp('')).toBe('-');
+    });
+  });
+
+  describe('getSecondsUntilEndOfLocalDay', () => {
+    it('returns 86400 at exact local midnight in Africa/Cairo', () => {
+      // 2026-01-15T22:00:00.000Z is 00:00:00 on 2026-01-16 in Africa/Cairo (UTC+2)
+      const midnightCairo = new Date('2026-01-15T22:00:00.000Z');
+      expect(getSecondsUntilEndOfLocalDay(midnightCairo)).toBe(86400);
+    });
+
+    it('returns 1 at 23:59:59 in Africa/Cairo', () => {
+      // 2026-01-15T21:59:59.000Z is 23:59:59 in Africa/Cairo (UTC+2)
+      const lastSecondCairo = new Date('2026-01-15T21:59:59.000Z');
+      expect(getSecondsUntilEndOfLocalDay(lastSecondCairo)).toBe(1);
+    });
+
+    it('calculates remaining seconds at midday in Africa/Cairo (UTC+2)', () => {
+      // 2026-01-15T10:30:00.000Z is 12:30:00 in Africa/Cairo (UTC+2) -> 11.5h = 41400s left
+      const middayCairo = new Date('2026-01-15T10:30:00.000Z');
+      expect(getSecondsUntilEndOfLocalDay(middayCairo)).toBe(41400);
+    });
+
+    it('handles UTC/Cairo date boundary correctly', () => {
+      // 2026-01-15T22:30:00.000Z is 00:30:00 on 2026-01-16 in Africa/Cairo -> 84600s left
+      const afterCairoMidnight = new Date('2026-01-15T22:30:00.000Z');
+      expect(getSecondsUntilEndOfLocalDay(afterCairoMidnight)).toBe(84600);
+    });
+
+    it('handles 25-hour autumn fall-back and 23-hour spring-forward DST days accurately', () => {
+      // Africa/Cairo ends DST on last Thursday of October (2026-10-29 -> 2026-10-30 00:00+02:00 = 2026-10-29T22:00:00Z).
+      // 2026-10-29T06:00:00.000Z is 09:00:00 Cairo (UTC+3) -> 16 hours (57600s) remain until 22:00Z.
+      const cairoFallBack = new Date('2026-10-29T06:00:00.000Z');
+      expect(getSecondsUntilEndOfLocalDay(cairoFallBack, 'Africa/Cairo')).toBe(57600);
+
+      // America/New_York springs forward on 2026-03-08 (23-hour day).
+      // 2026-03-08T05:30:00.000Z is 00:30:00 EST (UTC-5) -> 22.5 hours (81000s) remain until 2026-03-09T04:00:00Z.
+      const nySpringForward = new Date('2026-03-08T05:30:00.000Z');
+      expect(getSecondsUntilEndOfLocalDay(nySpringForward, 'America/New_York')).toBe(81000);
     });
   });
 });
