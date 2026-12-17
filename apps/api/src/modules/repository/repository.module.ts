@@ -6,6 +6,9 @@ import { InventoryRepository } from './repositories/inventory.repository.js';
 import { RoutersRepository } from './repositories/routers.repository.js';
 import { IpRepository } from './repositories/ip.repository.js';
 import { UsersRepository } from './repositories/users.repository.js';
+import { TechnicianLocationsRepository } from './repositories/technician-locations.repository.js';
+import { TicketRoutesRepository } from './repositories/ticket-routes.repository.js';
+import { DeviceTokensRepository } from './repositories/device-tokens.repository.js';
 
 @Global()
 @Module({
@@ -17,6 +20,9 @@ import { UsersRepository } from './repositories/users.repository.js';
     RoutersRepository,
     IpRepository,
     UsersRepository,
+    TechnicianLocationsRepository,
+    TicketRoutesRepository,
+    DeviceTokensRepository,
   ],
   exports: [
     RepositoryService,
@@ -26,6 +32,9 @@ import { UsersRepository } from './repositories/users.repository.js';
     RoutersRepository,
     IpRepository,
     UsersRepository,
+    TechnicianLocationsRepository,
+    TicketRoutesRepository,
+    DeviceTokensRepository,
   ],
 })
 export class RepositoryModule {}

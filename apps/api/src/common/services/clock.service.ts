@@ -58,6 +58,68 @@ export function isAfterCutoff(
   return localTimeString(date, timeZone) > cutoff;
 }
 
+const offsetPartFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
+  let formatter = offsetPartFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    offsetPartFormatters.set(timeZone, formatter);
+  }
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of formatter.formatToParts(new Date(utcMs))) {
+    switch (part.type) {
+      case 'year':
+        year = Number(part.value);
+        break;
+      case 'month':
+        month = Number(part.value);
+        break;
+      case 'day':
+        day = Number(part.value);
+        break;
+      case 'hour':
+        hour = Number(part.value);
+        break;
+      case 'minute':
+        minute = Number(part.value);
+        break;
+      case 'second':
+        second = Number(part.value);
+        break;
+    }
+  }
+  return Date.UTC(year, month - 1, day, hour, minute, second) - utcMs;
+}
+
+/**
+ * Returns the remaining whole seconds until the end of the local calendar day
+ * (next local 00:00:00) in the specified timezone, accounting for DST
+ * transitions and clamped to at least 1 second so Redis EX TTLs are always
+ * strictly positive.
+ */
+export function getSecondsUntilEndOfLocalDay(date: Date, timeZone = 'Africa/Cairo'): number {
+  const [year, month, day] = getLocalWorkDate(date, timeZone).split('-').map(Number);
+  const nextMidnightNaiveUtc = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
+  const firstGuessUtc = nextMidnightNaiveUtc - getTimezoneOffsetMs(nextMidnightNaiveUtc, timeZone);
+  const nextLocalMidnightUtc = nextMidnightNaiveUtc - getTimezoneOffsetMs(firstGuessUtc, timeZone);
+  return Math.max(1, Math.ceil((nextLocalMidnightUtc - date.getTime()) / 1000));
+}
+
 /** Full date+time formatters (one per timezone) for report rendering. */
 const timestampFormatters = new Map<string, Intl.DateTimeFormat>();
 

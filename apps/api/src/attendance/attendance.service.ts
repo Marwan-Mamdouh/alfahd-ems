@@ -5,12 +5,13 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type {
@@ -28,7 +29,13 @@ import {
 } from '../database/schema/index.js';
 import { haversineDistanceMeters } from '../common/utils/geo.utils.js';
 import { calculateHoursWorked } from '../common/utils/attendance.utils.js';
-import { ClockService, getLocalWorkDate, isAfterCutoff } from '../common/services/clock.service.js';
+import {
+  ClockService,
+  getLocalWorkDate,
+  getSecondsUntilEndOfLocalDay,
+  isAfterCutoff,
+} from '../common/services/clock.service.js';
+import { REDIS_CLIENT } from '../redis/redis.constants.js';
 import type { OverrideAttendanceRequestDto } from './dto/override-attendance.dto.js';
 import type { AttendanceQueryRequestDto } from './dto/attendance-query.dto.js';
 import type { AttendanceListRequestDto } from './dto/attendance-list.dto.js';
@@ -48,14 +55,64 @@ function isAttendanceWorkDateConflict(error: unknown): boolean {
   );
 }
 
+const CHECKED_IN_CACHE_ACTIVE = '1';
+const CHECKED_IN_CACHE_INACTIVE = '0';
+const NOT_CHECKED_IN_CACHE_TTL_SECONDS = 300;
+
 @Injectable()
 export class AttendanceService {
+  private readonly logger = new Logger(AttendanceService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly configService: ConfigService,
     private readonly clockService: ClockService,
     @InjectQueue('reports') private readonly reportsQueue: Queue,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
+
+  private getTimezone(): string {
+    return this.configService.get<string>('APP_TIMEZONE') ?? 'Africa/Cairo';
+  }
+
+  private getCheckedInCacheKey(userId: string, workDate: string): string {
+    return `attendance:checked-in:${userId}:${workDate}`;
+  }
+
+  private async cacheCheckedInStatus(
+    userId: string,
+    workDate: string,
+    isCheckedIn: boolean,
+    now: Date,
+    timezone: string,
+  ): Promise<void> {
+    const key = this.getCheckedInCacheKey(userId, workDate);
+    try {
+      if (isCheckedIn) {
+        await this.redis.set(
+          key,
+          CHECKED_IN_CACHE_ACTIVE,
+          'EX',
+          getSecondsUntilEndOfLocalDay(now, timezone),
+        );
+        return;
+      }
+      await this.redis.set(key, CHECKED_IN_CACHE_INACTIVE, 'EX', NOT_CHECKED_IN_CACHE_TTL_SECONDS);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to update attendance check-in cache for key ${key}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      if (!isCheckedIn && typeof this.redis.del === 'function') {
+        try {
+          await this.redis.del(key);
+        } catch {
+          // Best-effort eviction; Postgres remains authoritative on next read if Redis recovers.
+        }
+      }
+    }
+  }
 
   async list(query: AttendanceListRequestDto): Promise<AttendanceListResponseDto> {
     if (query.from && query.to && query.from > query.to) {
@@ -188,7 +245,7 @@ export class AttendanceService {
     }
 
     const now = this.clockService.now();
-    const timezone = this.configService.get<string>('APP_TIMEZONE') ?? 'Africa/Cairo';
+    const timezone = this.getTimezone();
     const workDate = getLocalWorkDate(now, timezone);
 
     // Verify unique check-in per day
@@ -243,6 +300,7 @@ export class AttendanceService {
     }
 
     const created = rows[0];
+    await this.cacheCheckedInStatus(userId, workDate, true, now, timezone);
     return {
       id: created.id,
       workDate: created.workDate,
@@ -254,7 +312,7 @@ export class AttendanceService {
 
   async checkOut(userId: string): Promise<AttendanceRecordDto> {
     const now = this.clockService.now();
-    const timezone = this.configService.get<string>('APP_TIMEZONE') ?? 'Africa/Cairo';
+    const timezone = this.getTimezone();
     const workDate = getLocalWorkDate(now, timezone);
 
     const rows = await this.db
@@ -275,6 +333,7 @@ export class AttendanceService {
     }
 
     if (record.checkOutAt != null) {
+      await this.cacheCheckedInStatus(userId, workDate, false, now, timezone);
       throw new HttpException(
         {
           code: 'ALREADY_CHECKED_OUT',
@@ -297,6 +356,7 @@ export class AttendanceService {
       .returning();
 
     if (updatedRows.length === 0) {
+      await this.cacheCheckedInStatus(userId, workDate, false, now, timezone);
       throw new HttpException(
         {
           code: 'ALREADY_CHECKED_OUT',
@@ -307,6 +367,7 @@ export class AttendanceService {
     }
 
     const updated = updatedRows[0];
+    await this.cacheCheckedInStatus(userId, workDate, false, now, timezone);
     const hoursWorked = calculateHoursWorked(record.checkInAt, now);
 
     return {
@@ -363,6 +424,7 @@ export class AttendanceService {
     }
 
     const now = this.clockService.now();
+    const timezone = this.getTimezone();
     let updatedRows: AttendanceRecord[];
     try {
       updatedRows = await this.db
@@ -371,10 +433,7 @@ export class AttendanceService {
           ...(dto.checkInAt
             ? {
                 checkInAt: effectiveCheckIn,
-                workDate: getLocalWorkDate(
-                  effectiveCheckIn,
-                  this.configService.get<string>('APP_TIMEZONE') ?? 'Africa/Cairo',
-                ),
+                workDate: getLocalWorkDate(effectiveCheckIn, timezone),
               }
             : {}),
           ...(dto.checkOutAt ? { checkOutAt: effectiveCheckOut } : {}),
@@ -397,6 +456,19 @@ export class AttendanceService {
     }
 
     const updated = updatedRows[0];
+    const todayWorkDate = getLocalWorkDate(now, timezone);
+    if (updated.workDate === todayWorkDate) {
+      await this.cacheCheckedInStatus(
+        updated.userId,
+        todayWorkDate,
+        updated.checkOutAt == null,
+        now,
+        timezone,
+      );
+    } else if (record.workDate === todayWorkDate) {
+      await this.cacheCheckedInStatus(record.userId, todayWorkDate, false, now, timezone);
+    }
+
     return {
       id: updated.id,
       workDate: updated.workDate,
@@ -454,11 +526,42 @@ export class AttendanceService {
     return { jobId: String(job.id) };
   }
 
-  async isCheckedIn(_userId: string): Promise<boolean> {
-    // TODO(WS-A): Implement Redis-cached check-in status lookup per docs/contracts/ping-schema.md §2
-    throw new ServiceUnavailableException({
-      code: 'contract-pending',
-      message: 'AttendanceService.isCheckedIn is not yet implemented (pending WS-A)',
-    });
+  async isCheckedIn(userId: string): Promise<boolean> {
+    const now = this.clockService.now();
+    const timezone = this.getTimezone();
+    const workDate = getLocalWorkDate(now, timezone);
+    const key = this.getCheckedInCacheKey(userId, workDate);
+
+    try {
+      const cached = await this.redis.get(key);
+      if (cached === CHECKED_IN_CACHE_ACTIVE) {
+        return true;
+      }
+      if (cached === CHECKED_IN_CACHE_INACTIVE) {
+        return false;
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to read attendance check-in cache for key ${key}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+
+    const rows = await this.db
+      .select({ id: attendanceRecords.id })
+      .from(attendanceRecords)
+      .where(
+        and(
+          eq(attendanceRecords.userId, userId),
+          eq(attendanceRecords.workDate, workDate),
+          isNull(attendanceRecords.checkOutAt),
+        ),
+      )
+      .limit(1);
+
+    const checkedIn = rows.length > 0;
+    await this.cacheCheckedInStatus(userId, workDate, checkedIn, now, timezone);
+    return checkedIn;
   }
 }
