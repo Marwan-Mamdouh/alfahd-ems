@@ -19,6 +19,7 @@ import { ticketPriorityLabel, ticketTypeLabel } from "./ticket-badges";
 export interface TicketFormProps {
   isOpen: boolean;
   customers: readonly CustomerStubRow[];
+  mode?: "create" | "edit";
   initialValues?: Partial<CreateTicketFormValues>;
   isSubmitting?: boolean;
   errorMessage?: string | null;
@@ -42,6 +43,17 @@ const TICKET_PRIORITY_VALUES: readonly TicketPriority[] = [
   TicketPriority.HIGH,
   TicketPriority.URGENT,
 ];
+
+export const DEFAULT_PRIORITY_BY_TICKET_TYPE: Record<TicketType, TicketPriority> = {
+  [TicketType.INSTALLATION]: TicketPriority.MEDIUM,
+  [TicketType.TECHNICAL_ISSUE]: TicketPriority.HIGH,
+  [TicketType.COMPLAINT]: TicketPriority.MEDIUM,
+  [TicketType.MAINTENANCE]: TicketPriority.HIGH,
+};
+
+export function getDefaultTicketPriority(type: TicketType): TicketPriority {
+  return DEFAULT_PRIORITY_BY_TICKET_TYPE[type];
+}
 
 export function validateCreateTicketForm(
   values: CreateTicketFormValues
@@ -67,6 +79,7 @@ export function validateCreateTicketForm(
 export function TicketForm({
   isOpen,
   customers,
+  mode = "create",
   initialValues,
   isSubmitting = false,
   errorMessage = null,
@@ -74,11 +87,12 @@ export function TicketForm({
   onSubmit,
 }: TicketFormProps) {
   const activeCustomers = customers.filter((c) => c.status === CustomerStatus.ACTIVE);
+  const initialType = initialValues?.type ?? TicketType.INSTALLATION;
 
   const [values, setValues] = useState<CreateTicketFormValues>({
     customerId: initialValues?.customerId ?? "",
-    type: initialValues?.type ?? TicketType.INSTALLATION,
-    priority: initialValues?.priority ?? TicketPriority.MEDIUM,
+    type: initialType,
+    priority: initialValues?.priority ?? getDefaultTicketPriority(initialType),
     description: initialValues?.description ?? "",
   });
 
@@ -180,12 +194,14 @@ export function TicketForm({
                 id="ticket-type-select"
                 value={values.type}
                 disabled={busy}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextType = e.target.value as TicketType;
                   setValues((prev) => ({
                     ...prev,
-                    type: e.target.value as TicketType,
-                  }))
-                }
+                    type: nextType,
+                    priority: mode === "edit" ? prev.priority : getDefaultTicketPriority(nextType),
+                  }));
+                }}
                 className={SELECT_CLASS}
                 data-testid="ticket-type-select"
               >
