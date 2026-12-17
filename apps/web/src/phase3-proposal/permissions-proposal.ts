@@ -8,6 +8,7 @@
 import type { Role } from "@alfahd/types";
 import type {
   CustomerStubCapabilities,
+  DispatchSettingsCapabilities,
   MorningAssignmentCapabilities,
   TechnicianCapabilities,
   TicketCapabilities,
@@ -33,10 +34,15 @@ export const PROPOSED_PHASE3_PERMISSIONS = {
   // M3a/M3b Technician Dispatch View
   "technicians.read": ["ADMIN", "CS"],
 
-  // M3b Morning Batch Assignment (Preliminary — Override rules pending Marwan review)
+  // M3b Morning Batch, Intraday & Redistribution (`suggestion-contract.md` §4 & Issue #158)
   "assignments.review": ["ADMIN", "CS"],
+  "assignments.run": ["ADMIN", "CS"],
   "assignments.confirm": ["ADMIN", "CS"],
   "assignments.override": ["ADMIN", "CS"],
+  "assignments.reject": ["ADMIN", "CS"],
+  "assignments.redistribute": ["ADMIN", "CS"],
+  "dispatch.settings.read": ["ADMIN"],
+  "dispatch.settings.manage": ["ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type ProposedPhase3Permission = keyof typeof PROPOSED_PHASE3_PERMISSIONS;
@@ -75,6 +81,7 @@ export function getProposedTechnicianCapabilities(role?: Role | null): Technicia
   return {
     read: hasProposedPermission(role, "technicians.read"),
     assignTicket: hasProposedPermission(role, "tickets.assign"),
+    redistribute: hasProposedPermission(role, "assignments.redistribute"),
   };
 }
 
@@ -83,8 +90,19 @@ export function getProposedMorningAssignmentCapabilities(
 ): MorningAssignmentCapabilities {
   return {
     view: hasProposedPermission(role, "assignments.review"),
+    runBatch: hasProposedPermission(role, "assignments.run"),
     confirmBatch: hasProposedPermission(role, "assignments.confirm"),
     overrideSuggestion: hasProposedPermission(role, "assignments.override"),
+    rejectSuggestion: hasProposedPermission(role, "assignments.reject"),
+  };
+}
+
+export function getProposedDispatchSettingsCapabilities(
+  role?: Role | null
+): DispatchSettingsCapabilities {
+  return {
+    view: hasProposedPermission(role, "dispatch.settings.read"),
+    edit: hasProposedPermission(role, "dispatch.settings.manage"),
   };
 }
 

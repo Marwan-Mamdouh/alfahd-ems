@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Eye, UserPlus } from "lucide-react";
+import { ArrowLeftRight, Eye, UserPlus } from "lucide-react";
 import { UserStatus } from "@alfahd/types";
 import { EmployeeAvatar } from "@/components/employees/employee-table";
 import { DataTable } from "@/components/shared/data-table/data-table";
@@ -22,6 +22,7 @@ export interface TechnicianTableProps {
   onPageChange?: (page: number) => void;
   onViewDetail?: (tech: TechnicianOperationRow) => void;
   onAssignTicket?: (tech: TechnicianOperationRow) => void;
+  onRedistribute?: (tech: TechnicianOperationRow) => void;
 }
 
 export function TechnicianTable({
@@ -30,8 +31,10 @@ export function TechnicianTable({
   onPageChange,
   onViewDetail,
   onAssignTicket,
+  onRedistribute,
 }: TechnicianTableProps) {
   const canAssign = capabilities?.assignTicket === true && Boolean(onAssignTicket);
+  const canRedistribute = capabilities?.redistribute === true && Boolean(onRedistribute);
 
   const columns = useMemo<ColumnDef<TechnicianOperationRow>[]>(
     () => [
@@ -124,11 +127,23 @@ export function TechnicianTable({
                 <UserPlus className="size-4 text-teal-600" aria-hidden="true" />
               </Button>
             )}
+            {canRedistribute && row.status === UserStatus.ACTIVE && onRedistribute && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`إعادة توزيع تذاكر ${row.name}`}
+                onClick={() => onRedistribute(row)}
+                data-testid={`technician-redistribute-btn-${row.id}`}
+              >
+                <ArrowLeftRight className="size-4 text-amber-600" aria-hidden="true" />
+              </Button>
+            )}
           </div>
         ),
       },
     ],
-    [canAssign, onAssignTicket, onViewDetail]
+    [canAssign, canRedistribute, onAssignTicket, onRedistribute, onViewDetail]
   );
 
   const pageData = data.kind === "ready" ? data.value : null;

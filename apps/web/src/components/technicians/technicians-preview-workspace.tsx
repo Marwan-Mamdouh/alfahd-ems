@@ -15,14 +15,21 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type {
+  OverrideSuggestionInput,
+  RedistributionPreviewModel,
   Remote,
   TechnicianDetailModel,
   TechnicianFilter,
   TechnicianOperationRow,
 } from "@/phase3-proposal/contracts";
-import { PREVIEW_TECHNICIANS, PREVIEW_TICKETS } from "@/phase3-proposal/fixtures";
+import {
+  PREVIEW_REDISTRIBUTION_PREVIEW,
+  PREVIEW_TECHNICIANS,
+  PREVIEW_TICKETS,
+} from "@/phase3-proposal/fixtures";
 import { getProposedTechnicianCapabilities } from "@/phase3-proposal/permissions-proposal";
 import { TechnicianDetail } from "./technician-detail";
+import { TechnicianRedistributionDialog } from "./technician-redistribution-dialog";
 import { TechnicianTable } from "./technician-table";
 
 export function TechniciansPreviewWorkspace() {
@@ -31,6 +38,10 @@ export function TechniciansPreviewWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [assignModalTech, setAssignModalTech] = useState<TechnicianOperationRow | null>(null);
   const [chosenTicketId, setChosenTicketId] = useState<string>("");
+  const [redistributeTech, setRedistributeTech] = useState<TechnicianOperationRow | null>(null);
+  const [redistributionPreview, setRedistributionPreview] = useState<RedistributionPreviewModel>(
+    PREVIEW_REDISTRIBUTION_PREVIEW
+  );
 
   const capabilities = useMemo(() => getProposedTechnicianCapabilities(Role.CS), []);
 
@@ -94,12 +105,72 @@ export function TechniciansPreviewWorkspace() {
     setChosenTicketId("");
   };
 
+  const openRedistributionPreview = (tech: TechnicianOperationRow) => {
+    setRedistributeTech(tech);
+    setRedistributionPreview({
+      ...PREVIEW_REDISTRIBUTION_PREVIEW,
+      sourceTechnicianId: tech.id,
+      sourceTechnicianName: tech.name,
+    });
+  };
+
+  const handleOverrideRedistribution = async (input: OverrideSuggestionInput) => {
+    const replacement = technicians.find((t) => t.id === input.overrideTechnicianId);
+    setRedistributionPreview((prev) => ({
+      ...prev,
+      batch: {
+        ...prev.batch,
+        suggestions: prev.batch.suggestions.map((s) =>
+          s.id === input.suggestionId
+            ? {
+                ...s,
+                status: "CONFIRMED",
+                confirmedTechnicianId: input.overrideTechnicianId,
+                confirmedTechnicianName: replacement?.name ?? null,
+                overrideReason: input.overrideReason,
+                decidedAt: new Date().toISOString(),
+              }
+            : s
+        ),
+      },
+    }));
+  };
+
+  const handleConfirmRedistribution = async (technicianId: string) => {
+    setTechnicians((prev) =>
+      prev.map((t) =>
+        t.id === technicianId
+          ? {
+              ...t,
+              status: UserStatus.ON_LEAVE,
+              assignedTicketsCount: 0,
+              inProgressTicketNumber: null,
+              assignedTickets: [],
+            }
+          : t
+      )
+    );
+    setRedistributeTech(null);
+  };
+
   return (
     <div className="space-y-6" dir="rtl" data-testid="technicians-preview-workspace">
       <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
         <strong>معاينة المرحلة الثالثة (Technicians — بيانات تجريبية معزولة):</strong> تعرض هذه
         الواجهة حالات التوفر الموثّقة فقط (<code>ACTIVE | ON_LEAVE | INACTIVE</code> وحالة تسجيل
         الحضور) دون أي حسابات عبء عمل غير معتمدة.
+        <TechnicianRedistributionDialog
+          isOpen={Boolean(redistributeTech)}
+          technician={redistributeTech}
+          previewState={
+            redistributeTech ? { kind: "ready", value: redistributionPreview } : { kind: "empty" }
+          }
+          availableTechnicians={technicians}
+          capabilities={{ redistribute: capabilities.redistribute }}
+          onClose={() => setRedistributeTech(null)}
+          onConfirmRedistribution={handleConfirmRedistribution}
+          onOverrideSuggestion={handleOverrideRedistribution}
+        />
       </div>
 
       {selectedTech ? (
@@ -108,6 +179,7 @@ export function TechniciansPreviewWorkspace() {
           capabilities={capabilities}
           onBack={() => setSelectedId(null)}
           onAssignTicket={(tech) => setAssignModalTech(tech)}
+          onRedistribute={openRedistributionPreview}
         />
       ) : (
         <>
@@ -130,6 +202,20 @@ export function TechniciansPreviewWorkspace() {
                 className="h-10 rounded-xl pe-4 ps-10 text-xs"
                 data-testid="technician-search-input"
               />
+              <TechnicianRedistributionDialog
+                isOpen={Boolean(redistributeTech)}
+                technician={redistributeTech}
+                previewState={
+                  redistributeTech
+                    ? { kind: "ready", value: redistributionPreview }
+                    : { kind: "empty" }
+                }
+                availableTechnicians={technicians}
+                capabilities={{ redistribute: capabilities.redistribute }}
+                onClose={() => setRedistributeTech(null)}
+                onConfirmRedistribution={handleConfirmRedistribution}
+                onOverrideSuggestion={handleOverrideRedistribution}
+              />
             </div>
 
             <select
@@ -149,6 +235,20 @@ export function TechniciansPreviewWorkspace() {
               <option value={UserStatus.ON_LEAVE}>في إجازة</option>
               <option value={UserStatus.INACTIVE}>غير نشط</option>
             </select>
+            <TechnicianRedistributionDialog
+              isOpen={Boolean(redistributeTech)}
+              technician={redistributeTech}
+              previewState={
+                redistributeTech
+                  ? { kind: "ready", value: redistributionPreview }
+                  : { kind: "empty" }
+              }
+              availableTechnicians={technicians}
+              capabilities={{ redistribute: capabilities.redistribute }}
+              onClose={() => setRedistributeTech(null)}
+              onConfirmRedistribution={handleConfirmRedistribution}
+              onOverrideSuggestion={handleOverrideRedistribution}
+            />
           </div>
 
           <TechnicianTable
@@ -156,6 +256,7 @@ export function TechniciansPreviewWorkspace() {
             capabilities={capabilities}
             onViewDetail={(t) => setSelectedId(t.id)}
             onAssignTicket={(t) => setAssignModalTech(t)}
+            onRedistribute={openRedistributionPreview}
           />
         </>
       )}
@@ -201,6 +302,18 @@ export function TechniciansPreviewWorkspace() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <TechnicianRedistributionDialog
+        isOpen={Boolean(redistributeTech)}
+        technician={redistributeTech}
+        previewState={
+          redistributeTech ? { kind: "ready", value: redistributionPreview } : { kind: "empty" }
+        }
+        availableTechnicians={technicians}
+        capabilities={{ redistribute: capabilities.redistribute }}
+        onClose={() => setRedistributeTech(null)}
+        onConfirmRedistribution={handleConfirmRedistribution}
+        onOverrideSuggestion={handleOverrideRedistribution}
+      />
     </div>
   );
 }

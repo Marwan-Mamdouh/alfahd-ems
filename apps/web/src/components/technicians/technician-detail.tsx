@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Building2, UserPlus } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Building2, UserPlus } from "lucide-react";
 import { UserStatus } from "@alfahd/types";
 import { EmployeeAvatar } from "@/components/employees/employee-table";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
@@ -24,6 +24,7 @@ export interface TechnicianDetailProps {
   capabilities?: Partial<TechnicianCapabilities>;
   onBack?: () => void;
   onAssignTicket?: (technician: TechnicianDetailModel) => void;
+  onRedistribute?: (technician: TechnicianDetailModel) => void;
   onSelectTicket?: (ticket: TicketRow) => void;
 }
 
@@ -32,6 +33,7 @@ export function TechnicianDetail({
   capabilities,
   onBack,
   onAssignTicket,
+  onRedistribute,
   onSelectTicket,
 }: TechnicianDetailProps) {
   if (data.kind === "loading") {
@@ -49,6 +51,10 @@ export function TechnicianDetail({
     capabilities?.assignTicket === true &&
     tech.status === UserStatus.ACTIVE &&
     Boolean(onAssignTicket);
+  const canRedistribute =
+    capabilities?.redistribute === true &&
+    tech.status === UserStatus.ACTIVE &&
+    Boolean(onRedistribute);
 
   return (
     <div className="space-y-6" dir="rtl" data-testid="technician-detail-view">
@@ -75,18 +81,32 @@ export function TechnicianDetail({
           </div>
         </div>
 
-        {canAssign && onAssignTicket && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => onAssignTicket(tech)}
-            className="bg-teal-600 text-white hover:bg-teal-700"
-            data-testid="technician-detail-assign-btn"
-          >
-            <UserPlus className="me-1.5 size-4" aria-hidden="true" />
-            تعيين تذكرة لهذا الفني
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canAssign && onAssignTicket && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onAssignTicket(tech)}
+              className="bg-teal-600 text-white hover:bg-teal-700"
+              data-testid="technician-detail-assign-btn"
+            >
+              <UserPlus className="me-1.5 size-4" aria-hidden="true" />
+              تعيين تذكرة لهذا الفني
+            </Button>
+          )}
+          {canRedistribute && onRedistribute && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onRedistribute(tech)}
+              data-testid="technician-detail-redistribute-btn"
+            >
+              <ArrowLeftRight className="me-1.5 size-4 text-amber-600" aria-hidden="true" />
+              تحويل لإجازة وإعادة التوزيع
+            </Button>
+          )}
+        </div>
       </div>
 
       {tech.status !== UserStatus.ACTIVE && (
