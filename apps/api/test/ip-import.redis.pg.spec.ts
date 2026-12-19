@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { ExecutionContext } from '@nestjs/common';
 import request from 'supertest';
@@ -24,7 +25,6 @@ import { IpService } from '../src/modules/ip-management/ip.service.js';
 import { IpImportWorker } from '../src/modules/ip-management/ip-import.worker.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
 import { JobsController } from '../src/jobs/jobs.controller.js';
-import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard.js';
 import type { JwtUser } from '../src/auth/strategies/jwt.strategy.js';
 import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
 import { LocalReportStorageService } from '../src/storage/local-report-storage.service.js';
@@ -175,16 +175,19 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     let currentUser: JwtUser = requester;
     const module = await Test.createTestingModule({
       controllers: [JobsController],
-      providers: [{ provide: JobsService, useValue: jobs }],
-    })
-      .overrideGuard(JwtAuthGuard)
-      .useValue({
-        canActivate: (context: ExecutionContext) => {
-          context.switchToHttp().getRequest().user = currentUser;
-          return true;
+      providers: [
+        { provide: JobsService, useValue: jobs },
+        {
+          provide: APP_GUARD,
+          useValue: {
+            canActivate: (context: ExecutionContext) => {
+              context.switchToHttp().getRequest().user = currentUser;
+              return true;
+            },
+          },
         },
-      })
-      .compile();
+      ],
+    }).compile();
     const app = module.createNestApplication();
     await app.init();
     try {

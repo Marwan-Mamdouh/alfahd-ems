@@ -10,7 +10,6 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
-  UseGuards,
 } from '@nestjs/common';
 import { Role } from '@alfahd/types';
 import {
@@ -30,13 +29,11 @@ import {
 import { WarehousesService } from './warehouses.service.js';
 import { routes } from '../../common/constants/routes.constants.js';
 import { CreateWarehouseDto, UpdateWarehouseDto, QueryWarehousesDto } from './dto/index.js';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 
 @ApiTags('warehouses')
 @ApiBearerAuth()
 @Controller(routes.warehouses.root)
-@UseGuards(JwtAuthGuard)
 export class WarehousesController {
   constructor(private readonly warehousesService: WarehousesService) {}
 

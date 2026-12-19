@@ -10,7 +10,6 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -25,11 +24,9 @@ import { Role } from '@alfahd/types';
 import { ProductsService } from './products.service.js';
 import { CreateProductDto, UpdateProductDto, QueryProductsDto } from './dto/index.js';
 import { routes } from '../../common/constants/routes.constants.js';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 
 @Controller(routes.products.root)
-@UseGuards(JwtAuthGuard)
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 

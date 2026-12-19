@@ -32,9 +32,9 @@ import {
   RefreshTokenResponseDto,
   ResetPasswordRequestDto,
 } from './dto.js';
-import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RateLimitGuard } from './guards/rate-limit.guard.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
+import { Public } from './decorators/public.decorator.js';
 import type { JwtUser } from './strategies/jwt.strategy.js';
 import {
   REFRESH_COOKIE_NAME,
@@ -56,6 +56,7 @@ export class AuthController {
   ) {}
 
   @Post(routes.auth.login)
+  @Public()
   @UseGuards(RateLimitGuard)
   @HttpCode(200)
   @ApiOperation({ summary: 'Authenticate user and issue tokens' })
@@ -95,6 +96,7 @@ export class AuthController {
   }
 
   @Post(routes.auth.refresh)
+  @Public()
   @HttpCode(200)
   @ApiOperation({ summary: 'Refresh access token using refresh token cookie or body' })
   @ApiOkResponse({
@@ -134,7 +136,6 @@ export class AuthController {
   }
 
   @Post(routes.auth.logout)
-  @UseGuards(JwtAuthGuard)
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Log out and invalidate session' })
@@ -165,6 +166,7 @@ export class AuthController {
   }
 
   @Post(routes.auth.forgotPassword)
+  @Public()
   @HttpCode(200)
   @ApiOperation({ summary: 'Request a password reset link' })
   @ApiOkResponse({
@@ -178,6 +180,7 @@ export class AuthController {
   }
 
   @Post(routes.auth.resetPassword)
+  @Public()
   @HttpCode(200)
   @ApiOperation({ summary: 'Reset password using a valid token' })
   @ApiOkResponse({ description: 'Password reset successfully', type: AuthOkResponseDto })
@@ -188,7 +191,6 @@ export class AuthController {
   }
 
   @Patch('change-password')
-  @UseGuards(JwtAuthGuard)
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Change your own password' })

@@ -10,12 +10,9 @@ import {
   Post,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { Role, type AttendanceRecordDto } from '@alfahd/types';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
 import { AttendanceService } from './attendance.service.js';
@@ -34,7 +31,6 @@ import { AttendanceListRequestDto, AttendanceListResponseDto } from './dto/atten
 import { routes } from '../common/constants/routes.constants.js';
 
 @Controller(routes.attendance.root)
-@UseGuards(JwtAuthGuard, RolesGuard)
 export class AttendanceController {
   constructor(private readonly attendanceService: AttendanceService) {}
 

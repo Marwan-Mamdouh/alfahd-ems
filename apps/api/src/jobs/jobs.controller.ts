@@ -1,6 +1,5 @@
-import { Controller, Get, Param, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
 import { JobsService } from './jobs.service.js';
 import type { JobStatusResponseDto } from '@alfahd/types';
@@ -17,7 +16,6 @@ import { routes } from '../common/constants/routes.constants.js';
 @ApiTags('jobs')
 @ApiBearerAuth()
 @Controller(routes.jobs.root)
-@UseGuards(JwtAuthGuard)
 export class JobsController {
   constructor(private readonly jobsService: JobsService) {}
 
