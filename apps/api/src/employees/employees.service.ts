@@ -3,7 +3,6 @@ import type { EmployeeDto, EmployeeLookupDto, UserStatus } from '@alfahd/types';
 import { Role } from '@alfahd/types';
 import { UsersService } from '../users/users.service.js';
 import { StorageService } from '../storage/storage.interface.js';
-import { SessionService } from '../redis/session.service.js';
 import { getImageMimeTypeFromBuffer } from '../common/utils/file.utils.js';
 import { toEmployeeDto, toEmployeeLookupDto } from '../database/schema/mappers.js';
 import type { CreateEmployeeRequestDto } from './dto/create-employee.dto.js';
@@ -20,7 +19,6 @@ export class EmployeesService {
   constructor(
     private readonly usersService: UsersService,
     private readonly storageService: StorageService,
-    private readonly sessionService: SessionService,
   ) {}
 
   private mapEmployee(user: User): EmployeeDto {
@@ -84,11 +82,6 @@ export class EmployeesService {
     }
 
     const updatedUser = await this.usersService.updateEmployeeStatus(id, status, reason, actorId);
-
-    // If status is changed to INACTIVE, revoke all active sessions in Redis
-    if (status === 'INACTIVE') {
-      await this.sessionService.revokeAllSessions(updatedUser.id);
-    }
 
     return this.mapEmployee(updatedUser);
   }
