@@ -53,8 +53,11 @@ describe('Routers (e2e)', () => {
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 
   const fakeStorage = new FakeStorageService();
-  let latestReportJobResult: { downloadUrl: string; totalRows: number; completedAt: string } | null =
-    null;
+  let latestReportJobResult: {
+    downloadUrl: string;
+    totalRows: number;
+    completedAt: string;
+  } | null = null;
 
   const mockReportsQueue = {
     add: vi.fn(async (_name: string, data: unknown) => ({

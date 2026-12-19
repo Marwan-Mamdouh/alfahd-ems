@@ -25,7 +25,7 @@ export class IpImportWorker extends WorkerHost implements OnApplicationShutdown 
   }
 
   async process(job: Job<IpImportJobData>): Promise<IpImportResultDto> {
-    if (job.data.type !== 'IP_CSV_IMPORT') {
+    if (job.data?.type !== 'IP_CSV_IMPORT') {
       throw new UnrecoverableError(`Unsupported import job type: ${String(job.data?.type)}`);
     }
 

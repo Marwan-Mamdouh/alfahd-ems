@@ -21,11 +21,11 @@ export class ReportsWorker extends WorkerHost implements OnApplicationShutdown {
   }
 
   async process(job: Job<ReportJobData>): Promise<ReportGenerationResult> {
-    if (job.data.type === 'ATTENDANCE_SUMMARY') {
+    if (job.data?.type === 'ATTENDANCE_SUMMARY') {
       return this.attendanceReportService.generateSummaryReport(job.data.params ?? {});
     }
 
-    if (job.data.type === 'ROUTER_INVENTORY_REPORT') {
+    if (job.data?.type === 'ROUTER_INVENTORY_REPORT') {
       return this.routerInventoryReportService.generateInventoryReport(job.data.params ?? {});
     }
 
