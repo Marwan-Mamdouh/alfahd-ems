@@ -8,6 +8,8 @@ export const DRIZZLE = 'DRIZZLE';
 export const DRIZZLE_POOL = 'DRIZZLE_POOL';
 
 export type Db = NodePgDatabase<typeof schema>;
+export type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type DbOrTx = Db | DbTx;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {

@@ -19,8 +19,8 @@ import type {
   AttendanceRecordDto,
   AttendanceStatus,
 } from '@alfahd/types';
-import { Role } from '@alfahd/types';
 import { DRIZZLE, type Db } from '../database/database.module.js';
+import { isEligibleTechnician } from '../users/user-eligibility.js';
 import {
   attendanceRecords,
   users,
@@ -194,7 +194,7 @@ export class AttendanceService {
       throw new NotFoundException('User not found');
     }
 
-    if (user.role !== Role.TECHNICIAN || user.status !== 'ACTIVE') {
+    if (!isEligibleTechnician(user)) {
       throw new ForbiddenException('Only active technicians can check in');
     }
 

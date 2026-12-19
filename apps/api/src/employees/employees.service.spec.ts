@@ -5,7 +5,6 @@ import { EmployeesService } from './employees.service.js';
 import type { User } from '../database/schema/index.js';
 import type { UsersService } from '../users/users.service.js';
 import type { StorageService } from '../storage/storage.interface.js';
-import type { SessionService } from '../redis/session.service.js';
 
 describe('EmployeesService', () => {
   let service: EmployeesService;
@@ -22,9 +21,6 @@ describe('EmployeesService', () => {
     uploadFile: ReturnType<typeof vi.fn>;
     deleteFile: ReturnType<typeof vi.fn>;
     getOptimizedUrl: ReturnType<typeof vi.fn>;
-  };
-  let sessionServiceMock: {
-    revokeAllSessions: ReturnType<typeof vi.fn>;
   };
 
   const mockUser: User = {
@@ -65,14 +61,9 @@ describe('EmployeesService', () => {
       getOptimizedUrl: vi.fn((key: string) => `https://cdn.example.com/${key}`),
     };
 
-    sessionServiceMock = {
-      revokeAllSessions: vi.fn().mockResolvedValue(2),
-    };
-
     service = new EmployeesService(
       usersServiceMock as unknown as UsersService,
       storageServiceMock as unknown as StorageService,
-      sessionServiceMock as unknown as SessionService,
     );
   });
 
@@ -145,7 +136,6 @@ describe('EmployeesService', () => {
         service.updateStatus('user-123', 'INACTIVE', 'Reason', 'user-123'),
       ).rejects.toThrow('Admin cannot deactivate their own account');
       expect(usersServiceMock.updateEmployeeStatus).not.toHaveBeenCalled();
-      expect(sessionServiceMock.revokeAllSessions).not.toHaveBeenCalled();
     });
 
     it('prevents self-deactivation when the UUID uses different casing', async () => {
@@ -160,20 +150,25 @@ describe('EmployeesService', () => {
       expect(usersServiceMock.updateEmployeeStatus).not.toHaveBeenCalled();
     });
 
-    it('revokes sessions using the persisted user ID rather than the requested casing', async () => {
+    it('delegates INACTIVE status updates to UsersService (which owns session revocation)', async () => {
       usersServiceMock.updateEmployeeStatus.mockResolvedValue({
         ...mockUser,
         id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         status: 'INACTIVE',
+        isActive: false,
       });
-      await service.updateStatus(
+      const result = await service.updateStatus(
         'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
         'INACTIVE',
         'Reason',
         'admin-123',
       );
-      expect(sessionServiceMock.revokeAllSessions).toHaveBeenCalledWith(
-        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      expect(result.status).toBe('INACTIVE');
+      expect(usersServiceMock.updateEmployeeStatus).toHaveBeenCalledWith(
+        'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+        'INACTIVE',
+        'Reason',
+        'admin-123',
       );
     });
 
@@ -184,23 +179,7 @@ describe('EmployeesService', () => {
       expect(usersServiceMock.updateEmployeeStatus).not.toHaveBeenCalled();
     });
 
-    it('revokes all sessions when status is set to INACTIVE', async () => {
-      const inactiveUser = { ...mockUser, status: 'INACTIVE', isActive: false };
-      usersServiceMock.updateEmployeeStatus.mockResolvedValue(inactiveUser);
-
-      const result = await service.updateStatus('user-123', 'INACTIVE', 'Resigned', 'admin-123');
-
-      expect(result.status).toBe('INACTIVE');
-      expect(usersServiceMock.updateEmployeeStatus).toHaveBeenCalledWith(
-        'user-123',
-        'INACTIVE',
-        'Resigned',
-        'admin-123',
-      );
-      expect(sessionServiceMock.revokeAllSessions).toHaveBeenCalledWith('user-123');
-    });
-
-    it('does NOT revoke sessions when status is set to ON_LEAVE', async () => {
+    it('delegates ON_LEAVE status updates to UsersService without mutating session ownership', async () => {
       const onLeaveUser = { ...mockUser, status: 'ON_LEAVE' };
       usersServiceMock.updateEmployeeStatus.mockResolvedValue(onLeaveUser);
 
@@ -212,7 +191,12 @@ describe('EmployeesService', () => {
       );
 
       expect(result.status).toBe('ON_LEAVE');
-      expect(sessionServiceMock.revokeAllSessions).not.toHaveBeenCalled();
+      expect(usersServiceMock.updateEmployeeStatus).toHaveBeenCalledWith(
+        'user-123',
+        'ON_LEAVE',
+        'Annual leave',
+        'admin-123',
+      );
     });
   });
 

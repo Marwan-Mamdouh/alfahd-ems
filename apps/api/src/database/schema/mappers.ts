@@ -1,5 +1,6 @@
 import type { EmployeeDto, EmployeeLookupDto, UserDto, UserStatus } from '@alfahd/types';
 import { Role } from '@alfahd/types';
+import { getEffectiveUserStatus, isEligibleTechnician } from '../../users/user-eligibility.js';
 import type { User } from './index.js';
 
 export const ARGON2_OPTIONS = {
@@ -38,9 +39,8 @@ export function toEmployeeDto(user: User, photoUrl: string | null = null): Emplo
 }
 
 export function toEmployeeLookupDto(user: User): EmployeeLookupDto {
-  const effectiveStatus: UserStatus =
-    user.isActive === false ? 'INACTIVE' : ((user.status as UserStatus) ?? 'ACTIVE');
-  const isEligible = user.role === Role.TECHNICIAN && effectiveStatus === 'ACTIVE';
+  const effectiveStatus = getEffectiveUserStatus(user);
+  const isEligible = isEligibleTechnician(user);
 
   return {
     id: user.id,

@@ -20,12 +20,17 @@ import {
 import { randomBytes } from 'node:crypto';
 import { hash } from 'argon2';
 import { and, asc, count, desc, eq, ilike, isNotNull, ne, or } from 'drizzle-orm';
-import { DRIZZLE, type Db } from '../database/database.module.js';
+import { DRIZZLE, type Db, type DbOrTx } from '../database/database.module.js';
 import { employeeStatusHistory, users, warehouses, type User } from '../database/schema/index.js';
 import { ARGON2_OPTIONS, toUserDto } from '../database/schema/mappers.js';
 import { EmailService } from '../email/email.service.js';
 import { SessionService } from '../redis/session.service.js';
 import { escapeHtml } from '../common/utils/html.utils.js';
+import {
+  isEligibleTechnician,
+  validateActiveTechnician,
+  validateActiveWarehouseManager,
+} from './user-eligibility.js';
 
 @Injectable()
 export class UsersService {
@@ -55,6 +60,32 @@ export class UsersService {
     return user;
   }
 
+  async findByIdForUpdate(id: string, tx: DbOrTx = this.db): Promise<User | null> {
+    const [row] = await tx.select().from(users).where(eq(users.id, id)).for('update');
+    return row ?? null;
+  }
+
+  isEligibleTechnician(
+    user: Pick<User, 'role' | 'status' | 'isActive'> & { assignedWarehouseId?: string | null },
+    options?: { requireWarehouse?: boolean },
+  ): boolean {
+    return isEligibleTechnician(user, options);
+  }
+
+  async ensureActiveTechnician(
+    technicianId: string,
+    tx?: DbOrTx,
+    actionDescription = 'mutate stock or routers',
+  ): Promise<User> {
+    const technician = await this.findByIdForUpdate(technicianId, tx);
+    return validateActiveTechnician(technician, technicianId, actionDescription);
+  }
+
+  async ensureActiveWarehouseManager(managerId: string, tx?: DbOrTx): Promise<User> {
+    const manager = await this.findByIdForUpdate(managerId, tx);
+    return validateActiveWarehouseManager(manager, managerId);
+  }
+
   async create(dto: CreateUserDto): Promise<UserDto> {
     // The legacy user endpoint cannot assign a warehouse; technicians must be
     // created through the employee endpoint instead.
@@ -79,7 +110,7 @@ export class UsersService {
     return toUserDto(created);
   }
 
-  private async assertActiveWarehouseForAssignment(warehouseId: string, tx: Db): Promise<void> {
+  private async assertActiveWarehouseForAssignment(warehouseId: string, tx: DbOrTx): Promise<void> {
     const [wh] = await tx
       .select({ id: warehouses.id, isActive: warehouses.isActive })
       .from(warehouses)
@@ -290,7 +321,7 @@ export class UsersService {
     // simply not ACTIVE, so activity checks keyed on `status` (check-in,
     // assignment eligibility) already exclude them.
     const isActive = status !== 'INACTIVE';
-    return this.db.transaction(async (tx) => {
+    const updated = await this.db.transaction(async (tx) => {
       const [previous] = await tx
         .select()
         .from(users)
@@ -300,23 +331,29 @@ export class UsersService {
       if (!previous) {
         throw new NotFoundException('Employee not found');
       }
-      const [updated] = await tx
+      const [row] = await tx
         .update(users)
         .set({ status, isActive, updatedAt: new Date() })
         .where(eq(users.id, id))
         .returning();
-      if (!updated) {
+      if (!row) {
         throw new NotFoundException('Employee not found');
       }
       await tx.insert(employeeStatusHistory).values({
-        employeeId: id,
+        employeeId: row.id,
         actorId,
         previousStatus: previous.status,
         status,
         reason,
       });
-      return updated;
+      return row;
     });
+
+    if (status === 'INACTIVE') {
+      await this.sessionService.revokeAllSessions(updated.id);
+    }
+
+    return updated;
   }
 
   async updateProfilePhotoKey(id: string, profilePhotoKey: string | null): Promise<string | null> {
@@ -372,31 +409,60 @@ export class UsersService {
         throw new ConflictException('Email already in use');
       }
     }
-    const rows = await this.db
-      .update(users)
-      .set({
-        ...(dto.email !== undefined ? { email: dto.email.toLowerCase() } : {}),
-        ...(dto.role !== undefined ? { role: dto.role } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        updatedAt: new Date(),
-      })
-      .where(
-        dto.role === Role.TECHNICIAN
-          ? and(eq(users.id, id), isNotNull(users.assignedWarehouseId))
-          : eq(users.id, id),
-      )
-      .returning();
-    const updated = rows[0];
-    if (!updated) {
-      if (dto.role === Role.TECHNICIAN) {
-        this.assertTechnicianWarehouse(Role.TECHNICIAN, null);
+    const nextStatus: UserStatus | undefined =
+      dto.isActive === false
+        ? 'INACTIVE'
+        : dto.isActive === true && user.status === 'INACTIVE'
+          ? 'ACTIVE'
+          : undefined;
+
+    const updated = await this.db.transaction(async (tx) => {
+      const [previous] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, id))
+        .for('update')
+        .limit(1);
+      if (!previous) {
+        throw new NotFoundException('User not found');
       }
-      throw new NotFoundException('User not found');
-    }
+      const rows = await tx
+        .update(users)
+        .set({
+          ...(dto.email !== undefined ? { email: dto.email.toLowerCase() } : {}),
+          ...(dto.role !== undefined ? { role: dto.role } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+          updatedAt: new Date(),
+        })
+        .where(
+          dto.role === Role.TECHNICIAN
+            ? and(eq(users.id, id), isNotNull(users.assignedWarehouseId))
+            : eq(users.id, id),
+        )
+        .returning();
+      const row = rows[0];
+      if (!row) {
+        if (dto.role === Role.TECHNICIAN) {
+          this.assertTechnicianWarehouse(Role.TECHNICIAN, null);
+        }
+        throw new NotFoundException('User not found');
+      }
+      if (dto.isActive === false && requestingUserId !== undefined) {
+        await tx.insert(employeeStatusHistory).values({
+          employeeId: row.id,
+          actorId: requestingUserId,
+          previousStatus: previous.status,
+          status: 'INACTIVE',
+          reason: 'Account deactivated',
+        });
+      }
+      return row;
+    });
     // Deactivating an account must also terminate its live refresh sessions —
-    // otherwise active sessions linger in Redis until natural expiry (the
-    // employee-status flow already revokes; both paths live here in the
-    // service rather than in the controller).
+    // otherwise active sessions linger in Redis until natural expiry (both
+    // update({ isActive: false }) and updateEmployeeStatus(..., 'INACTIVE')
+    // live here in the service rather than in controllers).
     if (dto.isActive === false) {
       await this.sessionService.revokeAllSessions(updated.id);
     }
