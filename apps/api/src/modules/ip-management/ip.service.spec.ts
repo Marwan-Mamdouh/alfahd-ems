@@ -154,14 +154,33 @@ describe('IpService', () => {
       );
     });
 
-    it('maps PostgreSQL 23505 unique violation to ConflictException', async () => {
+    it('maps PostgreSQL 23505 unique violation on ip_addresses_address_unique to ConflictException', async () => {
       mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
       mockDb.insert.mockReturnValueOnce(
-        makeInsertReturning([], Object.assign(new Error('duplicate'), { code: '23505' })),
+        makeInsertReturning(
+          [],
+          Object.assign(new Error('duplicate'), {
+            code: '23505',
+            constraint: 'ip_addresses_address_unique',
+          }),
+        ),
       );
 
       await expect(service.create({ address: '192.168.1.50' }, 'admin-id')).rejects.toThrow(
         ConflictException,
+      );
+    });
+
+    it('rethrows PostgreSQL 23505 unique violations for unrelated constraints', async () => {
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
+      const unrelated = Object.assign(new Error('other duplicate'), {
+        code: '23505',
+        constraint: 'ip_history_pkey',
+      });
+      mockDb.insert.mockReturnValueOnce(makeInsertReturning([], unrelated));
+
+      await expect(service.create({ address: '192.168.1.51' }, 'admin-id')).rejects.toBe(
+        unrelated,
       );
     });
   });

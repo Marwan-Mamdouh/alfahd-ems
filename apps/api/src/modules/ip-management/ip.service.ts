@@ -33,8 +33,9 @@ function isIpAddressUniqueViolation(error: unknown): boolean {
     constraint?: string;
     cause?: { code?: string; constraint?: string };
   };
-  const pgError = wrapped.cause ?? wrapped;
-  return pgError.code === '23505' || pgError.constraint === 'ip_addresses_address_unique';
+  const constraint = wrapped.constraint ?? wrapped.cause?.constraint;
+  const code = wrapped.code ?? wrapped.cause?.code;
+  return constraint === 'ip_addresses_address_unique' && (!code || code === '23505');
 }
 
 @Injectable()
