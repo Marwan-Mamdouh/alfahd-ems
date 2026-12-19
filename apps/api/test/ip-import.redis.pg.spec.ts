@@ -67,7 +67,7 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     reports = new Queue('reports', { connection, prefix });
     events = new QueueEvents('ip-imports', { connection, prefix });
     reportEvents = new QueueEvents('reports', { connection, prefix });
-    service = new IpService(repo, imports);
+    service = new IpService(db, imports);
     const processor = new IpImportWorker(service);
     worker = new Worker('ip-imports', (job) => processor.process(job), {
       connection,

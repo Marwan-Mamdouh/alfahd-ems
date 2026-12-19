@@ -7,9 +7,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Db } from '../../database/database.module.js';
+import { DRIZZLE, type Db } from '../../database/database.module.js';
 import { IpService } from './ip.service.js';
-import { RepositoryService } from '../repository/repository.service.js';
 import type { IpAddress, IpHistory } from '../../database/schema/index.js';
 
 describe('IpService', () => {
@@ -39,36 +38,55 @@ describe('IpService', () => {
     createdAt: new Date('2026-01-01T00:00:00Z'),
   };
 
-  const mockIpRepo = {
-    lockImportJob: vi.fn(),
-    findImportOutcome: vi.fn(),
-    recordImportOutcome: vi.fn(),
-    findByAddress: vi.fn(),
-    findById: vi.fn(),
-    findByIdForUpdate: vi.fn(),
-    findManyWithPagination: vi.fn(),
-    createIp: vi.fn(),
-    createIpOnConflictDoNothing: vi.fn(),
-    updateIp: vi.fn(),
-    createHistory: vi.fn(),
-    findHistoryByIp: vi.fn(),
+  const mockDb = {
+    transaction: vi.fn(),
+    select: vi.fn(),
+    insert: vi.fn(),
+    update: vi.fn(),
   };
 
-  const mockRepositoryService = {
-    transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
-    ip: mockIpRepo,
-  };
+  const makeSelectLimit = (rows: unknown[]) => ({
+    from: () => ({
+      where: () => ({
+        limit: vi.fn().mockImplementation(() => {
+          const result = Promise.resolve(rows);
+          return Object.assign(result, {
+            for: vi.fn().mockResolvedValue(rows),
+          });
+        }),
+        orderBy: vi.fn().mockResolvedValue(rows),
+      }),
+    }),
+  });
+
+  const makeInsertReturning = (rows: unknown[], rejectWith?: Error) => ({
+    values: vi.fn().mockReturnValue({
+      returning: rejectWith
+        ? vi.fn().mockRejectedValue(rejectWith)
+        : vi.fn().mockResolvedValue(rows),
+    }),
+  });
+
+  const makeUpdateReturning = (rows: unknown[]) => ({
+    set: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue(rows),
+      }),
+    }),
+  });
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    mockIpRepo.findByIdForUpdate.mockImplementation((id: string) => mockIpRepo.findById(id));
+    mockDb.transaction.mockImplementation(async (cb: (tx: typeof mockDb) => Promise<unknown>) =>
+      cb(mockDb),
+    );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         IpService,
         {
-          provide: RepositoryService,
-          useValue: mockRepositoryService,
+          provide: DRIZZLE,
+          useValue: mockDb,
         },
       ],
     }).compile();
@@ -78,33 +96,33 @@ describe('IpService', () => {
 
   describe('create', () => {
     it('creates a new FREE IPv4 address and logs CREATE history', async () => {
-      mockIpRepo.findByAddress.mockResolvedValue(undefined);
-      mockIpRepo.createIp.mockResolvedValue(mockIp);
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
+      const ipValues = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([mockIp]) });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.insert.mockReturnValueOnce({ values: ipValues }).mockReturnValueOnce({
+        values: historyValues,
+      });
 
       const result = await service.create(
         { address: '192.168.1.50', notes: 'Static gateway IP' },
         'admin-id',
       );
 
-      expect(mockIpRepo.findByAddress).toHaveBeenCalledWith('192.168.1.50');
-      expect(mockIpRepo.createIp).toHaveBeenCalledWith(
-        {
-          address: '192.168.1.50',
-          status: 'FREE',
-          isArchived: false,
-          notes: 'Static gateway IP',
-        },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(ipValues).toHaveBeenCalledWith({
+        address: '192.168.1.50',
+        status: 'FREE',
+        isArchived: false,
+        notes: 'Static gateway IP',
+      });
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'CREATE',
           fromStatus: 'FREE',
           toStatus: 'FREE',
           actorId: 'admin-id',
         }),
-        expect.anything(),
       );
       expect(result.address).toBe('192.168.1.50');
       expect(result.status).toBe('FREE');
@@ -129,7 +147,18 @@ describe('IpService', () => {
     });
 
     it('throws ConflictException if IP address already exists', async () => {
-      mockIpRepo.findByAddress.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+
+      await expect(service.create({ address: '192.168.1.50' }, 'admin-id')).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('maps PostgreSQL 23505 unique violation to ConflictException', async () => {
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
+      mockDb.insert.mockReturnValueOnce(
+        makeInsertReturning([], Object.assign(new Error('duplicate'), { code: '23505' })),
+      );
 
       await expect(service.create({ address: '192.168.1.50' }, 'admin-id')).rejects.toThrow(
         ConflictException,
@@ -139,17 +168,16 @@ describe('IpService', () => {
 
   describe('findById', () => {
     it('returns an IP address DTO when found', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
 
       const result = await service.findById(mockIp.id);
 
-      expect(mockIpRepo.findById).toHaveBeenCalledWith(mockIp.id);
       expect(result.id).toBe(mockIp.id);
       expect(result.address).toBe(mockIp.address);
     });
 
     it('throws NotFoundException when IP is not found', async () => {
-      mockIpRepo.findById.mockResolvedValue(undefined);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
 
       await expect(service.findById('non-existent-id')).rejects.toThrow(NotFoundException);
     });
@@ -157,20 +185,26 @@ describe('IpService', () => {
 
   describe('findAll', () => {
     it('returns paginated items and total count', async () => {
-      mockIpRepo.findManyWithPagination.mockResolvedValue({
-        items: [mockIp],
-        total: 1,
-      });
+      mockDb.select
+        .mockReturnValueOnce({
+          from: () => ({
+            where: () => ({
+              orderBy: () => ({
+                limit: () => ({
+                  offset: vi.fn().mockResolvedValue([mockIp]),
+                }),
+              }),
+            }),
+          }),
+        })
+        .mockReturnValueOnce({
+          from: () => ({
+            where: vi.fn().mockResolvedValue([{ total: 1 }]),
+          }),
+        });
 
       const result = await service.findAll({ page: 1, limit: 10, status: 'FREE' });
 
-      expect(mockIpRepo.findManyWithPagination).toHaveBeenCalledWith({
-        status: 'FREE',
-        isArchived: undefined,
-        search: undefined,
-        limit: 10,
-        offset: 0,
-      });
       expect(result.items).toHaveLength(1);
       expect(result.total).toBe(1);
     });
@@ -178,18 +212,22 @@ describe('IpService', () => {
 
   describe('update', () => {
     it('updates notes and logs reconstructable UPDATE_METADATA history with before/after snapshots', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, notes: 'Updated notes' });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, notes: 'Updated notes' }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.update(mockIp.id, { notes: 'Updated notes' }, 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { notes: 'Updated notes' },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Updated notes' }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'UPDATE_METADATA',
           reason: 'Updated notes from "Static gateway IP" to "Updated notes"',
@@ -197,24 +235,27 @@ describe('IpService', () => {
           metadataAfter: { notes: 'Updated notes' },
           actorId: 'admin-id',
         }),
-        expect.anything(),
       );
       expect(result.notes).toBe('Updated notes');
     });
 
     it('clearing notes captures transition from old notes to null in metadataAfter and reason', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, notes: null });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, notes: null }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.update(mockIp.id, { notes: '' }, 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { notes: null },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ notes: null }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'UPDATE_METADATA',
           reason: 'Cleared notes (was "Static gateway IP")',
@@ -222,24 +263,27 @@ describe('IpService', () => {
           metadataAfter: { notes: null },
           actorId: 'admin-id',
         }),
-        expect.anything(),
       );
       expect(result.notes).toBeNull();
     });
 
     it('setting notes when previously null captures Set notes reason and metadata', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, notes: null });
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, notes: 'Initial note' });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, notes: null }]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, notes: 'Initial note' }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.update(mockIp.id, { notes: 'Initial note' }, 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { notes: 'Initial note' },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Initial note' }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'UPDATE_METADATA',
           reason: 'Set notes to "Initial note"',
@@ -247,27 +291,30 @@ describe('IpService', () => {
           metadataAfter: { notes: 'Initial note' },
           actorId: 'admin-id',
         }),
-        expect.anything(),
       );
       expect(result.notes).toBe('Initial note');
     });
 
     it('metadata update and audit share one transaction and rolls back if audit fails', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, notes: 'Updated notes' });
-      mockIpRepo.createHistory.mockRejectedValue(new Error('Injected audit DB failure'));
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+      mockDb.update.mockReturnValueOnce(
+        makeUpdateReturning([{ ...mockIp, notes: 'Updated notes' }]),
+      );
+      mockDb.insert.mockReturnValueOnce(
+        makeInsertReturning([], new Error('Injected audit DB failure')),
+      );
 
       await expect(
         service.update(mockIp.id, { notes: 'Updated notes' }, 'admin-id'),
       ).rejects.toThrow('Injected audit DB failure');
 
-      expect(mockRepositoryService.transaction).toHaveBeenCalled();
-      expect(mockIpRepo.updateIp).toHaveBeenCalled();
-      expect(mockIpRepo.createHistory).toHaveBeenCalled();
+      expect(mockDb.transaction).toHaveBeenCalled();
+      expect(mockDb.update).toHaveBeenCalled();
+      expect(mockDb.insert).toHaveBeenCalled();
     });
 
     it('throws NotFoundException when updating non-existent IP', async () => {
-      mockIpRepo.findById.mockResolvedValue(undefined);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
 
       await expect(
         service.update('non-existent-id', { notes: 'test' }, 'admin-id'),
@@ -275,7 +322,7 @@ describe('IpService', () => {
     });
 
     it('is idempotent and creates no history when notes are unchanged', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
 
       const result = await service.update(
         mockIp.id,
@@ -283,60 +330,72 @@ describe('IpService', () => {
         'admin-id',
       );
 
-      expect(mockIpRepo.updateIp).not.toHaveBeenCalled();
-      expect(mockIpRepo.createHistory).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
       expect(result.notes).toBe(mockIp.notes);
     });
 
     it('is idempotent and creates no history when notes are whitespace-equivalent', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
 
       const result = await service.update(mockIp.id, { notes: `  ${mockIp.notes}  ` }, 'admin-id');
 
-      expect(mockIpRepo.updateIp).not.toHaveBeenCalled();
-      expect(mockIpRepo.createHistory).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
       expect(result.notes).toBe(mockIp.notes);
     });
   });
 
   describe('reserve', () => {
-    it('locks the row via findByIdForUpdate inside a transaction', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, status: 'RESERVED' });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+    it('locks the row via FOR UPDATE inside a transaction', async () => {
+      const forSpy = vi.fn().mockResolvedValue([mockIp]);
+      mockDb.select.mockReturnValueOnce({
+        from: () => ({
+          where: () => ({
+            limit: () => ({
+              for: forSpy,
+            }),
+          }),
+        }),
+      });
+      mockDb.update.mockReturnValueOnce(makeUpdateReturning([{ ...mockIp, status: 'RESERVED' }]));
+      mockDb.insert.mockReturnValueOnce(makeInsertReturning([mockHistory]));
 
       await service.reserve(mockIp.id, 'Reserved for VIP', 'admin-id');
 
-      expect(mockRepositoryService.transaction).toHaveBeenCalled();
-      expect(mockIpRepo.findByIdForUpdate).toHaveBeenCalledWith(mockIp.id, expect.anything());
+      expect(mockDb.transaction).toHaveBeenCalled();
+      expect(forSpy).toHaveBeenCalledWith('update');
     });
 
     it('marks a FREE IP as RESERVED and records history', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, status: 'RESERVED' });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, status: 'RESERVED' }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.reserve(mockIp.id, 'Reserved for VIP', 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { status: 'RESERVED' },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ status: 'RESERVED' }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'RESERVE',
           fromStatus: 'FREE',
           toStatus: 'RESERVED',
           reason: 'Reserved for VIP',
         }),
-        expect.anything(),
       );
       expect(result.status).toBe('RESERVED');
     });
 
     it('throws BadRequestException when reserving an archived IP', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, isArchived: true });
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, isArchived: true }]));
 
       await expect(service.reserve(mockIp.id, 'Reason', 'admin-id')).rejects.toThrow(
         BadRequestException,
@@ -344,7 +403,7 @@ describe('IpService', () => {
     });
 
     it('throws ConflictException when reserving an already RESERVED IP', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, status: 'RESERVED' });
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, status: 'RESERVED' }]));
 
       await expect(service.reserve(mockIp.id, 'Reason', 'admin-id')).rejects.toThrow(
         ConflictException,
@@ -359,31 +418,38 @@ describe('IpService', () => {
         status: 'RESERVED',
         customerId: 'cust-123',
       };
-      mockIpRepo.findById.mockResolvedValue(reservedIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...reservedIp, status: 'FREE', customerId: null });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([reservedIp]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi
+            .fn()
+            .mockResolvedValue([{ ...reservedIp, status: 'FREE', customerId: null }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.release(mockIp.id, 'Client disconnected', 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { status: 'FREE', customerId: null },
-        expect.anything(),
+      expect(updateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'FREE', customerId: null }),
       );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'RELEASE',
           fromStatus: 'RESERVED',
           toStatus: 'FREE',
         }),
-        expect.anything(),
       );
       expect(result.status).toBe('FREE');
       expect(result.customerId).toBeNull();
     });
 
     it('throws ConflictException when releasing an already FREE IP', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
 
       await expect(service.release(mockIp.id, 'Reason', 'admin-id')).rejects.toThrow(
         ConflictException,
@@ -393,29 +459,32 @@ describe('IpService', () => {
 
   describe('archive', () => {
     it('archives a FREE IP and logs ARCHIVE history', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, isArchived: true });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, isArchived: true }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.archive(mockIp.id, 'Decommissioned pool', 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { isArchived: true },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ isArchived: true }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'ARCHIVE',
           reason: 'Decommissioned pool',
         }),
-        expect.anything(),
       );
       expect(result.isArchived).toBe(true);
     });
 
     it('throws ConflictException when attempting to archive a RESERVED IP', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, status: 'RESERVED' });
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, status: 'RESERVED' }]));
 
       await expect(service.archive(mockIp.id, 'Reason', 'admin-id')).rejects.toThrow(
         ConflictException,
@@ -423,64 +492,67 @@ describe('IpService', () => {
     });
 
     it('is idempotent when IP is already archived and creates no duplicate history', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, isArchived: true });
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, isArchived: true }]));
 
       const result = await service.archive(mockIp.id, 'Reason', 'admin-id');
 
-      expect(mockIpRepo.updateIp).not.toHaveBeenCalled();
-      expect(mockIpRepo.createHistory).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
       expect(result.isArchived).toBe(true);
     });
   });
 
   describe('unarchive', () => {
     it('unarchives an archived IP and logs UNARCHIVE history', async () => {
-      mockIpRepo.findById.mockResolvedValue({ ...mockIp, isArchived: true });
-      mockIpRepo.updateIp.mockResolvedValue({ ...mockIp, isArchived: false });
-      mockIpRepo.createHistory.mockResolvedValue(mockHistory);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([{ ...mockIp, isArchived: true }]));
+      const updateSet = vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...mockIp, isArchived: false }]),
+        }),
+      });
+      const historyValues = vi
+        .fn()
+        .mockReturnValue({ returning: vi.fn().mockResolvedValue([mockHistory]) });
+      mockDb.update.mockReturnValueOnce({ set: updateSet });
+      mockDb.insert.mockReturnValueOnce({ values: historyValues });
 
       const result = await service.unarchive(mockIp.id, 'Restoring IP', 'admin-id');
 
-      expect(mockIpRepo.updateIp).toHaveBeenCalledWith(
-        mockIp.id,
-        { isArchived: false },
-        expect.anything(),
-      );
-      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ isArchived: false }));
+      expect(historyValues).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'UNARCHIVE',
           reason: 'Restoring IP',
         }),
-        expect.anything(),
       );
       expect(result.isArchived).toBe(false);
     });
 
     it('is idempotent when IP is not archived and creates no duplicate history', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([mockIp]));
 
       const result = await service.unarchive(mockIp.id, 'Reason', 'admin-id');
 
-      expect(mockIpRepo.updateIp).not.toHaveBeenCalled();
-      expect(mockIpRepo.createHistory).not.toHaveBeenCalled();
+      expect(mockDb.update).not.toHaveBeenCalled();
+      expect(mockDb.insert).not.toHaveBeenCalled();
       expect(result.isArchived).toBe(false);
     });
   });
 
   describe('getHistory', () => {
     it('returns history audit trail for an IP', async () => {
-      mockIpRepo.findById.mockResolvedValue(mockIp);
-      mockIpRepo.findHistoryByIp.mockResolvedValue([mockHistory]);
+      mockDb.select
+        .mockReturnValueOnce(makeSelectLimit([mockIp]))
+        .mockReturnValueOnce(makeSelectLimit([mockHistory]));
 
       const result = await service.getHistory(mockIp.id);
 
-      expect(mockIpRepo.findHistoryByIp).toHaveBeenCalledWith(mockIp.id);
       expect(result).toHaveLength(1);
       expect(result[0].action).toBe('CREATE');
     });
 
     it('throws NotFoundException when IP does not exist', async () => {
-      mockIpRepo.findById.mockResolvedValue(undefined);
+      mockDb.select.mockReturnValueOnce(makeSelectLimit([]));
 
       await expect(service.getHistory('non-existent')).rejects.toThrow(NotFoundException);
     });
@@ -575,8 +647,8 @@ not-an-ip,Invalid IP
       const fake = createFakeBatchTx({
         existingAddresses: new Set(['10.0.0.2']),
       });
-      mockRepositoryService.transaction.mockImplementationOnce(
-        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      mockDb.transaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(fake.tx),
       );
 
       const outcome = await service.importCsv(csv, 'admin-id');
@@ -593,7 +665,6 @@ not-an-ip,Invalid IP
       ]);
       expect(fake.insertedIpRows).toHaveLength(2);
       expect(fake.insertedHistoryRows).toHaveLength(2);
-      expect(mockIpRepo.recordImportOutcome).not.toHaveBeenCalled();
     });
 
     it('preserves inserted counts upon job retry using ip_history job tag without re-inserting', async () => {
@@ -606,8 +677,8 @@ not-an-ip,Invalid IP
         existingAddresses: new Set(['192.168.1.10']),
         existingJobAddresses: new Set(['192.168.1.10']),
       });
-      mockRepositoryService.transaction.mockImplementationOnce(
-        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      mockDb.transaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(fake.tx),
       );
 
       const outcome = await service.processImportJob(csv, 'admin-id', jobId);
@@ -628,8 +699,8 @@ not-an-ip,Invalid IP
       const fake = createFakeBatchTx({
         existingAddresses: new Set(['192.168.1.99']),
       });
-      mockRepositoryService.transaction.mockImplementationOnce(
-        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      mockDb.transaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(fake.tx),
       );
 
       const outcome = await service.processImportJob(csv, 'admin-id', 'concurrent-job');
@@ -659,21 +730,20 @@ not-an-ip,Invalid IP
           },
         ],
       });
-      expect(mockRepositoryService.transaction).not.toHaveBeenCalled();
+      expect(mockDb.transaction).not.toHaveBeenCalled();
     });
 
     it('propagates database errors so the atomic transaction rolls back for worker retry', async () => {
       const fake = createFakeBatchTx({
         failOnInsert: new Error('db connection lost'),
       });
-      mockRepositoryService.transaction.mockImplementationOnce(
-        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      mockDb.transaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(fake.tx),
       );
 
       await expect(
         service.processImportJob('address\n\n192.168.1.99', 'admin-id', 'job'),
       ).rejects.toThrow('db connection lost');
-      expect(mockIpRepo.recordImportOutcome).not.toHaveBeenCalled();
     });
   });
 

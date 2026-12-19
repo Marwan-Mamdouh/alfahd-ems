@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
   Optional,
@@ -10,24 +11,36 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { isIP } from 'class-validator';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AllocateTicketIpResponseDto,
   IpAddressDto,
   IpHistoryDto,
   IpImportResultDto,
 } from '@alfahd/types';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
 import * as schema from '../../database/schema/index.js';
-import { RepositoryService } from '../repository/repository.service.js';
 import type { CreateIpDto, UpdateIpDto, IpQueryDto } from './dto/index.js';
 
 const IMPORT_BATCH_SIZE = 500;
 
+function isIpAddressUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const wrapped = error as {
+    code?: string;
+    constraint?: string;
+    cause?: { code?: string; constraint?: string };
+  };
+  const pgError = wrapped.cause ?? wrapped;
+  return pgError.code === '23505' || pgError.constraint === 'ip_addresses_address_unique';
+}
+
 @Injectable()
 export class IpService {
   constructor(
-    private readonly repo: RepositoryService,
+    @Inject(DRIZZLE) private readonly db: Db,
     @Optional() @InjectQueue('ip-imports') private readonly ipImportsQueue?: Queue,
   ) {}
 
@@ -41,42 +54,57 @@ export class IpService {
       );
     }
 
-    const existing = await this.repo.ip.findByAddress(trimmedAddress);
+    const [existing] = await this.db
+      .select()
+      .from(schema.ipAddresses)
+      .where(eq(schema.ipAddresses.address, trimmedAddress))
+      .limit(1);
     if (existing) {
       throw new ConflictException(`IP address "${trimmedAddress}" already exists`);
     }
 
-    return this.repo.transaction(async (tx) => {
-      const created = await this.repo.ip.createIp(
-        {
-          address: trimmedAddress,
-          status: 'FREE',
-          isArchived: false,
-          notes: dto.notes,
-        },
-        tx,
-      );
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(schema.ipAddresses)
+          .values({
+            address: trimmedAddress,
+            status: 'FREE',
+            isArchived: false,
+            notes: dto.notes,
+          })
+          .returning();
 
-      await this.repo.ip.createHistory(
-        {
-          ipId: created.id,
-          fromStatus: 'FREE',
-          toStatus: 'FREE',
-          action: 'CREATE',
-          reason: 'Initial creation',
-          metadataBefore: null,
-          metadataAfter: { notes: created.notes },
-          actorId,
-        },
-        tx,
-      );
+        await tx
+          .insert(schema.ipHistory)
+          .values({
+            ipId: created.id,
+            fromStatus: 'FREE',
+            toStatus: 'FREE',
+            action: 'CREATE',
+            reason: 'Initial creation',
+            metadataBefore: null,
+            metadataAfter: { notes: created.notes },
+            actorId,
+          })
+          .returning();
 
-      return this.mapToDto(created);
-    });
+        return this.mapToDto(created);
+      });
+    } catch (error) {
+      if (isIpAddressUniqueViolation(error)) {
+        throw new ConflictException(`IP address "${trimmedAddress}" already exists`);
+      }
+      throw error;
+    }
   }
 
   async findById(id: string): Promise<IpAddressDto> {
-    const ip = await this.repo.ip.findById(id);
+    const [ip] = await this.db
+      .select()
+      .from(schema.ipAddresses)
+      .where(eq(schema.ipAddresses.id, id))
+      .limit(1);
     if (!ip) {
       throw new NotFoundException(`IP address with ID "${id}" was not found`);
     }
@@ -88,17 +116,37 @@ export class IpService {
     const limit = query.limit ?? 20;
     const offset = (page - 1) * limit;
 
-    const { items, total } = await this.repo.ip.findManyWithPagination({
-      status: query.status,
-      isArchived: query.isArchived,
-      search: query.search,
-      limit,
-      offset,
-    });
+    const conditions: (SQL | undefined)[] = [];
+
+    if (query.status) {
+      conditions.push(eq(schema.ipAddresses.status, query.status));
+    }
+    if (query.isArchived !== undefined) {
+      conditions.push(eq(schema.ipAddresses.isArchived, query.isArchived));
+    }
+    if (query.search) {
+      const s = `%${query.search.trim()}%`;
+      conditions.push(
+        or(sql`host(${schema.ipAddresses.address}) ilike ${s}`, ilike(schema.ipAddresses.notes, s)),
+      );
+    }
+
+    const whereClause = conditions.length ? and(...conditions) : undefined;
+
+    const [items, [{ total }]] = await Promise.all([
+      this.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(whereClause)
+        .orderBy(desc(schema.ipAddresses.createdAt))
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ total: count() }).from(schema.ipAddresses).where(whereClause),
+    ]);
 
     return {
       items: items.map((ip) => this.mapToDto(ip)),
-      total,
+      total: Number(total),
     };
   }
 
@@ -106,10 +154,10 @@ export class IpService {
     id: string,
     dto: UpdateIpDto,
     actorId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<IpAddressDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const existing = await this.repo.ip.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const existing = await this.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`IP address with ID "${id}" was not found`);
       }
@@ -119,7 +167,11 @@ export class IpService {
         existing.notes !== null ? existing.notes.trim() || null : null;
 
       if (normalizedDtoNotes !== undefined && normalizedDtoNotes !== normalizedExistingNotes) {
-        const updated = await this.repo.ip.updateIp(id, { notes: normalizedDtoNotes }, tx);
+        const [updated] = await tx
+          .update(schema.ipAddresses)
+          .set({ notes: normalizedDtoNotes, updatedAt: new Date() })
+          .where(eq(schema.ipAddresses.id, id))
+          .returning();
 
         let reason: string;
         if (existing.notes === null) {
@@ -130,8 +182,9 @@ export class IpService {
           reason = `Updated notes from "${existing.notes}" to "${normalizedDtoNotes}"`;
         }
 
-        await this.repo.ip.createHistory(
-          {
+        await tx
+          .insert(schema.ipHistory)
+          .values({
             ipId: id,
             fromStatus: existing.status,
             toStatus: existing.status,
@@ -140,27 +193,26 @@ export class IpService {
             metadataBefore: { notes: existing.notes },
             metadataAfter: { notes: normalizedDtoNotes },
             actorId,
-          },
-          tx,
-        );
+          })
+          .returning();
 
-        return this.mapToDto(updated!);
+        return this.mapToDto(updated);
       }
 
       return this.mapToDto(existing);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async reserve(
     id: string,
     reason: string | undefined,
     actorId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<IpAddressDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const existing = await this.repo.ip.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const existing = await this.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`IP address with ID "${id}" was not found`);
       }
@@ -173,34 +225,38 @@ export class IpService {
         throw new ConflictException(`IP address "${existing.address}" is already reserved`);
       }
 
-      const updated = await this.repo.ip.updateIp(id, { status: 'RESERVED' }, tx);
+      const [updated] = await tx
+        .update(schema.ipAddresses)
+        .set({ status: 'RESERVED', updatedAt: new Date() })
+        .where(eq(schema.ipAddresses.id, id))
+        .returning();
 
-      await this.repo.ip.createHistory(
-        {
+      await tx
+        .insert(schema.ipHistory)
+        .values({
           ipId: id,
           fromStatus: 'FREE',
           toStatus: 'RESERVED',
           action: 'RESERVE',
           reason: reason ?? 'Manual admin reservation',
           actorId,
-        },
-        tx,
-      );
+        })
+        .returning();
 
-      return this.mapToDto(updated!);
+      return this.mapToDto(updated);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async release(
     id: string,
     reason: string | undefined,
     actorId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<IpAddressDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const existing = await this.repo.ip.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const existing = await this.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`IP address with ID "${id}" was not found`);
       }
@@ -209,41 +265,42 @@ export class IpService {
         throw new ConflictException(`IP address "${existing.address}" is already free`);
       }
 
-      const updated = await this.repo.ip.updateIp(
-        id,
-        {
+      const [updated] = await tx
+        .update(schema.ipAddresses)
+        .set({
           status: 'FREE',
           customerId: null,
-        },
-        tx,
-      );
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.ipAddresses.id, id))
+        .returning();
 
-      await this.repo.ip.createHistory(
-        {
+      await tx
+        .insert(schema.ipHistory)
+        .values({
           ipId: id,
           fromStatus: 'RESERVED',
           toStatus: 'FREE',
           action: 'RELEASE',
           reason: reason ?? 'Manual admin release',
           actorId,
-        },
-        tx,
-      );
+        })
+        .returning();
 
-      return this.mapToDto(updated!);
+      return this.mapToDto(updated);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async archive(
     id: string,
     reason: string | undefined,
     actorId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<IpAddressDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const existing = await this.repo.ip.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const existing = await this.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`IP address with ID "${id}" was not found`);
       }
@@ -258,34 +315,38 @@ export class IpService {
         return this.mapToDto(existing);
       }
 
-      const updated = await this.repo.ip.updateIp(id, { isArchived: true }, tx);
+      const [updated] = await tx
+        .update(schema.ipAddresses)
+        .set({ isArchived: true, updatedAt: new Date() })
+        .where(eq(schema.ipAddresses.id, id))
+        .returning();
 
-      await this.repo.ip.createHistory(
-        {
+      await tx
+        .insert(schema.ipHistory)
+        .values({
           ipId: id,
           fromStatus: existing.status,
           toStatus: existing.status,
           action: 'ARCHIVE',
           reason: reason ?? 'Archived by admin',
           actorId,
-        },
-        tx,
-      );
+        })
+        .returning();
 
-      return this.mapToDto(updated!);
+      return this.mapToDto(updated);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async unarchive(
     id: string,
     reason: string | undefined,
     actorId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<IpAddressDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const existing = await this.repo.ip.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const existing = await this.findByIdForUpdate(id, tx);
       if (!existing) {
         throw new NotFoundException(`IP address with ID "${id}" was not found`);
       }
@@ -294,33 +355,46 @@ export class IpService {
         return this.mapToDto(existing);
       }
 
-      const updated = await this.repo.ip.updateIp(id, { isArchived: false }, tx);
+      const [updated] = await tx
+        .update(schema.ipAddresses)
+        .set({ isArchived: false, updatedAt: new Date() })
+        .where(eq(schema.ipAddresses.id, id))
+        .returning();
 
-      await this.repo.ip.createHistory(
-        {
+      await tx
+        .insert(schema.ipHistory)
+        .values({
           ipId: id,
           fromStatus: existing.status,
           toStatus: existing.status,
           action: 'UNARCHIVE',
           reason: reason ?? 'Restored by admin',
           actorId,
-        },
-        tx,
-      );
+        })
+        .returning();
 
-      return this.mapToDto(updated!);
+      return this.mapToDto(updated);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async getHistory(ipId: string): Promise<IpHistoryDto[]> {
-    const existing = await this.repo.ip.findById(ipId);
+    const [existing] = await this.db
+      .select()
+      .from(schema.ipAddresses)
+      .where(eq(schema.ipAddresses.id, ipId))
+      .limit(1);
     if (!existing) {
       throw new NotFoundException(`IP address with ID "${ipId}" was not found`);
     }
 
-    const history = await this.repo.ip.findHistoryByIp(ipId);
+    const history = await this.db
+      .select()
+      .from(schema.ipHistory)
+      .where(eq(schema.ipHistory.ipId, ipId))
+      .orderBy(desc(schema.ipHistory.createdAt));
+
     return history.map((h) => ({
       id: h.id,
       ipId: h.ipId,
@@ -467,7 +541,7 @@ export class IpService {
 
     const jobReason = `Bulk CSV import (job:${jobId})`;
 
-    await this.repo.transaction(async (tx) => {
+    await this.db.transaction(async (tx) => {
       for (let offset = 0; offset < candidates.length; offset += IMPORT_BATCH_SIZE) {
         const chunk = candidates.slice(offset, offset + IMPORT_BATCH_SIZE);
 
@@ -544,7 +618,7 @@ export class IpService {
     _ticketId: string,
     _ticketNumber: string,
     _actorId: string,
-    _tx: NodePgDatabase<typeof schema>,
+    _tx: DbOrTx,
   ): Promise<AllocateTicketIpResponseDto> {
     // TODO(WS-C): Implement atomic FREE -> RESERVED allocation per docs/contracts/allocate-ip.md §2-§3
     throw new ServiceUnavailableException({
@@ -558,13 +632,24 @@ export class IpService {
     _customerId: string,
     _ticketNumber: string,
     _actorId: string,
-    _tx: NodePgDatabase<typeof schema>,
+    _tx: DbOrTx,
   ): Promise<IpAddressDto> {
     // TODO(WS-C): Implement customer binding on ticket close per docs/contracts/allocate-ip.md §3
     throw new ServiceUnavailableException({
       code: 'contract-pending',
       message: 'IpService.bindCustomer is not yet implemented (pending WS-C)',
     });
+  }
+
+  private async findByIdForUpdate(id: string, tx: DbOrTx): Promise<schema.IpAddress | null> {
+    const [row] = await tx
+      .select()
+      .from(schema.ipAddresses)
+      .where(eq(schema.ipAddresses.id, id))
+      .limit(1)
+      .for('update');
+
+    return row ?? null;
   }
 
   private mapToDto(ip: schema.IpAddress): IpAddressDto {

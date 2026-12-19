@@ -9,13 +9,6 @@ import {
 } from '../../../test/helpers/pglite-db.js';
 import { DRIZZLE, DRIZZLE_POOL } from '../../database/database.module.js';
 import * as schema from '../../database/schema/index.js';
-import { RepositoryService } from '../repository/repository.service.js';
-import { ProductsRepository } from '../repository/repositories/products.repository.js';
-import { WarehousesRepository } from '../repository/repositories/warehouses.repository.js';
-import { InventoryRepository } from '../repository/repositories/inventory.repository.js';
-import { RoutersRepository } from '../repository/repositories/routers.repository.js';
-import { IpRepository } from '../repository/repositories/ip.repository.js';
-import { UsersRepository } from '../repository/repositories/users.repository.js';
 import { IpService } from './ip.service.js';
 
 describe('IpService.processImportJob (PGLite)', () => {
@@ -31,13 +24,6 @@ describe('IpService.processImportJob (PGLite)', () => {
       providers: [
         { provide: DRIZZLE, useValue: harness.db },
         { provide: DRIZZLE_POOL, useValue: { end: async () => {} } },
-        ProductsRepository,
-        WarehousesRepository,
-        InventoryRepository,
-        RoutersRepository,
-        IpRepository,
-        UsersRepository,
-        RepositoryService,
         IpService,
       ],
     });
