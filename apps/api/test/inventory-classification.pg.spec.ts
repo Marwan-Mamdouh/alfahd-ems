@@ -41,7 +41,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     { send: async () => {} } as never,
     { revokeAllSessions: async () => 0 } as never,
   );
-  const inventory = new InventoryService(repo);
+  const inventory = new InventoryService(db, users);
   const productsService = new ProductsService(db);
   const routers = new RoutersService(repo, {} as never);
   const ips = new IpService(repo);
