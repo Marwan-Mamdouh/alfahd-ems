@@ -8,6 +8,7 @@ import { AppModule } from './../src/app.module.js';
 import { HttpExceptionFilter } from './../src/common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './../src/common/interceptors/response.interceptor.js';
 import { DRIZZLE } from './../src/database/database.module.js';
+import { employeeStatusHistory } from './../src/database/schema/index.js';
 import { ARGON2_OPTIONS } from './../src/database/schema/mappers.js';
 
 const ADMIN_ID = '11111111-1111-4111-8111-111111111111';
@@ -145,6 +146,7 @@ describe('Users (e2e)', () => {
     };
 
     const dbStub = {
+      transaction: vi.fn(async <T>(cb: (tx: unknown) => Promise<T>): Promise<T> => cb(dbStub)),
       select: vi.fn((fields?: Record<string, unknown>) => {
         const project = (row: FakeUser) => {
           if (!fields) return row;
@@ -157,35 +159,48 @@ describe('Users (e2e)', () => {
 
         return {
           from: vi.fn(() => ({
-            where: vi.fn((clause: unknown) => ({
-              limit: vi.fn(async (count?: number) => {
+            where: vi.fn((clause: unknown) => {
+              const limit = vi.fn(async (count?: number) => {
                 const found = filtered(clause);
                 return count === undefined ? found : found.slice(0, count);
-              }),
-              // `db.select().from(users)` without a where clause is awaited directly.
-              then: async (resolve: (r: unknown[]) => unknown) => resolve(all()),
-            })),
+              });
+              const whereResult = {
+                limit,
+                for: vi.fn(() => ({ limit })),
+                // `db.select().from(users)` without a where clause is awaited directly.
+                then: async (resolve: (r: unknown[]) => unknown) => resolve(all()),
+              };
+              return whereResult;
+            }),
             // Supports the await-then-thenable used by UsersService.findAll.
             then: async (resolve: (r: unknown[]) => unknown) => resolve(all()),
           })),
         };
       }),
-      insert: vi.fn(() => ({
-        values: vi.fn((values: Partial<FakeUser>) => ({
-          returning: vi.fn(async () => {
-            const created: FakeUser = {
-              id: '44444444-4444-4444-8444-444444444444',
-              email: values.email ?? 'new@fahdgroup.com',
-              passwordHash: values.passwordHash ?? '',
-              role: values.role ?? 'TECHNICIAN',
-              isActive: true,
-              createdAt: new Date('2026-10-01T10:00:00.000Z'),
-              updatedAt: new Date('2026-10-01T10:00:00.000Z'),
+      insert: vi.fn((table?: unknown) => ({
+        values: vi.fn((values: Partial<FakeUser>) => {
+          if (table === employeeStatusHistory) {
+            return {
+              returning: vi.fn(async () => [values]),
+              then: async (resolve: (r: unknown[]) => unknown) => resolve([values]),
             };
-            rows.push(created);
-            return [created];
-          }),
-        })),
+          }
+          return {
+            returning: vi.fn(async () => {
+              const created: FakeUser = {
+                id: '44444444-4444-4444-8444-444444444444',
+                email: values.email ?? 'new@fahdgroup.com',
+                passwordHash: values.passwordHash ?? '',
+                role: values.role ?? 'TECHNICIAN',
+                isActive: true,
+                createdAt: new Date('2026-10-01T10:00:00.000Z'),
+                updatedAt: new Date('2026-10-01T10:00:00.000Z'),
+              };
+              rows.push(created);
+              return [created];
+            }),
+          };
+        }),
       })),
       update: vi.fn(() => ({
         set: vi.fn((values: Partial<FakeUser>) => ({
