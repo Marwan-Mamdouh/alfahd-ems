@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Public } from '../src/auth/decorators/public.decorator.js';
 import { Roles } from '../src/auth/decorators/roles.decorator.js';
+import { REDIS_CLIENT } from '../src/redis/redis.constants.js';
 
 @Controller('__test-global-guard')
 class TestGlobalGuardController {
@@ -42,7 +43,7 @@ describe('Global APP_GUARD enforcement (e2e)', () => {
       imports: [AppModule],
       controllers: [TestGlobalGuardController],
     })
-      .overrideProvider('REDIS_CLIENT')
+      .overrideProvider(REDIS_CLIENT)
       .useValue(redisClient)
       .compile();
 

@@ -68,6 +68,7 @@ To prevent merge conflicts across parallel feature branches:
 | `apps/web/src/core/api/pagination.ts` | **Task A3 (#67)** | Universal normalizer for all pagination shapes. |
 | `apps/web/src/core/api/axios-instance.ts` | **Task A3 (#67)** | Shared client with 401 refresh lock, relative `/api` base, and FormData support. |
 | `apps/web/src/core/query/query-keys.ts` | **Task A3 (#67)** | Pre-defined factories for all 8 domains. Tasks B1–B7 consume these directly. |
+| `apps/web/src/core/query/use-async-job.ts` | **Wave 1 (#176)** | Shared base hook for role-gated async jobs, polling, error extraction, and downloads. |
 | `apps/web/src/core/query/use-report-jobs.ts` | **Task A9 (#68)** | High-level domain hooks for Attendance, Router reports, and IP CSV imports. |
 | `apps/web/src/components/shared/jobs/` | **Task A9 (#68)** | Unified modal dialog for BullMQ job progress and file downloads. |
 | `apps/web/src/features/*` | **Tasks B1–B7** | Isolated per-domain directories to prevent cross-task collisions. |
@@ -393,6 +394,8 @@ route page  ──►  TanStack Query hook (@alfahd/types)  ──►  feature v
 
 ```tsx
 // 1. apps/web/src/app/(dashboard)/example/page.tsx
+"use client";
+
 import { useExampleItems } from "@/core/query/use-example";
 import { ExampleView } from "@/features/example/example-view";
 
