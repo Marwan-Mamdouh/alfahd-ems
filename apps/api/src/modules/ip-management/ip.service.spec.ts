@@ -179,9 +179,7 @@ describe('IpService', () => {
       });
       mockDb.insert.mockReturnValueOnce(makeInsertReturning([], unrelated));
 
-      await expect(service.create({ address: '192.168.1.51' }, 'admin-id')).rejects.toBe(
-        unrelated,
-      );
+      await expect(service.create({ address: '192.168.1.51' }, 'admin-id')).rejects.toBe(unrelated);
     });
   });
 
