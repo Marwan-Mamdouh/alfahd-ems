@@ -49,32 +49,14 @@ This module strictly adheres to the established LMS database layer architecture 
 ┌──────────────────────────────────────────────────────────┐
 │                     InventoryService                     │
 │  - Stock availability checks, transaction orchestration  │
-│  - Injects ONLY RepositoryService                        │
+│  - Injects @Inject(DRIZZLE) db + UsersService            │
 └────────────────────────────┬─────────────────────────────┘
-                             │ Injects single dependency:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│               RepositoryService (Facade)                 │
-│  - Centralized injection facade: this.repo.inventory     │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Delegates calls to:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│                  InventoryRepository                     │
-│  - Pure Drizzle ORM queries (zero raw SQL templates)     │
-│  - Atomic balance upserts, joins, audit trail queries    │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Extends:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│BaseRepository<WarehouseInventory, NewWarehouseInventory> │
-│  - Generic CRUD: findAll, findById, create, deleteById   │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Injects:
+                             │ Direct Drizzle ORM queries:
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │                @Inject(DRIZZLE) db                       │
 │  - NodePgDatabase<typeof schema> (PostgreSQL Pool)       │
+│  - Shared atomic helpers in stock-delta.ts               │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -124,7 +106,7 @@ export type NewStockMovement = typeof stockMovements.$inferInsert;
 
 ## 4. Service Layer (`inventory.service.ts`)
 
-The service acts as the business orchestrator and injects **only** `RepositoryService`:
+The service acts as the business orchestrator and injects `@Inject(DRIZZLE) db` and `UsersService` directly (using shared atomic helpers in `stock-delta.ts`):
 
 * **`receiveInbound(dto)`**: Verifies warehouse & product exist $\to$ computes `newQuantity = current + qty` $\to$ records movement in transaction.
 * **`issueOutbound(dto)`**: Verifies stock availability (`current >= qty`); throws `BadRequestException` if insufficient $\to$ deducts stock $\to$ records movement in transaction.

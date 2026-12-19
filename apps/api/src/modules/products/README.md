@@ -31,28 +31,9 @@ This module strictly adheres to the established LMS database layer architecture 
 ┌──────────────────────────────────────────────────────────┐
 │                     ProductsService                      │
 │  - Business logic, SKU normalization, conflict checks     │
-│  - Injects ONLY RepositoryService                        │
+│  - Injects @Inject(DRIZZLE) db                           │
 └────────────────────────────┬─────────────────────────────┘
-                             │ Injects single dependency:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│               RepositoryService (Facade)                 │
-│  - Centralized injection facade: this.repo.products      │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Delegates calls to:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│                   ProductsRepository                     │
-│  - Pure Drizzle ORM queries (zero raw SQL templates)     │
-│  - Complex joins, aggregations, and delete checks        │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Extends:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│    BaseRepository<Product, NewProduct, typeof products>  │
-│  - Generic CRUD: findAll, findById, create, deleteById   │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Injects:
+                             │ Direct Drizzle ORM queries:
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │                @Inject(DRIZZLE) db                       │
@@ -102,7 +83,7 @@ export interface ProductWithStock extends Product {
 
 ## 4. Service Layer (`products.service.ts`)
 
-The service acts as the business orchestrator and injects **only** `RepositoryService` (`this.repo.products`):
+The service acts as the business orchestrator and injects `@Inject(DRIZZLE) db` directly:
 
 * **`createProduct(dto: CreateProductDto)`**:
   * Trims and uppercases `sku`.
@@ -161,7 +142,7 @@ Base Route: `/products` (prefixed per global NestJS API prefix)
 Unit testing conforms strictly to TDD and runs via Vitest:
 
 * **Service Unit Tests (`products.service.spec.ts`)**:
-  * 11 comprehensive test cases mocking `RepositoryService.products`.
+  * Comprehensive test cases exercising `ProductsService` against direct Drizzle queries (PGLite harness).
   * Verifies SKU collision, 404 handling, aggregate calculations, and deletion guards.
 * **Controller Unit Tests (`products.controller.spec.ts`)**:
   * 6 test cases verifying HTTP handler delegation to `ProductsService`.

@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { desc, eq } from 'drizzle-orm';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -14,13 +15,6 @@ import { tmpdir } from 'node:os';
 import { stat } from 'node:fs/promises';
 import { Role } from '@alfahd/types';
 import * as schema from '../src/database/schema/index.js';
-import { RepositoryService } from '../src/modules/repository/repository.service.js';
-import { ProductsRepository } from '../src/modules/repository/repositories/products.repository.js';
-import { WarehousesRepository } from '../src/modules/repository/repositories/warehouses.repository.js';
-import { InventoryRepository } from '../src/modules/repository/repositories/inventory.repository.js';
-import { RoutersRepository } from '../src/modules/repository/repositories/routers.repository.js';
-import { IpRepository } from '../src/modules/repository/repositories/ip.repository.js';
-import { UsersRepository } from '../src/modules/repository/repositories/users.repository.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
 import { IpImportWorker } from '../src/modules/ip-management/ip-import.worker.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
@@ -38,15 +32,21 @@ const redisUrl = process.env.IMPORT_TEST_REDIS_URL;
 describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
   const pool = new Pool({ connectionString: dbUrl });
   const db = drizzle(pool, { schema });
-  const repo = new RepositoryService(
-    db,
-    new ProductsRepository(db),
-    new WarehousesRepository(db),
-    new InventoryRepository(db),
-    new RoutersRepository(db),
-    new IpRepository(db),
-    new UsersRepository(db),
-  );
+  async function findIpByAddress(address: string) {
+    const [row] = await db
+      .select()
+      .from(schema.ipAddresses)
+      .where(eq(schema.ipAddresses.address, address.trim()))
+      .limit(1);
+    return row;
+  }
+  async function findIpHistoryByIp(ipId: string) {
+    return db
+      .select()
+      .from(schema.ipHistory)
+      .where(eq(schema.ipHistory.ipId, ipId))
+      .orderBy(desc(schema.ipHistory.createdAt));
+  }
   const redis = new URL(redisUrl ?? 'redis://127.0.0.1:56379');
   const connection = { host: redis.hostname, port: Number(redis.port) };
   const prefix = `acceptance-${randomUUID()}`;
@@ -306,7 +306,7 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     let address = '';
     for (let i = 0; i < 250; i++) {
       const candidate = `192.0.2.${i}`;
-      if (!(await repo.ip.findByAddress(candidate))) {
+      if (!(await findIpByAddress(candidate))) {
         address = candidate;
         break;
       }
@@ -327,9 +327,9 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     ]);
     expect(a.inserted + b.inserted).toBe(1);
     expect(a.skipped + b.skipped).toBe(1);
-    const ip = await repo.ip.findByAddress(address);
+    const ip = await findIpByAddress(address);
     expect(
-      (await repo.ip.findHistoryByIp(ip!.id)).filter((event) => event.action === 'CREATE'),
+      (await findIpHistoryByIp(ip!.id)).filter((event) => event.action === 'CREATE'),
     ).toHaveLength(1);
   }, 60000);
 
@@ -337,25 +337,24 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     let address = '';
     for (let i = 0; i < 250; i++) {
       const candidate = `198.51.100.${i}`;
-      if (!(await repo.ip.findByAddress(candidate))) {
+      if (!(await findIpByAddress(candidate))) {
         address = candidate;
         break;
       }
     }
     const csv = `\naddress\n\n${address}`;
     const jobId = randomUUID();
-    const originalTx = repo.transaction.bind(repo);
-    repo.transaction = async () => {
-      throw new Error('sensitive synthetic database error');
-    };
+    const txSpy = vi
+      .spyOn(db, 'transaction')
+      .mockRejectedValueOnce(new Error('sensitive synthetic database error'));
     try {
       await expect(service.processImportJob(csv, actorId, jobId)).rejects.toThrow(
         'sensitive synthetic database error',
       );
     } finally {
-      repo.transaction = originalTx;
+      txSpy.mockRestore();
     }
-    expect(await repo.ip.findByAddress(address)).toBeUndefined();
+    expect(await findIpByAddress(address)).toBeUndefined();
 
     const retry = await service.processImportJob(csv, actorId, jobId);
     expect(retry).toEqual({
@@ -364,14 +363,14 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
       skipped: 0,
       errors: [],
     });
-    expect(await repo.ip.findByAddress(address)).toBeDefined();
+    expect(await findIpByAddress(address)).toBeDefined();
   });
 
   it('re-running the same jobId is idempotent and does not duplicate CREATE history', async () => {
     const candidates: string[] = [];
     for (let i = 0; i < 250 && candidates.length < 2; i++) {
       const candidate = `198.51.101.${i}`;
-      if (!(await repo.ip.findByAddress(candidate))) candidates.push(candidate);
+      if (!(await findIpByAddress(candidate))) candidates.push(candidate);
     }
     expect(candidates).toHaveLength(2);
     const csv = `address\n${candidates.join('\n')}`;
@@ -385,9 +384,9 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
       errors: [],
     });
     expect(retry).toEqual(first);
-    const inserted = await repo.ip.findByAddress(candidates[0]);
+    const inserted = await findIpByAddress(candidates[0]);
     expect(
-      (await repo.ip.findHistoryByIp(inserted!.id)).filter((event) => event.action === 'CREATE'),
+      (await findIpHistoryByIp(inserted!.id)).filter((event) => event.action === 'CREATE'),
     ).toHaveLength(1);
   });
 });

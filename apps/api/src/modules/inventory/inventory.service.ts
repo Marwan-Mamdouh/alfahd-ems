@@ -24,10 +24,7 @@ import type {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from './dto/index.js';
-import type {
-  InventoryItemWithDetails,
-  StockMovementWithDetails,
-} from '../repository/repositories/inventory.repository.js';
+import type { InventoryItemWithDetails, StockMovementWithDetails } from './inventory.types.js';
 
 const DEFAULT_SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 

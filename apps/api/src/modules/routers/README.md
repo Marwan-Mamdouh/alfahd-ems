@@ -65,29 +65,10 @@ Derived from **SOW Section 2.1.6, Milestone M2b Specification**, and [`docs/cont
 │                     RoutersService                       │
 │  - Whitelist state machine transitions                   │
 │  - Custody handoffs & inventory stock delta sync         │
-│  - Injects ONLY RepositoryService + BullMQ Queue         │
+│  - Injects @Inject(DRIZZLE) db, InventoryService,        │
+│    UsersService, and BullMQ Queue                        │
 └────────────────────────────┬─────────────────────────────┘
-                             │ Injects single facade:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│               RepositoryService (Facade)                 │
-│  - Centralized injection facade: this.repo.routers       │
-│  - Atomic transactions: this.repo.transaction(tx => ...) │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Delegates calls to:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│                   RoutersRepository                      │
-│  - Drizzle ORM operations on routers & assignments       │
-│  - Pagination, multi-field search, custody queries       │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Extends:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│  BaseRepository<Router, NewRouter, typeof routers>       │
-│  - Generic CRUD: findAll, findById, create, deleteById   │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Injects:
+                             │ Direct Drizzle ORM queries:
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │                @Inject(DRIZZLE) db                       │
