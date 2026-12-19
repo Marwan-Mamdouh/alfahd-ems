@@ -14,7 +14,6 @@ import { JobsModule } from './jobs/jobs.module.js';
 import { isWorkerRegistrationEnabled } from './jobs/worker-providers.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
-import { RepositoryModule } from './modules/repository/repository.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 import { WarehousesModule } from './modules/warehouses/warehouses.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
@@ -36,7 +35,6 @@ import { NotificationsModule } from './notifications/notifications.module.js';
         }),
     }),
     DatabaseModule,
-    RepositoryModule,
     ProductsModule,
     WarehousesModule,
     InventoryModule,

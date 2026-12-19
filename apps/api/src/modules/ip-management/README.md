@@ -58,29 +58,9 @@ Derived from **SOW Section 2.1.6, Milestone M2b Specification**, and [`docs/cont
 │  - IPv4 validation & duplicate checks                    │
 │  - Reservation, release, and archive guards              │
 │  - CSV parsing, deduplication, and atomic history audit  │
-│  - Injects ONLY RepositoryService                        │
+│  - Injects @Inject(DRIZZLE) db + BullMQ Queue            │
 └────────────────────────────┬─────────────────────────────┘
-                             │ Injects single facade:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│               RepositoryService (Facade)                 │
-│  - Centralized injection facade: this.repo.ip            │
-│  - Atomic transactions: this.repo.transaction(tx => ...) │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Delegates calls to:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│                      IpRepository                        │
-│  - Pure Drizzle ORM operations on ipAddresses & history  │
-│  - Pagination, case-insensitive address lookup           │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Extends:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│    BaseRepository<IpAddress, NewIpAddress, ipAddresses>  │
-│  - Generic CRUD: findAll, findById, create, deleteById   │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Injects:
+                             │ Direct Drizzle ORM queries:
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │                @Inject(DRIZZLE) db                       │

@@ -38,28 +38,9 @@ This module strictly adheres to the established LMS database layer architecture 
 ┌──────────────────────────────────────────────────────────┐
 │                    WarehousesService                     │
 │  - Business logic, uniqueness checks, delete guards      │
-│  - Injects ONLY RepositoryService                        │
+│  - Injects @Inject(DRIZZLE) db + UsersService            │
 └────────────────────────────┬─────────────────────────────┘
-                             │ Injects single dependency:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│               RepositoryService (Facade)                 │
-│  - Centralized injection facade: this.repo.warehouses    │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Delegates calls to:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│                  WarehousesRepository                    │
-│  - Pure Drizzle ORM queries (zero raw SQL templates)     │
-│  - Multi-column search, pagination, active inventory     │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Extends:
-                             ▼
-┌──────────────────────────────────────────────────────────┐
-│ BaseRepository<Warehouse, NewWarehouse, typeof warehouses> │
-│  - Generic CRUD: findAll, findById, create, deleteById   │
-└────────────────────────────┬─────────────────────────────┘
-                             │ Injects:
+                             │ Direct Drizzle ORM queries:
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │                @Inject(DRIZZLE) db                       │
@@ -108,7 +89,7 @@ export type NewWarehouse = typeof warehouses.$inferInsert;
 
 ## 4. Service Layer (`warehouses.service.ts`)
 
-The service acts as the business orchestrator and injects **only** `RepositoryService` (`this.repo.warehouses`):
+The service acts as the business orchestrator and injects `@Inject(DRIZZLE) db` and `UsersService` directly:
 
 * **`createWarehouse(dto: CreateWarehouseDto)`**:
   * Trims `name` and `address`.
@@ -167,7 +148,7 @@ Base Route: `/warehouses`
 Unit testing conforms strictly to TDD and runs via Vitest:
 
 * **Service Unit Tests (`warehouses.service.spec.ts`)**:
-  * 15 comprehensive test cases mocking `RepositoryService.warehouses`.
+  * Comprehensive test cases exercising `WarehousesService` against direct Drizzle queries (PGLite harness).
   * Verifies unique name collisions, 404 handling, pagination, update collision checks, and guarded soft-deactivation across all 5 blocker categories (active inventory, assigned staff, attached technicians, located routers, and active custody).
 * **Controller Unit Tests (`warehouses.controller.spec.ts`)**:
   * 6 test cases verifying HTTP handler delegation to `WarehousesService`.

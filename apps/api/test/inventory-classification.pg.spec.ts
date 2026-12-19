@@ -1,18 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import * as schema from '../src/database/schema/index.js';
-import { RepositoryService } from '../src/modules/repository/repository.service.js';
-import { ProductsRepository } from '../src/modules/repository/repositories/products.repository.js';
-import { WarehousesRepository } from '../src/modules/repository/repositories/warehouses.repository.js';
-import { InventoryRepository } from '../src/modules/repository/repositories/inventory.repository.js';
-import { RoutersRepository } from '../src/modules/repository/repositories/routers.repository.js';
-import { IpRepository } from '../src/modules/repository/repositories/ip.repository.js';
-import { UsersRepository } from '../src/modules/repository/repositories/users.repository.js';
 import { InventoryService } from '../src/modules/inventory/inventory.service.js';
+import { applyStockDelta } from '../src/modules/inventory/stock-delta.js';
 import { ProductsService } from '../src/modules/products/products.service.js';
 import { RoutersService } from '../src/modules/routers/routers.service.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
@@ -24,18 +18,6 @@ const url = process.env.INVENTORY_TEST_DATABASE_URL;
 describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: url });
   const db = drizzle(pool, { schema });
-  const products = new ProductsRepository(db);
-  const inventoryRepo = new InventoryRepository(db);
-  const ipRepo = new IpRepository(db);
-  const repo = new RepositoryService(
-    db,
-    products,
-    new WarehousesRepository(db),
-    inventoryRepo,
-    new RoutersRepository(db),
-    ipRepo,
-    new UsersRepository(db),
-  );
   const users = new UsersService(
     db,
     { send: async () => {} } as never,
@@ -49,6 +31,104 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   const warehouseId = randomUUID();
   const actorId = randomUUID();
   const technicianId = randomUUID();
+
+  async function getStock(whId: string, prodId: string) {
+    const [row] = await db
+      .select()
+      .from(schema.warehouseInventory)
+      .where(
+        and(
+          eq(schema.warehouseInventory.warehouseId, whId),
+          eq(schema.warehouseInventory.productId, prodId),
+        ),
+      )
+      .limit(1);
+    return row;
+  }
+
+  async function findActiveAssignment(routerId: string) {
+    const [row] = await db
+      .select()
+      .from(schema.routerAssignments)
+      .where(
+        and(
+          eq(schema.routerAssignments.routerId, routerId),
+          isNull(schema.routerAssignments.releasedAt),
+        ),
+      )
+      .limit(1);
+    return row;
+  }
+
+  async function findAssignmentsByRouter(routerId: string) {
+    return db
+      .select()
+      .from(schema.routerAssignments)
+      .where(eq(schema.routerAssignments.routerId, routerId))
+      .orderBy(desc(schema.routerAssignments.assignedAt));
+  }
+
+  async function findStatusHistory(routerId: string) {
+    return db
+      .select()
+      .from(schema.routerStatusHistory)
+      .where(eq(schema.routerStatusHistory.routerId, routerId))
+      .orderBy(desc(schema.routerStatusHistory.createdAt));
+  }
+
+  async function findConditionHistory(routerId: string) {
+    return db
+      .select()
+      .from(schema.routerConditionHistory)
+      .where(eq(schema.routerConditionHistory.routerId, routerId))
+      .orderBy(desc(schema.routerConditionHistory.createdAt));
+  }
+
+  async function findRouterBySerial(serialNumber: string) {
+    const [row] = await db
+      .select()
+      .from(schema.routers)
+      .where(eq(schema.routers.serialNumber, serialNumber.trim()))
+      .limit(1);
+    return row;
+  }
+
+  async function findWarehouseById(id: string) {
+    const [row] = await db
+      .select()
+      .from(schema.warehouses)
+      .where(eq(schema.warehouses.id, id))
+      .limit(1);
+    return row;
+  }
+
+  async function findIpHistoryByIp(ipId: string) {
+    return db
+      .select()
+      .from(schema.ipHistory)
+      .where(eq(schema.ipHistory.ipId, ipId))
+      .orderBy(desc(schema.ipHistory.createdAt));
+  }
+
+  function failNextInsert(targetTable: unknown, message: string) {
+    const originalTx = db.transaction.bind(db);
+    let armed = true;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(((callback, config) =>
+      originalTx(async (tx) => {
+        const originalInsert = tx.insert.bind(tx);
+        const proxyTx = Object.assign(Object.create(Object.getPrototypeOf(tx)), tx, {
+          insert(table: unknown) {
+            if (armed && table === targetTable) {
+              armed = false;
+              throw new Error(message);
+            }
+            return originalInsert(table as Parameters<typeof originalInsert>[0]);
+          },
+        });
+        return callback(proxyTx);
+      }, config)) as typeof db.transaction);
+    return () => spy.mockRestore();
+  }
 
   beforeAll(async () => {
     await db
@@ -125,7 +205,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     }
     await receipt;
     await expect(adjustment).rejects.toThrow('serialized SKU');
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
     expect(
       await db.select().from(schema.routers).where(eq(schema.routers.productId, productId)),
     ).toHaveLength(1);
@@ -135,44 +215,41 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     const productId = await product();
     const entered = deferred();
     const release = deferred();
-    const original = inventoryRepo.getStock.bind(inventoryRepo);
-    inventoryRepo.getStock = async (...args) => {
-      const result = await original(...args);
-      if (args[1] === productId) {
+    const originalTx = db.transaction.bind(db);
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(((callback, config) => {
+      spy.mockRestore();
+      return originalTx(async (tx) => {
+        const result = await callback(tx);
         entered.resolve();
         await release.promise;
-      }
-      return result;
-    };
+        return result;
+      }, config);
+    }) as typeof db.transaction);
+    const adjustment = inventory.adjustStock({
+      productId,
+      warehouseId,
+      newQuantity: 2,
+      notes: 'opening stock',
+      responsibleUserId: actorId,
+    });
+    await entered.promise;
+    const receipt = routers.create(
+      { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
+      actorId,
+    );
     try {
-      const adjustment = inventory.adjustStock({
-        productId,
-        warehouseId,
-        newQuantity: 2,
-        notes: 'opening stock',
-        responsibleUserId: actorId,
-      });
-      await entered.promise;
-      const receipt = routers.create(
-        { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
-        actorId,
-      );
-      try {
-        await waitForProductLock();
-      } finally {
-        release.resolve();
-      }
-      await adjustment;
-      await receipt;
-      inventoryRepo.getStock = original;
-      expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(3);
-      expect(
-        (await db.select().from(schema.products).where(eq(schema.products.id, productId)))[0]
-          .isSerialized,
-      ).toBe(true);
+      await waitForProductLock();
     } finally {
-      inventoryRepo.getStock = original;
+      release.resolve();
+      spy.mockRestore();
     }
+    await adjustment;
+    await receipt;
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(3);
+    expect(
+      (await db.select().from(schema.products).where(eq(schema.products.id, productId)))[0]
+        .isSerialized,
+    ).toBe(true);
   });
 
   it('rolls classification back with a caller-owned failed receipt', async () => {
@@ -191,7 +268,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       (await db.select().from(schema.products).where(eq(schema.products.id, productId)))[0]
         .isSerialized,
     ).toBe(false);
-    expect(await inventoryRepo.getStock(warehouseId, productId)).toBeUndefined();
+    expect(await getStock(warehouseId, productId)).toBeUndefined();
     await inventory.adjustStock({
       productId,
       warehouseId,
@@ -219,8 +296,8 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       { status: 'AVAILABLE', reason: 'Repair completed' },
       actorId,
     );
-    expect(await inventoryRepo.getStock(warehouseId, productId)).toBeUndefined();
-    expect(await repo.routers.findActiveAssignment(router.id)).toBeUndefined();
+    expect(await getStock(warehouseId, productId)).toBeUndefined();
+    expect(await findActiveAssignment(router.id)).toBeUndefined();
 
     await Promise.all([
       routers.updateCondition(
@@ -234,8 +311,8 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         actorId,
       ),
     ]);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
     expect(
       await db
         .select()
@@ -264,7 +341,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         actorId,
       ),
     ).rejects.toThrow('Customer installation is unavailable');
-    const assignments = await repo.routers.findAssignmentsByRouter(router.id);
+    const assignments = await findAssignmentsByRouter(router.id);
     expect(assignments).toHaveLength(2);
     expect(
       assignments
@@ -278,7 +355,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         .sort(),
     ).toEqual(['WAREHOUSE']);
     expect((await routers.findById(router.id)).status).toBe('ASSIGNED_TO_TECHNICIAN');
-    expect(await repo.routers.findStatusHistory(router.id)).toHaveLength(0);
+    expect(await findStatusHistory(router.id)).toHaveLength(0);
   });
 
   it('rejects damaged registration against stock already represented by a serial', async () => {
@@ -293,7 +370,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         actorId,
       ),
     ).rejects.toThrow();
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
     expect(
       await db.select().from(schema.routers).where(eq(schema.routers.productId, productId)),
     ).toHaveLength(1);
@@ -309,7 +386,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       ips.reserve(ip.id, 'second', actorId),
     ]);
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
-    const history = await repo.ip.findHistoryByIp(ip.id);
+    const history = await findIpHistoryByIp(ip.id);
     expect(history.filter((event) => event.action === 'RESERVE')).toHaveLength(1);
   });
 
@@ -321,20 +398,17 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       },
       actorId,
     );
-    const original = repo.ip.createHistory.bind(repo.ip);
-    repo.ip.createHistory = async () => {
-      throw new Error('injected audit failure');
-    };
+    const restore = failNextInsert(schema.ipHistory, 'injected audit failure');
     try {
       await expect(ips.update(ip.id, { notes: 'after' }, actorId)).rejects.toThrow(
         'injected audit failure',
       );
     } finally {
-      repo.ip.createHistory = original;
+      restore();
     }
     expect((await ips.findById(ip.id)).notes).toBe('before');
     expect(
-      (await repo.ip.findHistoryByIp(ip.id)).filter((event) => event.action === 'UPDATE_METADATA'),
+      (await findIpHistoryByIp(ip.id)).filter((event) => event.action === 'UPDATE_METADATA'),
     ).toHaveLength(0);
   });
 
@@ -362,14 +436,14 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         ),
       ),
     );
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(2);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(2);
     const assignments = await Promise.allSettled([
       routers.assign(created[0].id, { technicianId }, actorId),
       routers.assign(created[0].id, { technicianId }, actorId),
     ]);
     expect(assignments.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
-    expect((await repo.routers.findActiveAssignment(created[0].id))?.holderType).toBe('TECHNICIAN');
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await findActiveAssignment(created[0].id))?.holderType).toBe('TECHNICIAN');
   });
 
   it('serializes receipt against warehouse deactivation', async () => {
@@ -406,7 +480,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const current = await ips.findById(ip.id);
     expect(current.isArchived && current.status === 'RESERVED').toBe(false);
-    const history = await repo.ip.findHistoryByIp(ip.id);
+    const history = await findIpHistoryByIp(ip.id);
     expect(
       history.filter((event) => event.action === 'RESERVE' || event.action === 'ARCHIVE'),
     ).toHaveLength(1);
@@ -431,8 +505,8 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       }),
     ).rejects.toThrow('caller rollback');
     expect((await routers.findById(router.id)).status).toBe('ASSIGNED_TO_TECHNICIAN');
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('TECHNICIAN');
-    expect(await repo.routers.findStatusHistory(router.id)).toHaveLength(0);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('TECHNICIAN');
+    expect(await findStatusHistory(router.id)).toHaveLength(0);
   });
 
   it('moves usable stock and custody, removes both for external repair, then restores once', async () => {
@@ -448,9 +522,9 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       { physicalCondition: 'SERVICEABLE', warehouseId: destination, reason: 'Move' },
       actorId,
     );
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(0);
-    expect((await inventoryRepo.getStock(destination, productId))?.quantity).toBe(1);
-    expect((await repo.routers.findActiveAssignment(router.id))?.warehouseId).toBe(destination);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(0);
+    expect((await getStock(destination, productId))?.quantity).toBe(1);
+    expect((await findActiveAssignment(router.id))?.warehouseId).toBe(destination);
     await routers.updateCondition(
       router.id,
       {
@@ -460,16 +534,16 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       },
       actorId,
     );
-    expect((await inventoryRepo.getStock(destination, productId))?.quantity).toBe(0);
-    expect(await repo.routers.findActiveAssignment(router.id)).toBeUndefined();
+    expect((await getStock(destination, productId))?.quantity).toBe(0);
+    expect(await findActiveAssignment(router.id)).toBeUndefined();
     expect((await routers.findById(router.id)).warehouseId).toBeNull();
     await routers.updateCondition(
       router.id,
       { physicalCondition: 'SERVICEABLE', warehouseId: destination, reason: 'Inspected' },
       actorId,
     );
-    expect((await inventoryRepo.getStock(destination, productId))?.quantity).toBe(1);
-    expect((await repo.routers.findActiveAssignment(router.id))?.warehouseId).toBe(destination);
+    expect((await getStock(destination, productId))?.quantity).toBe(1);
+    expect((await findActiveAssignment(router.id))?.warehouseId).toBe(destination);
   });
 
   it('requires transition reasons and persists the valid reason atomically', async () => {
@@ -485,13 +559,13 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     await expect(
       routers.transition(router.id, { status: 'AVAILABLE', reason: 'Not allowed' }, actorId),
     ).rejects.toThrow();
-    expect(await repo.routers.findStatusHistory(router.id)).toHaveLength(0);
+    expect(await findStatusHistory(router.id)).toHaveLength(0);
     await routers.transition(
       router.id,
       { status: 'RETURNED', reason: '  Recovered  ', targetWarehouseId: warehouseId },
       actorId,
     );
-    const history = await repo.routers.findStatusHistory(router.id);
+    const history = await findStatusHistory(router.id);
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({
       fromStatus: 'ASSIGNED_TO_TECHNICIAN',
@@ -512,7 +586,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     );
     await ips.update(ip.id, { notes: 'after' }, actorId);
     await ips.update(ip.id, { notes: 'after' }, actorId);
-    const changes = (await repo.ip.findHistoryByIp(ip.id)).filter(
+    const changes = (await findIpHistoryByIp(ip.id)).filter(
       (event) => event.action === 'UPDATE_METADATA',
     );
     expect(changes).toHaveLength(1);
@@ -546,7 +620,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       .from(schema.routers)
       .where(eq(schema.routers.productId, productId));
     expect(devices).toHaveLength(1);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(
       devices[0].physicalCondition === 'SERVICEABLE' ? 1 : 0,
     );
     const movements = await db
@@ -570,10 +644,10 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         throw new Error('caller rollback');
       }),
     ).rejects.toThrow('caller rollback');
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
     expect((await routers.findById(router.id)).status).toBe('AVAILABLE');
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
-    expect(await repo.routers.findAssignmentsByRouter(router.id)).toHaveLength(1);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
+    expect(await findAssignmentsByRouter(router.id)).toHaveLength(1);
     expect(
       await db
         .select()
@@ -595,7 +669,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
     expect((await ips.findById(ip.id)).status).toBe('FREE');
     expect(
-      (await repo.ip.findHistoryByIp(ip.id)).filter((event) => event.action === 'RELEASE'),
+      (await findIpHistoryByIp(ip.id)).filter((event) => event.action === 'RELEASE'),
     ).toHaveLength(1);
   });
 
@@ -608,7 +682,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     await Promise.all([ips.unarchive(ip.id, 'one', actorId), ips.unarchive(ip.id, 'two', actorId)]);
     expect((await ips.findById(ip.id)).isArchived).toBe(false);
     expect(
-      (await repo.ip.findHistoryByIp(ip.id)).filter((event) => event.action === 'UNARCHIVE'),
+      (await findIpHistoryByIp(ip.id)).filter((event) => event.action === 'UNARCHIVE'),
     ).toHaveLength(1);
   });
 
@@ -632,8 +706,15 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       const entered = deferred();
       const release = deferred();
       const deactivation = db.transaction(async (tx) => {
-        await repo.warehouses.findByIdForUpdate(target, tx);
-        await repo.warehouses.softDeactivate(target, tx);
+        await tx
+          .select()
+          .from(schema.warehouses)
+          .where(eq(schema.warehouses.id, target))
+          .for('update');
+        await tx
+          .update(schema.warehouses)
+          .set({ isActive: false, updatedAt: new Date() })
+          .where(eq(schema.warehouses.id, target));
         entered.resolve();
         await release.promise;
       });
@@ -680,7 +761,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       expect(
         await db.select().from(schema.routers).where(eq(schema.routers.warehouseId, target)),
       ).toHaveLength(0);
-      expect((await repo.warehouses.findById(target))?.isActive).toBe(false);
+      expect((await findWarehouseById(target))?.isActive).toBe(false);
     },
   );
 
@@ -702,10 +783,10 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       }),
     ).rejects.toThrow('caller rollback');
     expect((await routers.findById(router.id)).physicalCondition).toBe('SERVICEABLE');
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
-    expect(await repo.routers.findConditionHistory(router.id)).toHaveLength(0);
-    expect(await repo.routers.findAssignmentsByRouter(router.id)).toHaveLength(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
+    expect(await findConditionHistory(router.id)).toHaveLength(0);
+    expect(await findAssignmentsByRouter(router.id)).toHaveLength(1);
   });
 
   it.each(['receipt', 'return', 'condition'] as const)(
@@ -774,7 +855,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       }
       await placement;
       expect(await outcome).toBe('rejected');
-      expect((await repo.warehouses.findById(target))?.isActive).toBe(true);
+      expect((await findWarehouseById(target))?.isActive).toBe(true);
       expect(
         await db.select().from(schema.routers).where(eq(schema.routers.warehouseId, target)),
       ).toHaveLength(1);
@@ -850,7 +931,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
 
     for (const id of [stockWh, staffWh, techWh, damagedWh, underRepairWh, custodyWh]) {
       await expect(warehouses.remove(id)).rejects.toMatchObject({ status: 409 });
-      expect((await repo.warehouses.findById(id))?.isActive).toBe(true);
+      expect((await findWarehouseById(id))?.isActive).toBe(true);
     }
 
     // Verify active-custody blocker fires specifically when physical routers, staff, and stock are 0
@@ -871,7 +952,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     const target = randomUUID();
     await db.insert(schema.warehouses).values({ id: target, name: 'Synthetic deactivated target' });
     await warehouses.remove(target);
-    expect((await repo.warehouses.findById(target))?.isActive).toBe(false);
+    expect((await findWarehouseById(target))?.isActive).toBe(false);
 
     const productId = await product();
     let routerId = '';
@@ -976,11 +1057,11 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
 
     if (deactivationOutcome.status === 'fulfilled') {
       // Deactivation won: warehouse is inactive, employee creation was rejected with 400
-      expect((await repo.warehouses.findById(target))?.isActive).toBe(false);
+      expect((await findWarehouseById(target))?.isActive).toBe(false);
       expect((assignmentOutcome as PromiseRejectedResult).reason).toMatchObject({ status: 400 });
     } else {
       // User assignment won: warehouse remains active, deactivation was rejected with 409
-      expect((await repo.warehouses.findById(target))?.isActive).toBe(true);
+      expect((await findWarehouseById(target))?.isActive).toBe(true);
       expect((deactivationOutcome as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
     }
   });
@@ -1003,7 +1084,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
 
     // 3. Deactivate warehouse (no stock, no staff, no physical routers, no active custody)
     await warehouses.remove(target);
-    expect((await repo.warehouses.findById(target))?.isActive).toBe(false);
+    expect((await findWarehouseById(target))?.isActive).toBe(false);
 
     // 4. Verify historical stock movement referencing target warehouse remains intact
     const movements = await db
@@ -1013,7 +1094,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     expect(movements.length).toBeGreaterThanOrEqual(1);
 
     // 5. Verify historical closed custody assignment referencing target warehouse remains intact
-    const historicalCustody = await repo.routers.findAssignmentsByRouter(router.id);
+    const historicalCustody = await findAssignmentsByRouter(router.id);
     const targetAssignment = historicalCustody.find((a) => a.warehouseId === target);
     expect(targetAssignment).toBeDefined();
     expect(targetAssignment?.releasedAt).toBeInstanceOf(Date);
@@ -1033,7 +1114,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         ),
       ),
     );
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(3);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(3);
     expect(
       await db.select().from(schema.routers).where(eq(schema.routers.productId, productId)),
     ).toHaveLength(3);
@@ -1048,20 +1129,16 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   it('rolls back router, custody, stock and movement when a late receipt step fails', async () => {
     const productId = await product();
     const serialNumber = randomUUID();
-    const original = inventoryRepo.recordMovementWithDelta.bind(inventoryRepo);
-    inventoryRepo.recordMovementWithDelta = async (...args) => {
-      await original(...args);
-      throw new Error('synthetic post-movement failure');
-    };
+    const restore = failNextInsert(schema.stockMovements, 'synthetic post-movement failure');
     try {
       await expect(
         routers.create({ productId, warehouseId, serialNumber, isNewReceipt: true }, actorId),
       ).rejects.toThrow('synthetic post-movement failure');
     } finally {
-      inventoryRepo.recordMovementWithDelta = original;
+      restore();
     }
-    expect(await repo.routers.findBySerialNumber(serialNumber)).toBeUndefined();
-    expect(await inventoryRepo.getStock(warehouseId, productId)).toBeUndefined();
+    expect(await findRouterBySerial(serialNumber)).toBeUndefined();
+    expect(await getStock(warehouseId, productId)).toBeUndefined();
     expect(
       await db
         .select()
@@ -1090,7 +1167,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       await expect(
         routers.create({ productId, warehouseId, serialNumber, physicalCondition }, actorId),
       ).rejects.toThrow();
-      expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(
+      expect((await getStock(warehouseId, productId))?.quantity).toBe(
         physicalCondition === 'SERVICEABLE' ? 1 : 0,
       );
       const movements = await db
@@ -1117,7 +1194,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     expect(outcomes.filter((r) => r.status === 'rejected')).toHaveLength(1);
     const rejected = outcomes.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     expect(rejected.reason).toBeInstanceOf(ConflictException);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
     const movements = await db
       .select()
       .from(schema.stockMovements)
@@ -1163,7 +1240,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     );
 
     // 4. Verify opening stock adjusted down by 1 (2 opening - 1 damaged = 1 serviceable stock remaining)
-    const stock = await inventoryRepo.getStock(warehouseId, productId);
+    const stock = await getStock(warehouseId, productId);
     expect(stock?.quantity).toBe(1);
 
     // 5. Verify registration capacity is now exhausted (1 stock - 1 usable registered = 0)
@@ -1182,15 +1259,15 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     // 6. Verify damaged router properties and custody
     expect(damagedRouter.physicalCondition).toBe('DAMAGED');
     expect(damagedRouter.status).toBe('AVAILABLE');
-    const damagedCustody = await repo.routers.findActiveAssignment(damagedRouter.id);
+    const damagedCustody = await findActiveAssignment(damagedRouter.id);
     expect(damagedCustody).toBeUndefined();
 
     // 7. Verify serviceable router custody
-    const serviceableCustody = await repo.routers.findActiveAssignment(serviceableRouter.id);
+    const serviceableCustody = await findActiveAssignment(serviceableRouter.id);
     expect(serviceableCustody?.holderType).toBe('WAREHOUSE');
 
     // 8. Verify condition history audit evidence for damaged router
-    const condHistory = await repo.routers.findConditionHistory(damagedRouter.id);
+    const condHistory = await findConditionHistory(damagedRouter.id);
     expect(condHistory).toHaveLength(1);
     expect(condHistory[0]).toMatchObject({
       fromCondition: 'SERVICEABLE',
@@ -1260,8 +1337,8 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       }
       await receipt;
       expect(await outcome).toBe('rejected');
-      expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
-      expect(await inventoryRepo.getStock(destination, productId)).toBeUndefined();
+      expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
+      expect(await getStock(destination, productId)).toBeUndefined();
     },
   );
 
@@ -1272,10 +1349,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       actorId,
     );
     await routers.assign(router.id, { technicianId }, actorId);
-    const original = repo.routers.createStatusHistory.bind(repo.routers);
-    repo.routers.createStatusHistory = async () => {
-      throw new Error('synthetic status audit failure');
-    };
+    const restore = failNextInsert(schema.routerStatusHistory, 'synthetic status audit failure');
     try {
       await expect(
         routers.transition(
@@ -1285,11 +1359,11 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         ),
       ).rejects.toThrow('synthetic status audit failure');
     } finally {
-      repo.routers.createStatusHistory = original;
+      restore();
     }
     expect((await routers.findById(router.id)).status).toBe('ASSIGNED_TO_TECHNICIAN');
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('TECHNICIAN');
-    expect(await repo.routers.findStatusHistory(router.id)).toHaveLength(0);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('TECHNICIAN');
+    expect(await findStatusHistory(router.id)).toHaveLength(0);
   });
 
   it('rolls back assignment, stock and custody when assignment audit or late step fails', async () => {
@@ -1298,21 +1372,18 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
       actorId,
     );
-    const original = repo.routers.createAssignment.bind(repo.routers);
-    repo.routers.createAssignment = async () => {
-      throw new Error('synthetic assignment failure');
-    };
+    const restore = failNextInsert(schema.routerAssignments, 'synthetic assignment failure');
     try {
       await expect(routers.assign(router.id, { technicianId }, actorId)).rejects.toThrow(
         'synthetic assignment failure',
       );
     } finally {
-      repo.routers.createAssignment = original;
+      restore();
     }
     expect((await routers.findById(router.id)).status).toBe('AVAILABLE');
-    expect((await repo.routers.findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
-    expect(await repo.routers.findAssignmentsByRouter(router.id)).toHaveLength(1);
+    expect((await findActiveAssignment(router.id))?.holderType).toBe('WAREHOUSE');
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect(await findAssignmentsByRouter(router.id)).toHaveLength(1);
   });
 
   it('rolls back condition change, location and custody when condition audit fails', async () => {
@@ -1321,10 +1392,10 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       { productId, warehouseId, serialNumber: randomUUID(), isNewReceipt: true },
       actorId,
     );
-    const original = repo.routers.createConditionHistory.bind(repo.routers);
-    repo.routers.createConditionHistory = async () => {
-      throw new Error('synthetic condition audit failure');
-    };
+    const restore = failNextInsert(
+      schema.routerConditionHistory,
+      'synthetic condition audit failure',
+    );
     try {
       await expect(
         routers.updateCondition(
@@ -1334,11 +1405,11 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         ),
       ).rejects.toThrow('synthetic condition audit failure');
     } finally {
-      repo.routers.createConditionHistory = original;
+      restore();
     }
     expect((await routers.findById(router.id)).physicalCondition).toBe('SERVICEABLE');
-    expect(await repo.routers.findConditionHistory(router.id)).toHaveLength(0);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect(await findConditionHistory(router.id)).toHaveLength(0);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
   });
 
   it('rejects outbound movement on insufficient stock without recording movement or zero-stock row', async () => {
@@ -1347,19 +1418,22 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     await db.insert(schema.warehouses).values({ id: targetWh, name: 'Synthetic zero stock' });
 
     await expect(
-      inventoryRepo.recordMovementWithDelta(
-        {
-          warehouseId: targetWh,
-          productId,
-          movementType: 'OUTBOUND_TECHNICIAN',
-          quantity: 1,
-          responsibleUserId: actorId,
-        },
-        -1,
+      db.transaction((tx) =>
+        applyStockDelta(
+          {
+            warehouseId: targetWh,
+            productId,
+            movementType: 'OUTBOUND_TECHNICIAN',
+            quantity: 1,
+            responsibleUserId: actorId,
+          },
+          -1,
+          tx,
+        ),
       ),
     ).rejects.toThrow(/Insufficient stock in warehouse/);
 
-    const stock = await inventoryRepo.getStock(targetWh, productId);
+    const stock = await getStock(targetWh, productId);
     expect(stock).toBeUndefined();
 
     const movements = await db
@@ -1400,7 +1474,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
       .from(schema.routers)
       .where(eq(schema.routers.productId, productId));
     expect(storedRouters).toHaveLength(1);
-    expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity).toBe(1);
+    expect((await getStock(warehouseId, productId))?.quantity).toBe(1);
 
     const loaded = await routers.findById(historicalRouter.id);
     expect(loaded.id).toBe(historicalRouter.id);
@@ -1434,72 +1508,70 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     const entered = deferred();
     const release = deferred();
 
-    const originalFindForUpdate = products.findByIdForUpdate.bind(products);
-    products.findByIdForUpdate = async (id, tx) => {
-      const result = await originalFindForUpdate(id, tx);
-      if (id === productId) {
-        entered.resolve();
-        await release.promise;
-      }
-      return result;
-    };
+    const deactivation = db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.products)
+        .where(eq(schema.products.id, productId))
+        .for('no key update');
+      await tx
+        .update(schema.products)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(eq(schema.products.id, productId));
+      entered.resolve();
+      await release.promise;
+    });
+
+    await entered.promise;
+
+    const inbound = inventory.receiveInbound({
+      productId,
+      warehouseId,
+      quantity: 5,
+      supplierName: 'Race Supplier',
+      responsibleUserId: actorId,
+    });
 
     try {
-      const deactivation = productsService.remove(productId);
-      await entered.promise;
-      products.findByIdForUpdate = originalFindForUpdate;
-
-      const inbound = inventory.receiveInbound({
-        productId,
-        warehouseId,
-        quantity: 5,
-        supplierName: 'Race Supplier',
-        responsibleUserId: actorId,
-      });
-
-      try {
-        await waitForProductLock();
-      } finally {
-        release.resolve();
-      }
-
-      await deactivation;
-      await expect(inbound).rejects.toThrow(BadRequestException);
-      expect((await inventoryRepo.getStock(warehouseId, productId))?.quantity ?? 0).toBe(0);
-
-      const historyWhileInactive = await inventory.findMovements({
-        productId,
-        limit: 20,
-        offset: 0,
-      });
-      expect(historyWhileInactive.total).toBe(2);
-
-      await productsService.reactivate(productId);
-      const [reactivatedRow] = await db
-        .select()
-        .from(schema.products)
-        .where(eq(schema.products.id, productId));
-      expect(reactivatedRow.id).toBe(initialRow.id);
-      expect(reactivatedRow.sku).toBe(initialRow.sku);
-      expect(reactivatedRow.isActive).toBe(true);
-
-      const historyAfterReactivate = await inventory.findMovements({
-        productId,
-        limit: 20,
-        offset: 0,
-      });
-      expect(historyAfterReactivate.total).toBe(2);
-
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      await productsService.reactivate(productId);
-      const [afterRepeat] = await db
-        .select()
-        .from(schema.products)
-        .where(eq(schema.products.id, productId));
-      expect(afterRepeat.updatedAt.getTime()).toBe(reactivatedRow.updatedAt.getTime());
+      await waitForProductLock();
     } finally {
-      products.findByIdForUpdate = originalFindForUpdate;
+      release.resolve();
     }
+
+    await deactivation;
+    await expect(inbound).rejects.toThrow(BadRequestException);
+    expect((await getStock(warehouseId, productId))?.quantity ?? 0).toBe(0);
+
+    const historyWhileInactive = await inventory.findMovements({
+      productId,
+      limit: 20,
+      offset: 0,
+    });
+    expect(historyWhileInactive.total).toBe(2);
+
+    await productsService.reactivate(productId);
+    const [reactivatedRow] = await db
+      .select()
+      .from(schema.products)
+      .where(eq(schema.products.id, productId));
+    expect(reactivatedRow.id).toBe(initialRow.id);
+    expect(reactivatedRow.sku).toBe(initialRow.sku);
+    expect(reactivatedRow.isActive).toBe(true);
+
+    const historyAfterReactivate = await inventory.findMovements({
+      productId,
+      limit: 20,
+      offset: 0,
+    });
+    expect(historyAfterReactivate.total).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await productsService.reactivate(productId);
+    const [afterRepeat] = await db
+      .select()
+      .from(schema.products)
+      .where(eq(schema.products.id, productId));
+    expect(afterRepeat.updatedAt.getTime()).toBe(reactivatedRow.updatedAt.getTime());
   });
 
   it('searches inet IP addresses and notes via host() without PostgreSQL operator errors', async () => {
@@ -1511,24 +1583,24 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
 
     const created = await ips.create({ address, notes: noteTag }, actorId);
 
-    const byAddress = await ipRepo.findManyWithPagination({
+    const byAddress = await ips.findAll({
       search: address,
       limit: 20,
-      offset: 0,
+      page: 1,
     });
     expect(byAddress.items.some((row) => row.id === created.id)).toBe(true);
 
-    const byNotes = await ipRepo.findManyWithPagination({
+    const byNotes = await ips.findAll({
       search: noteTag,
       limit: 20,
-      offset: 0,
+      page: 1,
     });
     expect(byNotes.items.some((row) => row.id === created.id)).toBe(true);
 
-    const byCidrMask = await ipRepo.findManyWithPagination({
+    const byCidrMask = await ips.findAll({
       search: '/32',
       limit: 20,
-      offset: 0,
+      page: 1,
     });
     expect(byCidrMask.items.some((row) => row.id === created.id)).toBe(false);
   });
