@@ -1,13 +1,16 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
+import { and, count, desc, eq, ilike, isNull, or, type SQL } from 'drizzle-orm';
+import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
 import * as schema from '../../database/schema/index.js';
 import {
   ALLOWED_ROUTER_TRANSITIONS,
@@ -18,14 +21,9 @@ import {
   type RouterStatusHistoryDto,
   type RouterReportQueryDto,
 } from '@alfahd/types';
-import { RepositoryService } from '../repository/repository.service.js';
-import {
-  normalizeOptionalName,
-  type RouterAssignmentWithDetails,
-  type RouterConditionHistoryWithDetails,
-  type RouterStatusHistoryWithDetails,
-  type RouterWithDetails,
-} from '../repository/repositories/routers.repository.js';
+import { InventoryService } from '../inventory/inventory.service.js';
+import { applyStockDeltaLocked } from '../inventory/stock-delta.js';
+import { UsersService } from '../../users/users.service.js';
 import { reportRetentionOptions } from '../../jobs/report-retention.js';
 import type {
   CreateRouterDto,
@@ -37,30 +35,206 @@ import type {
 
 export { ALLOWED_ROUTER_TRANSITIONS };
 
+function normalizeOptionalName(name: string | null | undefined): string | null {
+  return name?.trim() || null;
+}
+
+interface CustodySnapshot {
+  holderType: schema.RouterAssignment['holderType'];
+  warehouseId: string | null;
+  technicianId: string | null;
+  warehouseName?: string | null;
+  technicianName?: string | null;
+}
+
+interface RouterDetailWithCustodyRow {
+  router: schema.Router;
+  product: {
+    id: string;
+    name: string;
+    sku: string;
+    model: string;
+  };
+  warehouse: {
+    id: string;
+    name: string;
+  } | null;
+  custody: {
+    id: string | null;
+    holderType: schema.RouterAssignment['holderType'] | null;
+    warehouseId: string | null;
+    technicianId: string | null;
+    warehouseName: string | null;
+    technicianName: string | null;
+  } | null;
+}
+
 @Injectable()
 export class RoutersService {
   constructor(
-    private readonly repo: RepositoryService,
+    @Inject(DRIZZLE) private readonly db: Db,
+    private readonly inventoryService: InventoryService,
+    private readonly usersService: UsersService,
     @InjectQueue('reports') private readonly reportsQueue: Queue,
   ) {}
+
+  private buildRouterDetailWithCustodyQuery(client: DbOrTx) {
+    const custodyWarehouse = alias(schema.warehouses, 'custody_warehouse');
+    const custodyTechnician = alias(schema.users, 'custody_technician');
+
+    return client
+      .select({
+        router: schema.routers,
+        product: {
+          id: schema.products.id,
+          name: schema.products.name,
+          sku: schema.products.sku,
+          model: schema.products.model,
+        },
+        warehouse: {
+          id: schema.warehouses.id,
+          name: schema.warehouses.name,
+        },
+        custody: {
+          id: schema.routerAssignments.id,
+          holderType: schema.routerAssignments.holderType,
+          warehouseId: schema.routerAssignments.warehouseId,
+          technicianId: schema.routerAssignments.technicianId,
+          warehouseName: custodyWarehouse.name,
+          technicianName: custodyTechnician.name,
+        },
+      })
+      .from(schema.routers)
+      .innerJoin(schema.products, eq(schema.routers.productId, schema.products.id))
+      .leftJoin(schema.warehouses, eq(schema.routers.warehouseId, schema.warehouses.id))
+      .leftJoin(
+        schema.routerAssignments,
+        and(
+          eq(schema.routerAssignments.routerId, schema.routers.id),
+          isNull(schema.routerAssignments.releasedAt),
+        ),
+      )
+      .leftJoin(custodyWarehouse, eq(schema.routerAssignments.warehouseId, custodyWarehouse.id))
+      .leftJoin(custodyTechnician, eq(schema.routerAssignments.technicianId, custodyTechnician.id));
+  }
+
+  private mapJoinedRowToDto(row: RouterDetailWithCustodyRow): RouterDto {
+    const custody: CustodySnapshot | null =
+      row.custody?.id && row.custody.holderType
+        ? {
+            holderType: row.custody.holderType,
+            warehouseId: row.custody.warehouseId,
+            technicianId: row.custody.technicianId,
+            warehouseName: row.custody.warehouseName,
+            technicianName: row.custody.technicianName,
+          }
+        : null;
+
+    return this.mapToDto(
+      {
+        ...row.router,
+        product: row.product,
+        warehouse: row.warehouse?.id ? row.warehouse : null,
+      },
+      custody,
+    );
+  }
+
+  private async findRouterDetailById(
+    id: string,
+    client: DbOrTx = this.db,
+  ): Promise<RouterDetailWithCustodyRow | null> {
+    const [row] = await this.buildRouterDetailWithCustodyQuery(client)
+      .where(eq(schema.routers.id, id))
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async findRouterByIdForUpdate(id: string, tx: DbOrTx): Promise<schema.Router | null> {
+    const [row] = await tx
+      .select()
+      .from(schema.routers)
+      .where(eq(schema.routers.id, id))
+      .for('update')
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async findProductByIdForUpdate(id: string, tx: DbOrTx): Promise<schema.Product | null> {
+    // NO KEY UPDATE serializes classification writers without conflicting with
+    // foreign-key key-share locks taken by router and inventory writes.
+    const [row] = await tx
+      .select()
+      .from(schema.products)
+      .where(eq(schema.products.id, id))
+      .for('no key update')
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async findWarehouseByIdForUpdate(
+    id: string,
+    tx: DbOrTx,
+  ): Promise<schema.Warehouse | null> {
+    const [row] = await tx
+      .select()
+      .from(schema.warehouses)
+      .where(eq(schema.warehouses.id, id))
+      .for('update')
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  private async releaseActiveAssignment(routerId: string, tx: DbOrTx): Promise<void> {
+    await tx
+      .update(schema.routerAssignments)
+      .set({ releasedAt: new Date() })
+      .where(
+        and(
+          eq(schema.routerAssignments.routerId, routerId),
+          isNull(schema.routerAssignments.releasedAt),
+        ),
+      );
+  }
+
+  private async ensureRouterExists(id: string, client: DbOrTx = this.db): Promise<void> {
+    const [row] = await client
+      .select({ id: schema.routers.id })
+      .from(schema.routers)
+      .where(eq(schema.routers.id, id))
+      .limit(1);
+
+    if (!row) {
+      throw new NotFoundException(`Router with ID "${id}" was not found`);
+    }
+  }
 
   async create(
     dto: CreateRouterDto,
     responsibleUserId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<RouterDto> {
     const trimmedSerial = dto.serialNumber.trim();
 
-    const existing = await this.repo.routers.findBySerialNumber(trimmedSerial, externalTx);
+    const precheckClient = externalTx ?? this.db;
+    const [existing] = await precheckClient
+      .select({ id: schema.routers.id })
+      .from(schema.routers)
+      .where(eq(schema.routers.serialNumber, trimmedSerial))
+      .limit(1);
     if (existing) {
       throw new ConflictException(`Router with serial number "${trimmedSerial}" already exists`);
     }
 
     const condition: RouterPhysicalCondition = dto.physicalCondition ?? 'SERVICEABLE';
 
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
+    const run = async (tx: DbOrTx) => {
       // Product lock precedes warehouse locks, matching generic inventory writes.
-      const product = await this.repo.products.findByIdForUpdate(dto.productId, tx);
+      const product = await this.findProductByIdForUpdate(dto.productId, tx);
       if (!product) {
         throw new NotFoundException(`Product with ID "${dto.productId}" was not found`);
       }
@@ -69,9 +243,15 @@ export class RoutersService {
           'Cannot onboard or receive routers for a deactivated product',
         );
       }
-      if (!product.isSerialized) await this.repo.products.markSerialized(dto.productId, tx);
+      if (!product.isSerialized) {
+        await tx
+          .update(schema.products)
+          .set({ isSerialized: true, updatedAt: new Date() })
+          .where(eq(schema.products.id, dto.productId));
+      }
+
       // Lock warehouse row to serialize concurrent placement/deactivation
-      const warehouse = await this.repo.warehouses.findByIdForUpdate(dto.warehouseId, tx);
+      const warehouse = await this.findWarehouseByIdForUpdate(dto.warehouseId, tx);
       if (!warehouse) {
         throw new NotFoundException(`Warehouse with ID "${dto.warehouseId}" was not found`);
       }
@@ -84,53 +264,65 @@ export class RoutersService {
       // 1. If registering existing stock (!isNewReceipt), enforce audited registration capacity
       if (!dto.isNewReceipt) {
         // Lock inventory row to serialize concurrent onboarding and prevent over-registration
-        const inventory = await this.repo.inventory.getStockForUpdate(
-          dto.warehouseId,
-          dto.productId,
-          tx,
-        );
+        const [inventory] = await tx
+          .select()
+          .from(schema.warehouseInventory)
+          .where(
+            and(
+              eq(schema.warehouseInventory.warehouseId, dto.warehouseId),
+              eq(schema.warehouseInventory.productId, dto.productId),
+            ),
+          )
+          .for('update')
+          .limit(1);
+
         const currentStock = inventory?.quantity ?? 0;
 
-        {
-          if (currentStock <= 0) {
-            throw new ConflictException(
-              `Cannot onboard router into existing stock: warehouse "${warehouse.name}" has 0 recorded stock for product "${product.name}". Use a new receipt (isNewReceipt: true) to receive new inventory.`,
-            );
-          }
+        if (currentStock <= 0) {
+          throw new ConflictException(
+            `Cannot onboard router into existing stock: warehouse "${warehouse.name}" has 0 recorded stock for product "${product.name}". Use a new receipt (isNewReceipt: true) to receive new inventory.`,
+          );
+        }
 
-          const registeredCount = await this.repo.routers.countRegisteredUsableInWarehouse(
-            dto.warehouseId,
-            dto.productId,
-            tx,
+        const [{ total: registeredTotal }] = await tx
+          .select({ total: count() })
+          .from(schema.routers)
+          .where(
+            and(
+              eq(schema.routers.warehouseId, dto.warehouseId),
+              eq(schema.routers.productId, dto.productId),
+              eq(schema.routers.status, 'AVAILABLE'),
+              eq(schema.routers.physicalCondition, 'SERVICEABLE'),
+            ),
           );
 
-          const availableCapacity = currentStock - registeredCount;
-          if (availableCapacity <= 0) {
-            throw new ConflictException(
-              `Cannot onboard router into existing stock: all ${currentStock} recorded units for product "${product.name}" in warehouse "${warehouse.name}" already have registered serial numbers.`,
-            );
-          }
+        const availableCapacity = currentStock - Number(registeredTotal);
+        if (availableCapacity <= 0) {
+          throw new ConflictException(
+            `Cannot onboard router into existing stock: all ${currentStock} recorded units for product "${product.name}" in warehouse "${warehouse.name}" already have registered serial numbers.`,
+          );
         }
       }
 
       // 2. Insert Router row
-      const router = await this.repo.routers.createRouter(
-        {
+      const [router] = await tx
+        .insert(schema.routers)
+        .values({
           serialNumber: trimmedSerial,
           productId: dto.productId,
           warehouseId: dto.warehouseId,
           status: 'AVAILABLE',
           physicalCondition: condition,
           notes: dto.notes,
-        },
-        tx,
-      );
+        })
+        .returning();
 
       // 3. Initial custody row (WAREHOUSE) only if in serviceable warehouse state
       let initialAssignment: schema.RouterAssignment | null = null;
       if (condition === 'SERVICEABLE') {
-        initialAssignment = await this.repo.routers.createAssignment(
-          {
+        const [createdAssignment] = await tx
+          .insert(schema.routerAssignments)
+          .values({
             routerId: router.id,
             holderType: 'WAREHOUSE',
             warehouseId: dto.warehouseId,
@@ -138,15 +330,15 @@ export class RoutersService {
             notes: dto.isNewReceipt
               ? 'New inbound shipment receipt'
               : 'Existing stock serial onboarding',
-          },
-          tx,
-        );
+          })
+          .returning();
+        initialAssignment = createdAssignment;
       }
 
       // 4. Handle stock delta:
       // Case A: New inbound receipt of serviceable router -> +1 stock
       if (dto.isNewReceipt && condition === 'SERVICEABLE') {
-        await this.repo.inventory.recordMovementWithDelta(
+        await this.inventoryService.applyStockDelta(
           {
             warehouseId: dto.warehouseId,
             productId: dto.productId,
@@ -162,7 +354,7 @@ export class RoutersService {
 
       // Case B: Damaged opening unit reconciliation -> -1 stock (with explicit audit evidence)
       if (!dto.isNewReceipt && condition !== 'SERVICEABLE') {
-        await this.repo.inventory.recordMovementWithDelta(
+        await this.inventoryService.applyStockDelta(
           {
             warehouseId: dto.warehouseId,
             productId: dto.productId,
@@ -175,20 +367,17 @@ export class RoutersService {
           tx,
         );
 
-        await this.repo.routers.createConditionHistory(
-          {
-            routerId: router.id,
-            fromCondition: 'SERVICEABLE',
-            toCondition: condition,
-            fromWarehouseId: dto.warehouseId,
-            toWarehouseId: dto.warehouseId,
-            externalLocation: null,
-            reason:
-              dto.notes ?? `Initial onboarding inspection identified opening unit as ${condition}`,
-            changedBy: responsibleUserId,
-          },
-          tx,
-        );
+        await tx.insert(schema.routerConditionHistory).values({
+          routerId: router.id,
+          fromCondition: 'SERVICEABLE',
+          toCondition: condition,
+          fromWarehouseId: dto.warehouseId,
+          toWarehouseId: dto.warehouseId,
+          externalLocation: null,
+          reason:
+            dto.notes ?? `Initial onboarding inspection identified opening unit as ${condition}`,
+          changedBy: responsibleUserId,
+        });
       }
 
       return this.mapToDto(
@@ -210,9 +399,13 @@ export class RoutersService {
     };
 
     try {
-      return await (externalTx ? run(externalTx) : this.repo.transaction(run));
+      return await (externalTx ? run(externalTx) : this.db.transaction(run));
     } catch (err: unknown) {
-      const dbError = err as { constraint?: string; cause?: { constraint?: string } };
+      const dbError = err as {
+        code?: string;
+        constraint?: string;
+        cause?: { code?: string; constraint?: string };
+      };
       const constraint = dbError?.constraint ?? dbError?.cause?.constraint;
       if (constraint === 'routers_serial_number_unique') {
         throw new ConflictException(
@@ -224,12 +417,11 @@ export class RoutersService {
   }
 
   async findById(id: string): Promise<RouterDto> {
-    const router = await this.repo.routers.findById(id);
-    if (!router) {
+    const row = await this.findRouterDetailById(id);
+    if (!row) {
       throw new NotFoundException(`Router with ID "${id}" was not found`);
     }
-    const activeCustody = await this.repo.routers.findActiveAssignment(id);
-    return this.mapToDto(router, activeCustody ?? null);
+    return this.mapJoinedRowToDto(row);
   }
 
   async findAll(query: RouterQueryDto): Promise<{ items: RouterDto[]; total: number }> {
@@ -237,34 +429,57 @@ export class RoutersService {
     const limit = query.limit ?? 20;
     const offset = (page - 1) * limit;
 
-    const { items, total } = await this.repo.routers.findManyWithPagination({
-      status: query.status,
-      physicalCondition: query.physicalCondition,
-      warehouseId: query.warehouseId,
-      productId: query.productId,
-      search: query.search,
-      limit,
-      offset,
-    });
+    const conditions: (SQL | undefined)[] = [];
 
-    const dtos: RouterDto[] = [];
-    for (const item of items) {
-      const activeCustody = await this.repo.routers.findActiveAssignment(item.id);
-      dtos.push(this.mapToDto(item, activeCustody ?? null));
+    if (query.status) {
+      conditions.push(eq(schema.routers.status, query.status));
+    }
+    if (query.physicalCondition) {
+      conditions.push(eq(schema.routers.physicalCondition, query.physicalCondition));
+    }
+    if (query.warehouseId) {
+      conditions.push(eq(schema.routers.warehouseId, query.warehouseId));
+    }
+    if (query.productId) {
+      conditions.push(eq(schema.routers.productId, query.productId));
+    }
+    if (query.search) {
+      const s = `%${query.search.trim()}%`;
+      conditions.push(
+        or(
+          ilike(schema.routers.serialNumber, s),
+          ilike(schema.routers.notes, s),
+          ilike(schema.routers.externalLocation, s),
+        ),
+      );
     }
 
-    return { items: dtos, total };
+    const whereClause = conditions.length ? and(...conditions) : undefined;
+
+    const [rows, [{ total }]] = await Promise.all([
+      this.buildRouterDetailWithCustodyQuery(this.db)
+        .where(whereClause)
+        .orderBy(desc(schema.routers.createdAt))
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ total: count() }).from(schema.routers).where(whereClause),
+    ]);
+
+    return {
+      items: rows.map((row) => this.mapJoinedRowToDto(row)),
+      total: Number(total),
+    };
   }
 
   async assign(
     id: string,
     dto: AssignRouterDto,
     responsibleUserId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<RouterDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
+    const run = async (tx: DbOrTx) => {
       // 1. Lock router row first to serialize competing assignments
-      const router = await this.repo.routers.findByIdForUpdate(id, tx);
+      const router = await this.findRouterByIdForUpdate(id, tx);
       if (!router) {
         throw new NotFoundException(`Router with ID "${id}" was not found`);
       }
@@ -283,43 +498,44 @@ export class RoutersService {
       const warehouseId = router.warehouseId;
 
       // Lock warehouse row to serialize against warehouse deactivation
-      await this.repo.warehouses.findByIdForUpdate(warehouseId, tx);
+      await this.findWarehouseByIdForUpdate(warehouseId, tx);
 
       // Verify target technician exists, has role TECHNICIAN, and is in ACTIVE status
-      const technician = await this.repo.users.ensureActiveTechnician(
+      const technician = await this.usersService.ensureActiveTechnician(
         dto.technicianId,
         tx,
         'assign router',
       );
 
       // 3. Release active warehouse custody
-      await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
+      await this.releaseActiveAssignment(id, tx);
 
       // 4. Open technician custody
-      const assignment = await this.repo.routers.createAssignment(
-        {
+      const [assignment] = await tx
+        .insert(schema.routerAssignments)
+        .values({
           routerId: id,
           holderType: 'TECHNICIAN',
           technicianId: dto.technicianId,
           assignedBy: responsibleUserId,
           notes: dto.notes ?? 'Assigned to technician',
-        },
-        tx,
-      );
+        })
+        .returning();
 
       // 5. Update router status
-      const updatedRouter = await this.repo.routers.updateRouter(
-        id,
-        {
+      const [updatedRouter] = await tx
+        .update(schema.routers)
+        .set({
           status: 'ASSIGNED_TO_TECHNICIAN',
           warehouseId: null,
           externalLocation: null,
-        },
-        tx,
-      );
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.routers.id, id))
+        .returning();
 
       // 6. Decrement usable warehouse quantity with atomic delta
-      await this.repo.inventory.recordMovementWithDelta(
+      await this.inventoryService.applyStockDelta(
         {
           warehouseId,
           productId: router.productId,
@@ -333,28 +549,28 @@ export class RoutersService {
         tx,
       );
 
-      return this.mapToDto(updatedRouter!, {
+      return this.mapToDto(updatedRouter, {
         ...assignment,
         technicianName: normalizeOptionalName(technician?.name),
       });
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async transition(
     id: string,
     dto: TransitionRouterDto,
     responsibleUserId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<RouterDto> {
     if (!dto.reason || typeof dto.reason !== 'string' || dto.reason.trim().length === 0) {
       throw new BadRequestException('A non-empty reason is required for lifecycle transitions');
     }
     const trimmedReason = dto.reason.trim();
 
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const router = await this.repo.routers.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const router = await this.findRouterByIdForUpdate(id, tx);
       if (!router) {
         throw new NotFoundException(`Router with ID "${id}" was not found`);
       }
@@ -383,7 +599,7 @@ export class RoutersService {
         dto.status === 'UNDER_REPAIR'
       ) {
         // Custody is closed and remains empty
-        await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
+        await this.releaseActiveAssignment(id, tx);
       } else if (dto.status === 'INSTALLED_AT_CUSTOMER') {
         // Customer identity and target validation are deferred to a later milestone.
         throw new BadRequestException(
@@ -397,14 +613,14 @@ export class RoutersService {
         }
 
         // Close technician or customer custody
-        await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
+        await this.releaseActiveAssignment(id, tx);
         if (dto.targetWarehouseId) {
           newWarehouseId = dto.targetWarehouseId;
         }
 
         // Validate and lock destination warehouse
         if (newWarehouseId) {
-          const targetWh = await this.repo.warehouses.findByIdForUpdate(newWarehouseId, tx);
+          const targetWh = await this.findWarehouseByIdForUpdate(newWarehouseId, tx);
           if (!targetWh) {
             throw new NotFoundException(`Warehouse with ID "${newWarehouseId}" was not found`);
           }
@@ -422,7 +638,7 @@ export class RoutersService {
         }
 
         // Lock product before warehouse to match create/inventory lock ordering
-        const product = await this.repo.products.findByIdForUpdate(router.productId, tx);
+        const product = await this.findProductByIdForUpdate(router.productId, tx);
         if (product && !product.isActive) {
           throw new BadRequestException(
             'Cannot return a router to available stock for a deactivated product; reactivate the product first',
@@ -430,7 +646,7 @@ export class RoutersService {
         }
 
         // Validate and lock destination warehouse
-        const targetWh = await this.repo.warehouses.findByIdForUpdate(newWarehouseId, tx);
+        const targetWh = await this.findWarehouseByIdForUpdate(newWarehouseId, tx);
         if (!targetWh) {
           throw new NotFoundException(`Warehouse with ID "${newWarehouseId}" was not found`);
         }
@@ -440,19 +656,16 @@ export class RoutersService {
 
         // Unserviceable routers have neither usable stock nor warehouse custody.
         if (router.physicalCondition === 'SERVICEABLE') {
-          await this.repo.routers.createAssignment(
-            {
-              routerId: id,
-              holderType: 'WAREHOUSE',
-              warehouseId: newWarehouseId,
-              assignedBy: responsibleUserId,
-              notes: dto.notes ?? 'Router returned and verified available',
-            },
-            tx,
-          );
+          await tx.insert(schema.routerAssignments).values({
+            routerId: id,
+            holderType: 'WAREHOUSE',
+            warehouseId: newWarehouseId,
+            assignedBy: responsibleUserId,
+            notes: dto.notes ?? 'Router returned and verified available',
+          });
 
           // Add back to usable stock if condition is serviceable
-          await this.repo.inventory.recordMovementWithDelta(
+          await this.inventoryService.applyStockDelta(
             {
               warehouseId: newWarehouseId,
               productId: router.productId,
@@ -467,43 +680,40 @@ export class RoutersService {
         }
       }
 
-      const updated = await this.repo.routers.updateRouter(
-        id,
-        {
+      await tx
+        .update(schema.routers)
+        .set({
           status: dto.status,
           warehouseId: newWarehouseId,
           notes: dto.notes ?? router.notes,
-        },
-        tx,
-      );
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.routers.id, id));
 
       // Record lifecycle status transition audit trail atomically
-      await this.repo.routers.createStatusHistory(
-        {
-          routerId: id,
-          fromStatus: router.status,
-          toStatus: dto.status,
-          reason: trimmedReason,
-          changedBy: responsibleUserId,
-        },
-        tx,
-      );
+      await tx.insert(schema.routerStatusHistory).values({
+        routerId: id,
+        fromStatus: router.status,
+        toStatus: dto.status,
+        reason: trimmedReason,
+        changedBy: responsibleUserId,
+      });
 
-      const activeCustody = await this.repo.routers.findActiveAssignment(id, tx);
-      return this.mapToDto(updated!, activeCustody ?? null);
+      const detail = await this.findRouterDetailById(id, tx);
+      return this.mapJoinedRowToDto(detail!);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async updateCondition(
     id: string,
     dto: UpdateRouterConditionDto,
     responsibleUserId: string,
-    externalTx?: NodePgDatabase<typeof schema>,
+    externalTx?: DbOrTx,
   ): Promise<RouterDto> {
-    const run = async (tx: NodePgDatabase<typeof schema>) => {
-      const router = await this.repo.routers.findByIdForUpdate(id, tx);
+    const run = async (tx: DbOrTx) => {
+      const router = await this.findRouterByIdForUpdate(id, tx);
       if (!router) {
         throw new NotFoundException(`Router with ID "${id}" was not found`);
       }
@@ -555,7 +765,7 @@ export class RoutersService {
 
       // Lock product before warehouses when restoring serviceability into usable stock
       if (!oldUsableWarehouseId && newUsableWarehouseId) {
-        const product = await this.repo.products.findByIdForUpdate(router.productId, tx);
+        const product = await this.findProductByIdForUpdate(router.productId, tx);
         if (product && !product.isActive) {
           throw new BadRequestException(
             'Cannot restore a router to serviceable warehouse stock for a deactivated product; reactivate the product first',
@@ -563,13 +773,13 @@ export class RoutersService {
         }
       }
 
-      // Lock all involved warehouses in deterministic order to prevent deadlocks
+      // Lock all involved warehouses in deterministic sorted UUID order to prevent deadlocks
       const warehouseIdsToLock = Array.from(
         new Set([router.warehouseId, newWarehouseId].filter(Boolean) as string[]),
       ).sort();
 
       for (const whId of warehouseIdsToLock) {
-        const wh = await this.repo.warehouses.findByIdForUpdate(whId, tx);
+        const wh = await this.findWarehouseByIdForUpdate(whId, tx);
         if (!wh) {
           throw new NotFoundException(`Warehouse with ID "${whId}" was not found`);
         }
@@ -579,26 +789,22 @@ export class RoutersService {
       }
 
       // Record condition and location audit history
-      await this.repo.routers.createConditionHistory(
-        {
-          routerId: id,
-          fromCondition: router.physicalCondition,
-          toCondition: dto.physicalCondition,
-          fromWarehouseId: router.warehouseId,
-          toWarehouseId: newWarehouseId,
-          externalLocation: newExternalLocation,
-          reason: dto.reason,
-          changedBy: responsibleUserId,
-        },
-        tx,
-      );
+      await tx.insert(schema.routerConditionHistory).values({
+        routerId: id,
+        fromCondition: router.physicalCondition,
+        toCondition: dto.physicalCondition,
+        fromWarehouseId: router.warehouseId,
+        toWarehouseId: newWarehouseId,
+        externalLocation: newExternalLocation,
+        reason: dto.reason,
+        changedBy: responsibleUserId,
+      });
 
-      // Apply deltas and custody changes atomically based on usable contribution transition
+      // Apply deltas and custody changes atomically using sorted warehouse locks already held
       if (oldUsableWarehouseId !== newUsableWarehouseId) {
         // Case 1: Inter-warehouse move between eligible warehouses (A -> B)
         if (oldUsableWarehouseId && newUsableWarehouseId) {
-          // Decrement source warehouse stock
-          await this.repo.inventory.recordMovementWithDelta(
+          await applyStockDeltaLocked(
             {
               warehouseId: oldUsableWarehouseId,
               productId: router.productId,
@@ -611,8 +817,7 @@ export class RoutersService {
             tx,
           );
 
-          // Increment destination warehouse stock
-          await this.repo.inventory.recordMovementWithDelta(
+          await applyStockDeltaLocked(
             {
               warehouseId: newUsableWarehouseId,
               productId: router.productId,
@@ -626,21 +831,18 @@ export class RoutersService {
           );
 
           // Move custody once: release old warehouse assignment, open new warehouse assignment
-          await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
-          await this.repo.routers.createAssignment(
-            {
-              routerId: id,
-              holderType: 'WAREHOUSE',
-              warehouseId: newUsableWarehouseId,
-              assignedBy: responsibleUserId,
-              notes: dto.reason ?? 'Transferred to warehouse custody',
-            },
-            tx,
-          );
+          await this.releaseActiveAssignment(id, tx);
+          await tx.insert(schema.routerAssignments).values({
+            routerId: id,
+            holderType: 'WAREHOUSE',
+            warehouseId: newUsableWarehouseId,
+            assignedBy: responsibleUserId,
+            notes: dto.reason ?? 'Transferred to warehouse custody',
+          });
         }
         // Case 2: Usable contribution removed (SERVICEABLE -> DAMAGED or UNDER_REPAIR, or sent external)
         else if (oldUsableWarehouseId && !newUsableWarehouseId) {
-          await this.repo.inventory.recordMovementWithDelta(
+          await applyStockDeltaLocked(
             {
               warehouseId: oldUsableWarehouseId,
               productId: router.productId,
@@ -654,11 +856,11 @@ export class RoutersService {
           );
 
           // Close active custody; custody becomes empty
-          await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
+          await this.releaseActiveAssignment(id, tx);
         }
         // Case 3: Restoring serviceability into warehouse stock (DAMAGED / UNDER_REPAIR -> SERVICEABLE)
         else if (!oldUsableWarehouseId && newUsableWarehouseId) {
-          await this.repo.inventory.recordMovementWithDelta(
+          await applyStockDeltaLocked(
             {
               warehouseId: newUsableWarehouseId,
               productId: router.productId,
@@ -672,104 +874,132 @@ export class RoutersService {
           );
 
           // Restore warehouse custody
-          await this.repo.routers.createAssignment(
-            {
-              routerId: id,
-              holderType: 'WAREHOUSE',
-              warehouseId: newUsableWarehouseId,
-              assignedBy: responsibleUserId,
-              notes: dto.reason ?? 'Restored to warehouse custody',
-            },
-            tx,
-          );
+          await tx.insert(schema.routerAssignments).values({
+            routerId: id,
+            holderType: 'WAREHOUSE',
+            warehouseId: newUsableWarehouseId,
+            assignedBy: responsibleUserId,
+            notes: dto.reason ?? 'Restored to warehouse custody',
+          });
         }
       } else {
         // If neither was usable, but router is sent to external repair, ensure active custody is closed
         if (!newUsableWarehouseId && dto.externalLocation) {
-          await this.repo.routers.releaseActiveAssignment(id, new Date(), tx);
+          await this.releaseActiveAssignment(id, tx);
         }
       }
 
-      const updated = await this.repo.routers.updateRouter(
-        id,
-        {
+      await tx
+        .update(schema.routers)
+        .set({
           physicalCondition: dto.physicalCondition,
           warehouseId: newWarehouseId,
           externalLocation: newExternalLocation,
-        },
-        tx,
-      );
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.routers.id, id));
 
-      const activeCustody = await this.repo.routers.findActiveAssignment(id, tx);
-      return this.mapToDto(updated!, activeCustody ?? null);
+      const detail = await this.findRouterDetailById(id, tx);
+      return this.mapJoinedRowToDto(detail!);
     };
 
-    return externalTx ? run(externalTx) : this.repo.transaction(run);
+    return externalTx ? run(externalTx) : this.db.transaction(run);
   }
 
   async getAssignments(routerId: string): Promise<RouterAssignmentDto[]> {
-    const router = await this.repo.routers.findById(routerId);
-    if (!router) {
-      throw new NotFoundException(`Router with ID "${routerId}" was not found`);
-    }
-    const assignments: Array<schema.RouterAssignment & Partial<RouterAssignmentWithDetails>> =
-      await this.repo.routers.findAssignmentsByRouter(routerId);
-    return assignments.map((a) => ({
+    await this.ensureRouterExists(routerId);
+
+    const technicianUser = alias(schema.users, 'assignment_technician_history');
+    const assignedByUser = alias(schema.users, 'assignment_actor_history');
+
+    const rows = await this.db
+      .select({
+        assignment: schema.routerAssignments,
+        warehouseName: schema.warehouses.name,
+        technicianName: technicianUser.name,
+        assignedByName: assignedByUser.name,
+      })
+      .from(schema.routerAssignments)
+      .leftJoin(schema.warehouses, eq(schema.routerAssignments.warehouseId, schema.warehouses.id))
+      .leftJoin(technicianUser, eq(schema.routerAssignments.technicianId, technicianUser.id))
+      .leftJoin(assignedByUser, eq(schema.routerAssignments.assignedBy, assignedByUser.id))
+      .where(eq(schema.routerAssignments.routerId, routerId))
+      .orderBy(desc(schema.routerAssignments.assignedAt));
+
+    return rows.map(({ assignment: a, warehouseName, technicianName, assignedByName }) => ({
       id: a.id,
       routerId: a.routerId,
       holderType: a.holderType,
       warehouseId: a.warehouseId,
-      warehouseName: a.warehouseName ?? null,
+      warehouseName: normalizeOptionalName(warehouseName),
       technicianId: a.technicianId,
-      technicianName: a.technicianName ?? null,
+      technicianName: normalizeOptionalName(technicianName),
       assignedAt: a.assignedAt.toISOString(),
       releasedAt: a.releasedAt ? a.releasedAt.toISOString() : null,
       assignedBy: a.assignedBy,
-      assignedByName: a.assignedByName ?? null,
+      assignedByName: normalizeOptionalName(assignedByName),
       notes: a.notes,
     }));
   }
 
   async getConditionHistory(routerId: string): Promise<RouterConditionHistoryDto[]> {
-    const router = await this.repo.routers.findById(routerId);
-    if (!router) {
-      throw new NotFoundException(`Router with ID "${routerId}" was not found`);
-    }
-    const history: Array<
-      schema.RouterConditionHistory & Partial<RouterConditionHistoryWithDetails>
-    > = await this.repo.routers.findConditionHistory(routerId);
-    return history.map((h) => ({
+    await this.ensureRouterExists(routerId);
+
+    const fromWarehouse = alias(schema.warehouses, 'from_warehouse');
+    const toWarehouse = alias(schema.warehouses, 'to_warehouse');
+
+    const rows = await this.db
+      .select({
+        history: schema.routerConditionHistory,
+        fromWarehouseName: fromWarehouse.name,
+        toWarehouseName: toWarehouse.name,
+        changedByName: schema.users.name,
+      })
+      .from(schema.routerConditionHistory)
+      .leftJoin(fromWarehouse, eq(schema.routerConditionHistory.fromWarehouseId, fromWarehouse.id))
+      .leftJoin(toWarehouse, eq(schema.routerConditionHistory.toWarehouseId, toWarehouse.id))
+      .leftJoin(schema.users, eq(schema.routerConditionHistory.changedBy, schema.users.id))
+      .where(eq(schema.routerConditionHistory.routerId, routerId))
+      .orderBy(desc(schema.routerConditionHistory.createdAt));
+
+    return rows.map(({ history: h, fromWarehouseName, toWarehouseName, changedByName }) => ({
       id: h.id,
       routerId: h.routerId,
       fromCondition: h.fromCondition,
       toCondition: h.toCondition,
       fromWarehouseId: h.fromWarehouseId,
-      fromWarehouseName: h.fromWarehouseName ?? null,
+      fromWarehouseName: normalizeOptionalName(fromWarehouseName),
       toWarehouseId: h.toWarehouseId,
-      toWarehouseName: h.toWarehouseName ?? null,
+      toWarehouseName: normalizeOptionalName(toWarehouseName),
       externalLocation: h.externalLocation,
       reason: h.reason,
       changedBy: h.changedBy,
-      changedByName: h.changedByName ?? null,
+      changedByName: normalizeOptionalName(changedByName),
       createdAt: h.createdAt.toISOString(),
     }));
   }
 
   async getStatusHistory(routerId: string): Promise<RouterStatusHistoryDto[]> {
-    const router = await this.repo.routers.findById(routerId);
-    if (!router) {
-      throw new NotFoundException(`Router with ID "${routerId}" was not found`);
-    }
-    const history: Array<schema.RouterStatusHistory & Partial<RouterStatusHistoryWithDetails>> =
-      await this.repo.routers.findStatusHistory(routerId);
-    return history.map((h) => ({
+    await this.ensureRouterExists(routerId);
+
+    const rows = await this.db
+      .select({
+        history: schema.routerStatusHistory,
+        changedByName: schema.users.name,
+      })
+      .from(schema.routerStatusHistory)
+      .leftJoin(schema.users, eq(schema.routerStatusHistory.changedBy, schema.users.id))
+      .where(eq(schema.routerStatusHistory.routerId, routerId))
+      .orderBy(desc(schema.routerStatusHistory.createdAt));
+
+    return rows.map(({ history: h, changedByName }) => ({
       id: h.id,
       routerId: h.routerId,
       fromStatus: h.fromStatus,
       toStatus: h.toStatus,
       reason: h.reason,
       changedBy: h.changedBy,
-      changedByName: h.changedByName ?? null,
+      changedByName: normalizeOptionalName(changedByName),
       createdAt: h.createdAt.toISOString(),
     }));
   }
@@ -792,11 +1022,19 @@ export class RoutersService {
   }
 
   private mapToDto(
-    router: schema.Router & Partial<Pick<RouterWithDetails, 'product' | 'warehouse'>>,
-    custody:
-      | (schema.RouterAssignment &
-          Partial<Pick<RouterAssignmentWithDetails, 'technicianName' | 'warehouseName'>>)
-      | null,
+    router: schema.Router & {
+      product?: {
+        id: string;
+        name: string;
+        sku: string;
+        model: string;
+      };
+      warehouse?: {
+        id: string;
+        name: string;
+      } | null;
+    },
+    custody: CustodySnapshot | null,
   ): RouterDto {
     let currentHolderName: string | null = null;
     if (custody?.holderType === 'TECHNICIAN') {
