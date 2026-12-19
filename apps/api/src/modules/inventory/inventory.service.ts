@@ -243,29 +243,7 @@ export class InventoryService {
         notes: dto.notes.trim(),
       };
 
-      if (delta === 0 && !current) {
-        const [inventory] = await tx
-          .insert(schema.warehouseInventory)
-          .values({
-            warehouseId: dto.warehouseId,
-            productId: dto.productId,
-            quantity: 0,
-          })
-          .onConflictDoUpdate({
-            target: [schema.warehouseInventory.warehouseId, schema.warehouseInventory.productId],
-            set: { updatedAt: new Date() },
-          })
-          .returning();
-
-        const [createdMovement] = await tx
-          .insert(schema.stockMovements)
-          .values(movement)
-          .returning();
-
-        return { inventory, movement: createdMovement };
-      }
-
-      const result = await applyStockDeltaLocked(movement, delta, tx);
+      const result = await applyStockDeltaLocked(movement, delta, tx, { ensureRowOnZero: true });
       return { inventory: result.inventory!, movement: result.movement };
     });
   }

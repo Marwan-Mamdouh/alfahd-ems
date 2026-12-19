@@ -45,6 +45,7 @@ export async function applyStockDeltaLocked(
   movement: NewStockMovement,
   delta: number,
   tx: DbOrTx,
+  options?: { ensureRowOnZero?: boolean },
 ): Promise<{ inventory: WarehouseInventory | null; movement: StockMovement }> {
   let inventory: WarehouseInventory | null;
 
@@ -92,6 +93,22 @@ export async function applyStockDeltaLocked(
           quantity: sql`${schema.warehouseInventory.quantity} + ${delta}`,
           updatedAt: new Date(),
         },
+      })
+      .returning();
+
+    inventory = upserted;
+  } else if (options?.ensureRowOnZero) {
+    // Delta 0 with ensureRowOnZero: upsert a 0-quantity row (or keep existing)
+    const [upserted] = await tx
+      .insert(schema.warehouseInventory)
+      .values({
+        warehouseId: movement.warehouseId,
+        productId: movement.productId,
+        quantity: 0,
+      })
+      .onConflictDoUpdate({
+        target: [schema.warehouseInventory.warehouseId, schema.warehouseInventory.productId],
+        set: { updatedAt: new Date() },
       })
       .returning();
 
