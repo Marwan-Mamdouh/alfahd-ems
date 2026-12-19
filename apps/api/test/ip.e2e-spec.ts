@@ -117,19 +117,134 @@ describe('IP Management (e2e)', () => {
   let nextTxId = 1;
   const importOutcomes = new Map<string, { outcome: string; reason: string | null }>();
 
+  interface MockInsertRow {
+    address?: string;
+    status?: 'FREE' | 'RESERVED';
+    isArchived?: boolean;
+    notes?: string | null;
+    ipId?: string;
+    fromStatus?: 'FREE' | 'RESERVED';
+    toStatus?: 'FREE' | 'RESERVED';
+    action?: IpHistory['action'];
+    reason?: string | null;
+    metadataBefore?: Record<string, unknown> | null;
+    metadataAfter?: Record<string, unknown> | null;
+    actorId?: string;
+  }
+
   interface MockTx {
     txId: number;
     modifiedIps: Map<string, IpAddress | undefined>;
     createdHistoryIds: Set<string>;
+    insert: () => {
+      values: (rows: MockInsertRow[]) =>
+        | {
+            onConflictDoNothing: () => {
+              returning: () => Promise<
+                Array<{ id: string; address: string; notes: string | null }>
+              >;
+            };
+          }
+        | Promise<MockInsertRow[]>;
+    };
+    select: () => {
+      from: () => {
+        innerJoin: () => {
+          where: () => Promise<Array<{ address: string }>>;
+        };
+      };
+    };
   }
 
   const mockRepositoryService = {
     transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
       const txId = nextTxId++;
+      let lastChunkAddresses = new Set<string>();
+      let lastInsertedAddresses = new Set<string>();
+      let lastJobReason: string | null = null;
       const tx: MockTx = {
         txId,
         modifiedIps: new Map(),
         createdHistoryIds: new Set(),
+        insert: () => ({
+          values: (rows: MockInsertRow[]) => {
+            const isIpBatch = rows.length > 0 && rows[0].address !== undefined;
+            if (!isIpBatch) {
+              for (const row of rows) {
+                if (row.reason?.startsWith('Bulk CSV import (job:')) {
+                  lastJobReason = row.reason;
+                }
+                const entry: IpHistory = {
+                  id: `history-${historyStore.length + 1}-${Math.random().toString(36).slice(2, 8)}`,
+                  ipId: row.ipId ?? '',
+                  fromStatus: row.fromStatus ?? 'FREE',
+                  toStatus: row.toStatus ?? 'FREE',
+                  action: row.action ?? 'CREATE',
+                  reason: row.reason ?? null,
+                  metadataBefore: row.metadataBefore ?? null,
+                  metadataAfter: row.metadataAfter ?? null,
+                  actorId: row.actorId ?? 'admin-test-user',
+                  createdAt: new Date(),
+                };
+                historyStore.push(entry);
+                tx.createdHistoryIds.add(entry.id);
+              }
+              return Promise.resolve(rows);
+            }
+            return {
+              onConflictDoNothing: () => ({
+                returning: async () => {
+                  lastChunkAddresses = new Set(
+                    rows.map((row) => row.address!.trim().toLowerCase()),
+                  );
+                  lastInsertedAddresses = new Set<string>();
+                  const created: Array<{ id: string; address: string; notes: string | null }> = [];
+                  for (const row of rows) {
+                    const addr = row.address!.trim().toLowerCase();
+                    if (ipStore.some((i) => i.address.trim().toLowerCase() === addr)) {
+                      continue;
+                    }
+                    const entry: IpAddress = {
+                      id: `ip-${ipStore.length + 1}-${Math.random().toString(36).slice(2, 8)}`,
+                      address: row.address!,
+                      status: row.status ?? 'FREE',
+                      isArchived: row.isArchived ?? false,
+                      customerId: null,
+                      notes: row.notes ?? null,
+                      createdAt: new Date(),
+                      updatedAt: new Date(),
+                    };
+                    ipStore.push(entry);
+                    tx.modifiedIps.set(entry.id, undefined);
+                    lastInsertedAddresses.add(addr);
+                    created.push({ id: entry.id, address: entry.address, notes: entry.notes });
+                  }
+                  return created;
+                },
+              }),
+            };
+          },
+        }),
+        select: () => ({
+          from: () => ({
+            innerJoin: () => ({
+              where: async () => {
+                if (!lastJobReason) return [];
+                return historyStore
+                  .filter((h) => h.action === 'CREATE' && h.reason === lastJobReason)
+                  .map((h) => ipStore.find((i) => i.id === h.ipId))
+                  .filter((ip): ip is IpAddress => {
+                    if (!ip) return false;
+                    const normalized = ip.address.trim().toLowerCase();
+                    return (
+                      lastChunkAddresses.has(normalized) && !lastInsertedAddresses.has(normalized)
+                    );
+                  })
+                  .map((ip) => ({ address: ip.address }));
+              },
+            }),
+          }),
+        }),
       };
       try {
         return await cb(tx);

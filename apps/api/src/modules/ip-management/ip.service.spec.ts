@@ -487,6 +487,71 @@ describe('IpService', () => {
   });
 
   describe('importCsv', () => {
+    interface FakeInsertValuesRow {
+      address?: string;
+      notes?: string | null;
+      ipId?: string;
+      action?: string;
+      reason?: string | null;
+    }
+
+    const createFakeBatchTx = (options?: {
+      existingAddresses?: Set<string>;
+      existingJobAddresses?: Set<string>;
+      failOnInsert?: Error;
+    }) => {
+      const existingAddresses = options?.existingAddresses ?? new Set<string>();
+      const existingJobAddresses = options?.existingJobAddresses ?? new Set<string>();
+      const insertedIpRows: Array<{ id: string; address: string; notes: string | null }> = [];
+      const insertedHistoryRows: FakeInsertValuesRow[] = [];
+      let idSeq = 1;
+
+      const tx = {
+        insert: () => ({
+          values: (rows: FakeInsertValuesRow[]) => {
+            if (options?.failOnInsert) {
+              throw options.failOnInsert;
+            }
+            const isIpBatch = rows.length > 0 && rows[0].address !== undefined;
+            if (!isIpBatch) {
+              insertedHistoryRows.push(...rows);
+              return Promise.resolve(rows);
+            }
+            return {
+              onConflictDoNothing: () => ({
+                returning: async () => {
+                  const created: Array<{ id: string; address: string; notes: string | null }> = [];
+                  for (const row of rows) {
+                    const addr = row.address!;
+                    if (!existingAddresses.has(addr)) {
+                      existingAddresses.add(addr);
+                      const entry = {
+                        id: `ip-${idSeq++}`,
+                        address: addr,
+                        notes: row.notes ?? null,
+                      };
+                      insertedIpRows.push(entry);
+                      created.push(entry);
+                    }
+                  }
+                  return created;
+                },
+              }),
+            };
+          },
+        }),
+        select: () => ({
+          from: () => ({
+            innerJoin: () => ({
+              where: async () => Array.from(existingJobAddresses).map((address) => ({ address })),
+            }),
+          }),
+        }),
+      };
+
+      return { tx, insertedIpRows, insertedHistoryRows };
+    };
+
     it('throws BadRequestException if address column is missing from header', async () => {
       const csv = 'notes,something\nmy notes,test';
 
@@ -499,12 +564,7 @@ describe('IpService', () => {
       expect(result).toEqual({ total: 0, inserted: 0, skipped: 0, errors: [] });
     });
 
-    it('parses, deduplicates, and imports valid rows while tracking errors and skips', async () => {
-      // row 1: valid new IP 10.0.0.1
-      // row 2: invalid IP "not-an-ip"
-      // row 3: duplicate in file "10.0.0.1"
-      // row 4: existing IP in DB "10.0.0.2"
-      // row 5: valid new IP 10.0.0.3
+    it('parses, deduplicates, and batch-imports valid rows while tracking errors and skips', async () => {
       const csv = `address,notes
 10.0.0.1,First IP
 not-an-ip,Invalid IP
@@ -512,86 +572,108 @@ not-an-ip,Invalid IP
 10.0.0.2,Already in DB
 10.0.0.3,Third IP`;
 
-      mockIpRepo.findByAddress.mockImplementation(async (addr: string) => {
-        if (addr === '10.0.0.2') return { id: 'existing', address: '10.0.0.2' };
-        return undefined;
+      const fake = createFakeBatchTx({
+        existingAddresses: new Set(['10.0.0.2']),
       });
-      mockIpRepo.findHistoryByIp.mockResolvedValue([]);
-      mockIpRepo.createIpOnConflictDoNothing.mockResolvedValue({ id: 'new-id' });
-      mockIpRepo.createHistory.mockResolvedValue({});
+      mockRepositoryService.transaction.mockImplementationOnce(
+        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      );
 
       const outcome = await service.importCsv(csv, 'admin-id');
 
       expect(outcome.total).toBe(5);
       expect(outcome.inserted).toBe(2); // 10.0.0.1 and 10.0.0.3
       expect(outcome.skipped).toBe(2); // 10.0.0.1 (file dup) and 10.0.0.2 (db exists)
-      expect(outcome.errors).toHaveLength(1);
-      expect(outcome.errors[0]).toEqual({
-        row: 3,
-        address: 'not-an-ip',
-        reason: 'Invalid IPv4 host address format (no CIDR or IPv6 allowed)',
-      });
+      expect(outcome.errors).toEqual([
+        {
+          row: 3,
+          address: 'not-an-ip',
+          reason: 'Invalid IPv4 host address format (no CIDR or IPv6 allowed)',
+        },
+      ]);
+      expect(fake.insertedIpRows).toHaveLength(2);
+      expect(fake.insertedHistoryRows).toHaveLength(2);
+      expect(mockIpRepo.recordImportOutcome).not.toHaveBeenCalled();
     });
 
-    it('preserves completed outcomes upon job retry without re-inserting or misreporting as skips', async () => {
+    it('preserves inserted counts upon job retry using ip_history job tag without re-inserting', async () => {
       const jobId = 'retry-test-job-42';
       const csv = `address,notes
 192.168.1.10,Inserted on first attempt
 192.168.1.20,Inserted on retry`;
 
-      mockIpRepo.findByAddress.mockImplementation(async (addr: string) => {
-        if (addr === '192.168.1.10') return { id: 'ip-first-attempt', address: '192.168.1.10' };
-        return undefined;
+      const fake = createFakeBatchTx({
+        existingAddresses: new Set(['192.168.1.10']),
+        existingJobAddresses: new Set(['192.168.1.10']),
       });
-      mockIpRepo.findHistoryByIp.mockImplementation(async (ipId: string) => {
-        if (ipId === 'ip-first-attempt') {
-          return [
-            {
-              id: 'h-1',
-              ipId,
-              action: 'CREATE',
-              reason: `Bulk CSV import (job:${jobId})`,
-            },
-          ];
-        }
-        return [];
-      });
-      mockIpRepo.createIpOnConflictDoNothing.mockResolvedValue({ id: 'ip-second-attempt' });
-      mockIpRepo.createHistory.mockResolvedValue({});
+      mockRepositoryService.transaction.mockImplementationOnce(
+        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      );
 
       const outcome = await service.processImportJob(csv, 'admin-id', jobId);
 
       expect(outcome.total).toBe(2);
-      expect(outcome.inserted).toBe(2); // Both count as inserted!
+      expect(outcome.inserted).toBe(2);
       expect(outcome.skipped).toBe(0);
       expect(outcome.errors).toHaveLength(0);
-      // createIpOnConflictDoNothing should only have been called for row 2, NOT for row 1
-      expect(mockIpRepo.createIpOnConflictDoNothing).toHaveBeenCalledTimes(1);
+      expect(fake.insertedIpRows.map((row) => row.address)).toEqual(['192.168.1.20']);
+      expect(fake.insertedHistoryRows).toHaveLength(1);
+      expect(fake.insertedHistoryRows[0].reason).toBe(`Bulk CSV import (job:${jobId})`);
     });
 
-    it('handles concurrent duplicate insert without aborting transaction', async () => {
+    it('handles concurrent duplicate insert conflicts safely as skipped', async () => {
       const csv = `address,notes
 192.168.1.99,Concurrent collision`;
 
-      mockIpRepo.findByAddress.mockResolvedValue(undefined);
-      // Simulate ON CONFLICT DO NOTHING returning undefined
-      mockIpRepo.createIpOnConflictDoNothing.mockResolvedValue(undefined);
+      const fake = createFakeBatchTx({
+        existingAddresses: new Set(['192.168.1.99']),
+      });
+      mockRepositoryService.transaction.mockImplementationOnce(
+        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      );
 
       const outcome = await service.processImportJob(csv, 'admin-id', 'concurrent-job');
 
       expect(outcome.total).toBe(1);
       expect(outcome.inserted).toBe(0);
-      expect(outcome.skipped).toBe(1); // Treated safely as a skip
+      expect(outcome.skipped).toBe(1);
       expect(outcome.errors).toHaveLength(0);
+      expect(fake.insertedHistoryRows).toHaveLength(0);
     });
 
-    it('masks database errors and retains physical row numbers after blank lines', async () => {
-      mockIpRepo.findByAddress.mockResolvedValue(undefined);
-      mockIpRepo.createIpOnConflictDoNothing.mockRejectedValue(new Error('secret database detail'));
-      const result = await service.processImportJob('address\n\n192.168.1.99', 'admin-id', 'job');
-      expect(result.errors).toEqual([
-        { row: 3, address: '192.168.1.99', reason: 'Unable to import row' },
-      ]);
+    it('retains exact 1-based physical line numbers after blank lines and skips transaction when no valid rows exist', async () => {
+      const result = await service.processImportJob(
+        'address\n\n\n192.168.1.0/24',
+        'admin-id',
+        'job',
+      );
+      expect(result).toEqual({
+        total: 1,
+        inserted: 0,
+        skipped: 0,
+        errors: [
+          {
+            row: 4,
+            address: '192.168.1.0/24',
+            reason: 'Invalid IPv4 host address format (no CIDR or IPv6 allowed)',
+          },
+        ],
+      });
+      expect(mockRepositoryService.transaction).not.toHaveBeenCalled();
+    });
+
+    it('propagates database errors so the atomic transaction rolls back for worker retry', async () => {
+      const fake = createFakeBatchTx({
+        failOnInsert: new Error('db connection lost'),
+      });
+      mockRepositoryService.transaction.mockImplementationOnce(
+        async (cb: (tx: unknown) => Promise<unknown>) => cb(fake.tx),
+      );
+
+      await expect(
+        service.processImportJob('address\n\n192.168.1.99', 'admin-id', 'job'),
+      ).rejects.toThrow('db connection lost');
+      expect(mockIpRepo.recordImportOutcome).not.toHaveBeenCalled();
     });
   });
 

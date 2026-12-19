@@ -328,7 +328,7 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     ).toHaveLength(1);
   }, 60000);
 
-  it('persists a safe row failure across retries without inserting history later', async () => {
+  it('rolls back atomically on DB failure and succeeds cleanly on retry without writing ip_import_row_outcomes', async () => {
     let address = '';
     for (let i = 0; i < 250; i++) {
       const candidate = `198.51.100.${i}`;
@@ -339,26 +339,30 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     }
     const csv = `\naddress\n\n${address}`;
     const jobId = randomUUID();
-    const original = repo.ip.createHistory.bind(repo.ip);
-    repo.ip.createHistory = async () => {
+    const originalTx = repo.transaction.bind(repo);
+    repo.transaction = async () => {
       throw new Error('sensitive synthetic database error');
     };
-    let first;
     try {
-      first = await service.processImportJob(csv, actorId, jobId);
+      await expect(service.processImportJob(csv, actorId, jobId)).rejects.toThrow(
+        'sensitive synthetic database error',
+      );
     } finally {
-      repo.ip.createHistory = original;
+      repo.transaction = originalTx;
     }
-    expect(first).toMatchObject({
-      inserted: 0,
-      skipped: 0,
-      errors: [{ row: 4, address, reason: 'Unable to import row' }],
-    });
-    expect(await service.processImportJob(csv, actorId, jobId)).toEqual(first);
     expect(await repo.ip.findByAddress(address)).toBeUndefined();
+
+    const retry = await service.processImportJob(csv, actorId, jobId);
+    expect(retry).toEqual({
+      total: 1,
+      inserted: 1,
+      skipped: 0,
+      errors: [],
+    });
+    expect(await repo.ip.findByAddress(address)).toBeDefined();
   });
 
-  it('resumes an interrupted same-job import without duplicating completed history', async () => {
+  it('re-running the same jobId is idempotent and does not duplicate CREATE history', async () => {
     const candidates: string[] = [];
     for (let i = 0; i < 250 && candidates.length < 2; i++) {
       const candidate = `198.51.101.${i}`;
@@ -367,28 +371,18 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     expect(candidates).toHaveLength(2);
     const csv = `address\n${candidates.join('\n')}`;
     const jobId = randomUUID();
-    const original = repo.ip.lockImportJob.bind(repo.ip);
-    let calls = 0;
-    repo.ip.lockImportJob = async (id, tx) => {
-      calls++;
-      if (calls > 1) throw new Error('synthetic worker interruption');
-      return original(id, tx);
-    };
-    try {
-      await expect(service.processImportJob(csv, actorId, jobId)).rejects.toThrow(
-        'synthetic worker interruption',
-      );
-    } finally {
-      repo.ip.lockImportJob = original;
-    }
-    expect(await service.processImportJob(csv, actorId, jobId)).toMatchObject({
+    const first = await service.processImportJob(csv, actorId, jobId);
+    const retry = await service.processImportJob(csv, actorId, jobId);
+    expect(first).toEqual({
+      total: 2,
       inserted: 2,
       skipped: 0,
       errors: [],
     });
-    const first = await repo.ip.findByAddress(candidates[0]);
+    expect(retry).toEqual(first);
+    const inserted = await repo.ip.findByAddress(candidates[0]);
     expect(
-      (await repo.ip.findHistoryByIp(first!.id)).filter((event) => event.action === 'CREATE'),
+      (await repo.ip.findHistoryByIp(inserted!.id)).filter((event) => event.action === 'CREATE'),
     ).toHaveLength(1);
   });
 });
