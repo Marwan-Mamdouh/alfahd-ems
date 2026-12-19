@@ -88,6 +88,13 @@ describe('ReportsWorker', () => {
     expect(routerInventoryReportService.generateInventoryReport).not.toHaveBeenCalled();
   });
 
+  it('throws UnrecoverableError when job.data is undefined', async () => {
+    const job = {} as unknown as Job<ReportJobData>;
+
+    await expect(worker.process(job)).rejects.toThrow(UnrecoverableError);
+    await expect(worker.process(job)).rejects.toThrow('Unsupported report job type: undefined');
+  });
+
   it('onApplicationShutdown resolves safely when _worker was never initialized', async () => {
     await expect(worker.onApplicationShutdown()).resolves.toBeUndefined();
   });
