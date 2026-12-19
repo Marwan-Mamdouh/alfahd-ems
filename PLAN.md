@@ -18,7 +18,7 @@ Implementation ground truth for spec-kit. Every phase states what it must produc
 | Queue / Cache          | Redis + BullMQ                                                                                                                                     | Background work never runs on the request thread.                                                                                                                                         |
 | Auth                   | `@nestjs/passport` + `@nestjs/jwt`, **argon2id** (`argon2` package), refresh tokens in **Redis**, custom guards                                    | bcrypt is not used. Library-default argon2id parameters unless benchmarked on the target host; do not hand-tune from memory.                                                              |
 | Enums                  | **No TypeScript `enum` keyword.** `as const` tuples in `packages/types`, union types derived from them, Drizzle `pgEnum` built from the same tuple | One tuple = one source of truth for API, DB and mobile. Enforce with ESLint `no-restricted-syntax` on `TSEnumDeclaration`.                                                                |
-| Real-time              | Socket.io + Redis adapter                                                                                                                          | Multi-instance support is a requirement.                                                                                                                                                  |
+| Real-time              | Socket.io (single-node default; optional Redis adapter per ADR 0002)                                                                                | Single-node default for `<100 users/day`; enable `@socket.io/redis-adapter` only when running `>1` API replica (see `docs/adr/0002-single-node-runtime-for-low-scale.md`).               |
 | Storage / Email / Push | Cloudflare R2 · SendGrid · FCM                                                                                                                     | —                                                                                                                                                                                         |
 | Mobile                 | React Native + Expo (EAS Starter), Android only                                                                                                    | iOS is a separately priced future phase.                                                                                                                                                  |
 | Maps                   | Leaflet.js + OpenStreetMap                                                                                                                         | No Google Maps.                                                                                                                                                                           |
@@ -282,7 +282,7 @@ _Lanes (Marwan, WS-D, Waves 4–5):_ Schemas and check-in gate freeze in Wave 4;
 
 - Pings accepted only while the technician is checked in (§2a); each point carries the active ticket id when one is `IN_PROGRESS`.
 - The WebSocket connection is authenticated, and the technician id comes from the connection identity, never the payload.
-- Socket.io runs with the Redis adapter.
+- Socket.io runs single-node by default per `docs/adr/0002-single-node-runtime-for-low-scale.md`, with `@socket.io/redis-adapter` opt-in via config when scaling past 1 API replica.
 - `ticket_routes` has a retention window and a scheduled cleanup job (provisional, OI-12).
 - Device token registration is an upsert per `(user_id, device)`; no duplicate pushes.
 - Pushes: batch confirmed, urgent assignment, reassignment (original technician and new one).
@@ -292,7 +292,7 @@ _Lanes (Marwan, WS-D, Waves 4–5):_ Schemas and check-in gate freeze in Wave 4;
 
 - No retention bound on location data.
 - `technician_id` trusted from the payload.
-- No Redis adapter.
+- Hardcoding multi-instance Redis pub/sub as mandatory when running single-node without config gating.
 - Pings accepted outside a checked-in session.
 - Push sent inline on the request thread for bulk batches.
 
@@ -304,7 +304,7 @@ Owner: Marwan (WS-P).
 
 _Lanes (WS-P):_ Starting to stand up staging during Wave 3 so it is warm by this slot. It only gates work that needs a reachable API (WS-E/M4b acceptance, WS-F on-device flows); nothing else may block on it. The "latest allowed slip" below is unchanged.
 
-Stand up Railway staging (API, Postgres, Redis, worker) with real R2, SendGrid and FCM credentials; run migrations there; re-run M1–M3 acceptance checks against it. This is a deliverable, not a footnote: SRS §8 defines acceptance as passing QA **on staging**. Latest allowed slip: before M5a starts (mobile testing needs a reachable API).
+Stand up Railway staging (API with in-process BullMQ workers, Postgres, Redis — single container per `docs/adr/0002-single-node-runtime-for-low-scale.md`) with real R2, SendGrid and FCM credentials; run migrations there; re-run M1–M3 acceptance checks against it. This is a deliverable, not a footnote: SRS §8 defines acceptance as passing QA **on staging**. Latest allowed slip: before M5a starts (mobile testing needs a reachable API).
 
 ---
 
@@ -349,7 +349,7 @@ _Lanes:_ Other backend developer owns reports and CRM. Marwan owns the OpenAPI f
 - Technician performance metrics follow SoW §3 definitions (response time per §2a).
 - Search covers name, phone, national ID and IP address.
 - System config endpoints (ADMIN): shift hours, GPS radius, low-stock thresholds.
-- Each module's OpenAPI snapshot is frozen before the frontend builds that module.
+- Each module's OpenAPI snapshot is frozen before the frontend builds that module. Phase 2's `docs/contracts/phase-2-openapi.json` remains frozen; Phase 3/4 OpenAPI snapshots are generated from Nest `@nestjs/swagger` metadata rather than extending the hand-written Phase 2 JS DSL.
 
 **Bad shape — reject if:**
 

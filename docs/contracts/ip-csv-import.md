@@ -17,8 +17,8 @@ address,notes
 
 Submission returns `{ jobId }`. Requester/admin job polling returns inserted and skipped counts
 and errors containing `row`, `address`, and a client-safe `reason`. Duplicate addresses are
-skips. Each valid row's outcome is stored in PostgreSQL by job ID and physical row number;
-insertion, creation history and the outcome commit together. Errors are logged server-side
-and stored without database details. Completed row outcomes remain stable across job retries.
-The outcome ledger currently has no automatic retention policy; operators should include it
-in their database-retention planning and avoid pruning entries while jobs can still be retried.
+skips. Valid non-duplicate rows are validated in memory and inserted in a single atomic
+PostgreSQL transaction via set-based batch `INSERT ... ON CONFLICT DO NOTHING` alongside batch
+`CREATE` `ip_history` rows tagged with the job ID; partial-file commits cannot occur, and job
+retries reconstruct completed counts from `ip_history` without writing to the deprecated
+`ip_import_row_outcomes` table. Errors are logged server-side without database details.

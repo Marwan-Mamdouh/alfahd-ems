@@ -9,7 +9,7 @@
 
 ## 1. Transport & Authentication
 
-- **Framework:** `@nestjs/websockets` + `@nestjs/platform-socket.io` + `@socket.io/redis-adapter` using `ioredis` pub/sub clients.
+- **Framework:** `@nestjs/websockets` + `@nestjs/platform-socket.io` (single-node default per [ADR 0002](../adr/0002-single-node-runtime-for-low-scale.md); `@socket.io/redis-adapter` using `ioredis` pub/sub clients is opt-in via config only when running `>1` API replica).
 - **Namespace:** `/tracking`
 - **Authentication:** Socket.io handshake middleware verifies JWT from `socket.handshake.auth.token` (or `Authorization: Bearer <token>` header) using `JwtService` and attaches `{ userId, role }` to `socket.data.user`.
   - Unauthenticated or invalid JWT → disconnect immediately.
@@ -20,10 +20,9 @@
 ## 2. Check-In Gating Seam (`WS-A`)
 
 - `AttendanceService.isCheckedIn(userId: string): Promise<boolean>`
-  - `AttendanceModule` imports `RedisModule` and resolves `workDate` via `ClockService` + `APP_TIMEZONE` (default `'Africa/Cairo'`).
-  - Checks Redis key `attendance:checked-in:{userId}:{workDate}`.
-  - Cache miss queries `attendance_records` for `(userId, workDate)` with `checkOutAt IS NULL` and caches result with TTL until end of local day (or short TTL e.g. 5 min if `false`).
-  - `AttendanceService.checkIn()` sets key to `'1'`; `AttendanceService.checkOut()` deletes/updates key to `'0'`; **`AttendanceService.override()`** also invalidates/updates the key when modifying `checkOutAt` or `workDate` on today's record so manual overrides never leave stale cache state.
+  - `AttendanceModule` resolves `workDate` via `ClockService` + `APP_TIMEZONE` (default `'Africa/Cairo'`).
+  - Queries `attendance_records` directly via the unique index on `(user_id, work_date)` where `check_out_at IS NULL` (no Redis read-through cache, per [ADR 0002](../adr/0002-single-node-runtime-for-low-scale.md)).
+  - `checkIn()`, `checkOut()`, and `override()` mutate `attendance_records` directly with zero cache-invalidation state to keep in sync.
 
 ## 3. Socket.io Events
 
