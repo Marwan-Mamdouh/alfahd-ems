@@ -1,150 +1,36 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
 import ExcelJS from 'exceljs';
-import { Inject, Logger, OnApplicationShutdown, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { aliasedTable, and, asc, eq, gte, isNull, lte } from 'drizzle-orm';
-import { DRIZZLE, type Db } from '../database/database.module.js';
+import { aliasedTable, and, asc, eq, isNull } from 'drizzle-orm';
+import { DRIZZLE, type Db } from '../../database/database.module.js';
 import {
-  attendanceRecords,
-  users,
-  routers,
   products,
-  warehouses,
   routerAssignments,
-} from '../database/schema/index.js';
-import { StorageService } from '../storage/storage.interface.js';
-import { REPORT_STORAGE } from '../storage/local-report-storage.service.js';
-import { calculateHoursWorked } from '../common/utils/attendance.utils.js';
-import { formatLocalTimestamp } from '../common/services/clock.service.js';
-import { sanitizeSpreadsheetCell } from '../common/utils/spreadsheet.utils.js';
+  routers,
+  users,
+  warehouses,
+} from '../../database/schema/index.js';
+import type { StorageService } from '../../storage/storage.interface.js';
+import { REPORT_STORAGE } from '../../storage/local-report-storage.service.js';
+import { formatLocalTimestamp } from '../../common/services/clock.service.js';
+import { sanitizeSpreadsheetCell } from '../../common/utils/spreadsheet.utils.js';
+import type {
+  ReportGenerationResult,
+  RouterInventoryReportParams,
+} from '../../jobs/report-job.types.js';
 
-@Processor('reports')
-export class AttendanceReportWorker extends WorkerHost implements OnApplicationShutdown {
-  private readonly logger = new Logger(AttendanceReportWorker.name);
-
+@Injectable()
+export class RouterInventoryReportService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     @Inject(REPORT_STORAGE) private readonly storageService: StorageService,
     @Optional() private readonly configService?: ConfigService,
-  ) {
-    super();
-  }
+  ) {}
 
-  async onApplicationShutdown(): Promise<void> {
-    if (this.worker) {
-      await this.worker.close(true);
-    }
-  }
-
-  async process(
-    job: Job,
-  ): Promise<{ downloadUrl: string; totalRows: number; completedAt: string }> {
-    if (job.data.type === 'ATTENDANCE_SUMMARY') {
-      return this.processAttendance(job);
-    }
-
-    if (job.data.type === 'ROUTER_INVENTORY_REPORT') {
-      return this.processRouterInventory(job);
-    }
-
-    throw new Error(`Unsupported report job type: ${job.data.type}`);
-  }
-
-  private async processAttendance(
-    job: Job,
-  ): Promise<{ downloadUrl: string; totalRows: number; completedAt: string }> {
-    const { from, to, department, employee_id } = job.data.params;
-
-    const conditions = [];
-    if (from) conditions.push(gte(attendanceRecords.workDate, from));
-    if (to) conditions.push(lte(attendanceRecords.workDate, to));
-    if (employee_id) conditions.push(eq(attendanceRecords.userId, employee_id));
-    if (department) conditions.push(eq(users.department, department));
-
-    const rows = await this.db
-      .select({
-        record: attendanceRecords,
-        user: users,
-      })
-      .from(attendanceRecords)
-      .innerJoin(users, eq(attendanceRecords.userId, users.id))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(asc(attendanceRecords.workDate), asc(users.name), asc(attendanceRecords.checkInAt));
-
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'AlFahd EMS';
-    workbook.created = new Date();
-
-    const worksheet = workbook.addWorksheet('Attendance Report', {
-      views: [{ rightToLeft: false }],
-    });
-
-    worksheet.columns = [
-      { header: 'Employee Name', key: 'name', width: 25 },
-      { header: 'Email', key: 'email', width: 30 },
-      { header: 'Department', key: 'department', width: 20 },
-      { header: 'Work Date', key: 'workDate', width: 15 },
-      { header: 'Check-in Time', key: 'checkInAt', width: 22 },
-      { header: 'Check-out Time', key: 'checkOutAt', width: 22 },
-      { header: 'Hours Worked', key: 'hoursWorked', width: 15 },
-      { header: 'Status', key: 'status', width: 15 },
-      { header: 'Distance (m)', key: 'distance', width: 15 },
-      { header: 'Override Notes', key: 'overrideReason', width: 35 },
-    ];
-
-    const headerRow = worksheet.getRow(1);
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF1F497D' },
-    };
-    headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
-
-    const timezone = this.configService?.get<string>('APP_TIMEZONE') ?? 'Africa/Cairo';
-
-    for (const item of rows) {
-      const hours = calculateHoursWorked(item.record.checkInAt, item.record.checkOutAt);
-      const hoursWorked = hours === null ? '-' : hours.toFixed(2);
-
-      worksheet.addRow({
-        name: sanitizeSpreadsheetCell(item.user.name),
-        email: sanitizeSpreadsheetCell(item.user.email),
-        department: item.user.department ? sanitizeSpreadsheetCell(item.user.department) : '-',
-        workDate: item.record.workDate,
-        checkInAt: formatLocalTimestamp(item.record.checkInAt, timezone),
-        checkOutAt: item.record.checkOutAt
-          ? formatLocalTimestamp(item.record.checkOutAt, timezone)
-          : '-',
-        hoursWorked,
-        status: item.record.status,
-        distance: item.record.checkInDistanceM,
-        overrideReason: item.record.overrideReason
-          ? sanitizeSpreadsheetCell(item.record.overrideReason)
-          : '-',
-      });
-    }
-
-    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-
-    const uploadResult = await this.storageService.uploadFile(
-      buffer,
-      'reports',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-
-    return {
-      downloadUrl: uploadResult.url,
-      totalRows: rows.length,
-      completedAt: new Date().toISOString(),
-    };
-  }
-
-  private async processRouterInventory(
-    job: Job,
-  ): Promise<{ downloadUrl: string; totalRows: number; completedAt: string }> {
-    const { warehouseId } = job.data.params ?? {};
+  async generateInventoryReport(
+    params: RouterInventoryReportParams = {},
+  ): Promise<ReportGenerationResult> {
+    const { warehouseId } = params;
 
     // 1. Fetch Warehouses for the Warehouse Summary Sheet
     const warehouseConditions = [];

@@ -26,7 +26,9 @@ import { IpImportWorker } from '../src/modules/ip-management/ip-import.worker.js
 import { JobsService } from '../src/jobs/jobs.service.js';
 import { JobsController } from '../src/jobs/jobs.controller.js';
 import type { JwtUser } from '../src/auth/strategies/jwt.strategy.js';
-import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
+import { AttendanceReportService } from '../src/attendance/attendance-report.service.js';
+import { ReportsWorker } from '../src/jobs/reports.worker.js';
+import { RouterInventoryReportService } from '../src/modules/routers/router-inventory-report.service.js';
 import { LocalReportStorageService } from '../src/storage/local-report-storage.service.js';
 import { REPORT_STORAGE } from '../src/storage/local-report-storage.service.js';
 import { StorageModule } from '../src/storage/storage.module.js';
@@ -74,7 +76,10 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
       prefix,
       concurrency: 2,
     });
-    const reportProcessor = new AttendanceReportWorker(db, local);
+    const reportProcessor = new ReportsWorker(
+      new AttendanceReportService(db, local),
+      new RouterInventoryReportService(db, local),
+    );
     reportWorker = new Worker('reports', (job) => reportProcessor.process(job), {
       connection,
       prefix,

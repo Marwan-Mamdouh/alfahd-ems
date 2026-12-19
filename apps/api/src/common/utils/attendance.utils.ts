@@ -6,7 +6,7 @@ const MS_PER_HOUR = 1000 * 60 * 60;
  * invalid (unknown date or check-out before check-in).
  *
  * Single source of truth for `hoursWorked`: used by `AttendanceService.checkOut`,
- * `AttendanceService.override`, and `AttendanceReportWorker`.
+ * `AttendanceService.override`, and `AttendanceReportService`.
  */
 export function calculateHoursWorked(
   checkIn: Date | string,
