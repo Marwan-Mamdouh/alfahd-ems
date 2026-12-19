@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -12,6 +14,10 @@ function getPgErrorCode(error: unknown): string | undefined {
   if (typeof err.cause?.code === 'string') return err.cause.code;
   return undefined;
 }
+
+const journalPath = path.resolve(import.meta.dirname, '../../drizzle/meta/_journal.json');
+const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] };
+const expectedMigrationCount = journal.entries.length;
 
 describe('PGLite test database harness', () => {
   let harness: PgliteTestDb;
@@ -33,7 +39,8 @@ describe('PGLite test database harness', () => {
       sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
     const count = Number(result.rows[0]?.count ?? 0);
-    expect(count).toBe(13);
+    expect(expectedMigrationCount).toBeGreaterThanOrEqual(1);
+    expect(count).toBe(expectedMigrationCount);
 
     const tables = await harness.db.execute(
       sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
@@ -108,7 +115,8 @@ describe('PGLite test database harness', () => {
     const migrationsAfterReset = await harness.db.execute(
       sql`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(Number(migrationsAfterReset.rows[0]?.count ?? 0)).toBe(13);
+    expect(expectedMigrationCount).toBeGreaterThanOrEqual(1);
+    expect(Number(migrationsAfterReset.rows[0]?.count ?? 0)).toBe(expectedMigrationCount);
   });
 
   it('overrides DRIZZLE and DRIZZLE_POOL safely for NestJS modules', async () => {
