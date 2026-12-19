@@ -52,6 +52,11 @@ export const routes = {
     id: ':id',
     byId: (id: string) => `warehouses/${id}`,
   },
+  customers: {
+    root: 'customers',
+    id: ':id',
+    byId: (id: string) => `customers/${id}`,
+  },
   inventory: {
     root: 'inventory',
     id: ':id',

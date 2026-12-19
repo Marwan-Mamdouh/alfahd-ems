@@ -12,6 +12,7 @@ import { InventoryRepository } from '../src/modules/repository/repositories/inve
 import { RoutersRepository } from '../src/modules/repository/repositories/routers.repository.js';
 import { IpRepository } from '../src/modules/repository/repositories/ip.repository.js';
 import { UsersRepository } from '../src/modules/repository/repositories/users.repository.js';
+import { CustomersRepository } from '../src/modules/repository/repositories/customers.repository.js';
 import { InventoryService } from '../src/modules/inventory/inventory.service.js';
 import { ProductsService } from '../src/modules/products/products.service.js';
 import { RoutersService } from '../src/modules/routers/routers.service.js';
@@ -35,6 +36,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     new RoutersRepository(db),
     ipRepo,
     new UsersRepository(db),
+    new CustomersRepository(db),
   );
   const inventory = new InventoryService(repo);
   const productsService = new ProductsService(repo);
