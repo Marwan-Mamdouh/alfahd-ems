@@ -11,6 +11,7 @@ import { TicketRoutesRepository } from './repositories/ticket-routes.repository.
 import { DeviceTokensRepository } from './repositories/device-tokens.repository.js';
 import { CustomersRepository } from './repositories/customers.repository.js';
 import { TicketsRepository } from './repositories/tickets.repository.js';
+import { TicketPhotosRepository } from './repositories/ticket-photos.repository.js';
 
 @Global()
 @Module({
@@ -27,6 +28,7 @@ import { TicketsRepository } from './repositories/tickets.repository.js';
     DeviceTokensRepository,
     CustomersRepository,
     TicketsRepository,
+    TicketPhotosRepository,
   ],
   exports: [
     RepositoryService,
@@ -41,6 +43,7 @@ import { TicketsRepository } from './repositories/tickets.repository.js';
     DeviceTokensRepository,
     CustomersRepository,
     TicketsRepository,
+    TicketPhotosRepository,
   ],
 })
 export class RepositoryModule {}

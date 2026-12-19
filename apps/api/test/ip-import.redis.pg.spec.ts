@@ -22,6 +22,7 @@ import { IpRepository } from '../src/modules/repository/repositories/ip.reposito
 import { UsersRepository } from '../src/modules/repository/repositories/users.repository.js';
 import { CustomersRepository } from '../src/modules/repository/repositories/customers.repository.js';
 import { TicketsRepository } from '../src/modules/repository/repositories/tickets.repository.js';
+import { TicketPhotosRepository } from '../src/modules/repository/repositories/ticket-photos.repository.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
 import { IpImportWorker } from '../src/modules/ip-management/ip-import.worker.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
@@ -48,6 +49,7 @@ describe.skipIf(!dbUrl || !redisUrl)('IP import (PostgreSQL and Redis)', () => {
     new UsersRepository(db),
     new CustomersRepository(db),
     new TicketsRepository(db),
+    new TicketPhotosRepository(db),
   );
   const redis = new URL(redisUrl ?? 'redis://127.0.0.1:56379');
   const connection = { host: redis.hostname, port: Number(redis.port) };

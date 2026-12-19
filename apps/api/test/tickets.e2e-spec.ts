@@ -8,10 +8,13 @@ import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { RepositoryService } from '../src/modules/repository/repository.service.js';
 import { NotificationsService } from '../src/notifications/notifications.service.js';
+import { StorageService } from '../src/storage/storage.interface.js';
 import type {
   Customer,
   NewTicket,
+  NewTicketPhoto,
   Ticket,
+  TicketPhoto,
   TicketStatusHistory,
   User,
 } from '../src/database/schema/index.js';
@@ -30,7 +33,13 @@ describe('Tickets (e2e)', () => {
 
   let ticketStore: Ticket[] = [];
   let historyStore: TicketStatusHistory[] = [];
+  let photoStore: TicketPhoto[] = [];
   const enqueuePushSpy = vi.fn(async () => undefined);
+  const uploadFileSpy = vi.fn(async (_buf: Buffer, folder: string) => ({
+    publicId: `${folder}/${randomUUID()}`,
+    url: `https://cdn.example.com/${folder}/photo.png`,
+  }));
+  const deleteFileSpy = vi.fn(async () => undefined);
 
   const mockCustomer: Customer = {
     id: CUSTOMER_ID,
@@ -139,8 +148,28 @@ describe('Tickets (e2e)', () => {
       },
       findStatusHistoryByTicketId: async (ticketId: string) =>
         historyStore.filter((h) => h.ticketId === ticketId),
-      findPhotosByTicketId: async () => [],
+      findPhotosByTicketId: async (ticketId: string) =>
+        photoStore.filter((p) => p.ticketId === ticketId),
       supersedeOpenSuggestionsForTicket: async () => undefined,
+    },
+    ticketPhotos: {
+      create: async (data: Omit<NewTicketPhoto, 'id'> & Partial<Pick<NewTicketPhoto, 'id'>>) => {
+        const photo: TicketPhoto = {
+          id: data.id ?? randomUUID(),
+          ticketId: data.ticketId,
+          photoUrl: data.photoUrl,
+          storageKey: data.storageKey,
+          mimeType: data.mimeType ?? null,
+          sizeBytes: data.sizeBytes ?? null,
+          uploadedBy: data.uploadedBy,
+          createdAt: new Date('2026-12-19T10:30:00.000Z'),
+        };
+        photoStore.push(photo);
+        return photo;
+      },
+      findByTicketId: async (ticketId: string) => photoStore.filter((p) => p.ticketId === ticketId),
+      countByTicketId: async (ticketId: string) =>
+        photoStore.filter((p) => p.ticketId === ticketId).length,
     },
   };
 
@@ -149,6 +178,14 @@ describe('Tickets (e2e)', () => {
       overrideProviders: [
         { provide: RepositoryService, useValue: mockRepositoryService },
         { provide: NotificationsService, useValue: { enqueuePush: enqueuePushSpy } },
+        {
+          provide: StorageService,
+          useValue: {
+            uploadFile: uploadFileSpy,
+            deleteFile: deleteFileSpy,
+            getOptimizedUrl: (id: string) => `https://cdn.example.com/${id}`,
+          },
+        },
       ],
     });
     app = setup.app;
@@ -158,7 +195,10 @@ describe('Tickets (e2e)', () => {
   beforeEach(() => {
     ticketStore = [];
     historyStore = [];
+    photoStore = [];
     enqueuePushSpy.mockClear();
+    uploadFileSpy.mockClear();
+    deleteFileSpy.mockClear();
   });
 
   afterAll(async () => {
@@ -364,6 +404,69 @@ describe('Tickets (e2e)', () => {
       .post(`/tickets/${created.id}/complete`)
       .set(adminHeader)
       .send({ notes: 'Fixed signal' })
+      .expect(200);
+    expect(envelopeData<TicketDto>(completeRes).status).toBe('COMPLETED');
+  });
+
+  it('enforces PHOTO_REQUIRED_FOR_INSTALLATION and supports multi-photo upload (A3)', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install fiber' })
+      .expect(201);
+    const ticket = envelopeData<TicketDto>(createRes);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+
+    // Rejects spoofed MIME without calling StorageService
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/photos`)
+      .set(tech1Header)
+      .attach('file', Buffer.from('not-a-png'), { filename: 'fake.png', contentType: 'image/png' })
+      .expect(400);
+    expect(uploadFileSpy).not.toHaveBeenCalled();
+
+    // Cannot complete INSTALLATION with 0 photos
+    const blockedRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(400);
+    expect(blockedRes.body.error?.code).toBe('PHOTO_REQUIRED_FOR_INSTALLATION');
+
+    // Upload two valid PNG photos
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'p1.png', contentType: 'image/png' })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'p2.png', contentType: 'image/png' })
+      .expect(201);
+
+    expect(uploadFileSpy).toHaveBeenCalledTimes(2);
+
+    // Now completion succeeds
+    const completeRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({})
       .expect(200);
     expect(envelopeData<TicketDto>(completeRes).status).toBe('COMPLETED');
   });

@@ -8,13 +8,17 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@alfahd/types';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -24,7 +28,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { TicketsService } from './tickets.service.js';
+import { TicketsService, type UploadedPhotoFile } from './tickets.service.js';
 import { routes } from '../../common/constants/routes.constants.js';
 import {
   AssignTicketDto,
@@ -124,6 +128,27 @@ export class TicketsController {
   @ApiNotFoundResponse({ description: 'Ticket not found' })
   async unassign(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
     return this.ticketsService.unassign(id, user);
+  }
+
+  @Post(routes.tickets.photos)
+  @Roles(Role.TECHNICIAN, Role.ADMIN)
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Upload a completion proof photo for an IN_PROGRESS ticket' })
+  @ApiParam({ name: 'id', description: 'Ticket UUID' })
+  @ApiCreatedResponse({ description: 'Photo uploaded and recorded' })
+  @ApiBadRequestResponse({
+    description: 'Invalid status, missing file, >5 MB (FILE_TOO_LARGE), or invalid JPEG/PNG',
+  })
+  @ApiForbiddenResponse({ description: 'Only the assigned technician or Admin can upload photos' })
+  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  async uploadPhoto(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: UploadedPhotoFile | undefined,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.ticketsService.uploadPhoto(id, file, user);
   }
 
   @Post(routes.tickets.complete)
