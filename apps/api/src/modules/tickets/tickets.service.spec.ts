@@ -10,6 +10,7 @@ import { Role } from '@alfahd/types';
 import type { Customer, Ticket, User } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import type { NotificationsService } from '../../notifications/notifications.service.js';
+import type { StorageService } from '../../storage/storage.interface.js';
 import type { RepositoryService } from '../repository/repository.service.js';
 import {
   TicketsService,
@@ -118,8 +119,18 @@ describe('TicketsService', () => {
     findPhotosByTicketId: vi.fn(),
     supersedeOpenSuggestionsForTicket: vi.fn(),
   };
+  const ticketPhotosRepo = {
+    create: vi.fn(),
+    findByTicketId: vi.fn(),
+    countByTicketId: vi.fn(),
+  };
   const notifications = {
     enqueuePush: vi.fn(),
+  };
+  const storage = {
+    uploadFile: vi.fn(),
+    deleteFile: vi.fn(),
+    getOptimizedUrl: vi.fn(),
   };
 
   let service: TicketsService;
@@ -132,8 +143,10 @@ describe('TicketsService', () => {
         customers: customersRepo,
         users: usersRepo,
         tickets: ticketsRepo,
+        ticketPhotos: ticketPhotosRepo,
       } as unknown as RepositoryService,
       notifications as unknown as NotificationsService,
+      storage as unknown as StorageService,
     );
   });
 
@@ -309,6 +322,106 @@ describe('TicketsService', () => {
       await expect(service.cancel('t-1', { reason: 'too late' }, CS_USER)).rejects.toThrow(
         BadRequestException,
       );
+    });
+  });
+
+  describe('completion photos & INSTALLATION guard (A3)', () => {
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    it('rejects files larger than 5 MB with FILE_TOO_LARGE without calling storage', async () => {
+      ticketsRepo.findById.mockResolvedValue(
+        makeTicket({ status: 'IN_PROGRESS', assignedTechnicianId: TECH_1.userId }),
+      );
+      const oversize = 5 * 1024 * 1024 + 1;
+
+      await expect(
+        service.uploadPhoto(
+          't-1',
+          { buffer: Buffer.alloc(16), mimetype: 'image/png', size: oversize },
+          TECH_1,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(storage.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('rejects spoofed MIME / invalid magic bytes without calling storage', async () => {
+      ticketsRepo.findById.mockResolvedValue(
+        makeTicket({ status: 'IN_PROGRESS', assignedTechnicianId: TECH_1.userId }),
+      );
+
+      await expect(
+        service.uploadPhoto(
+          't-1',
+          { buffer: Buffer.from('not-an-image'), mimetype: 'image/png', size: 12 },
+          TECH_1,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(storage.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-assigned technician with 403', async () => {
+      ticketsRepo.findById.mockResolvedValue(
+        makeTicket({ status: 'IN_PROGRESS', assignedTechnicianId: TECH_2.userId }),
+      );
+
+      await expect(
+        service.uploadPhoto(
+          't-1',
+          { buffer: validPng, mimetype: 'image/png', size: validPng.length },
+          TECH_1,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(storage.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('cleans up uploaded file from storage if DB insert fails', async () => {
+      ticketsRepo.findById.mockResolvedValue(
+        makeTicket({ status: 'IN_PROGRESS', assignedTechnicianId: TECH_1.userId }),
+      );
+      storage.uploadFile.mockResolvedValue({
+        publicId: 'tickets/t-1/photos/abc',
+        url: 'https://cdn.example.com/abc.png',
+      });
+      storage.deleteFile.mockResolvedValue(undefined);
+      ticketPhotosRepo.create.mockRejectedValue(new Error('DB failure'));
+
+      await expect(
+        service.uploadPhoto(
+          't-1',
+          { buffer: validPng, mimetype: 'image/png', size: validPng.length },
+          TECH_1,
+        ),
+      ).rejects.toThrow('DB failure');
+      expect(storage.deleteFile).toHaveBeenCalledWith('tickets/t-1/photos/abc');
+    });
+
+    it('rejects completing INSTALLATION ticket with 0 photos (PHOTO_REQUIRED_FOR_INSTALLATION)', async () => {
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(
+        makeTicket({
+          type: 'INSTALLATION',
+          status: 'IN_PROGRESS',
+          assignedTechnicianId: TECH_1.userId,
+        }),
+      );
+      ticketPhotosRepo.countByTicketId.mockResolvedValue(0);
+
+      await expect(service.complete('t-1', {}, TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PHOTO_REQUIRED_FOR_INSTALLATION' }),
+      });
+    });
+
+    it('allows completing MAINTENANCE ticket with 0 photos', async () => {
+      const ticket = makeTicket({
+        type: 'MAINTENANCE',
+        status: 'IN_PROGRESS',
+        assignedTechnicianId: TECH_1.userId,
+      });
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(ticket);
+      ticketsRepo.updateTicket.mockResolvedValue({ ...ticket, status: 'COMPLETED' });
+
+      const result = await service.complete(ticket.id, {}, TECH_1);
+      expect(result.status).toBe('COMPLETED');
+      expect(ticketPhotosRepo.countByTicketId).not.toHaveBeenCalled();
     });
   });
 });

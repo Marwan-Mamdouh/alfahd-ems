@@ -23,7 +23,18 @@ import type {
 } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
+import { StorageService } from '../../storage/storage.interface.js';
+import { getImageMimeTypeFromBuffer } from '../../common/utils/file.utils.js';
 import { RepositoryService } from '../repository/repository.service.js';
+
+const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_PHOTO_MIMES = new Set(['image/jpeg', 'image/png']);
+
+export interface UploadedPhotoFile {
+  buffer: Buffer;
+  mimetype: string;
+  size: number;
+}
 import type {
   AssignTicketDto,
   CancelTicketDto,
@@ -139,6 +150,7 @@ export class TicketsService {
   constructor(
     private readonly repository: RepositoryService,
     private readonly notifications: NotificationsService,
+    private readonly storage: StorageService,
   ) {}
 
   /** Creates a `PENDING` ticket with a collision-free `TCK-YYYYMMDD-XXXX` number and initial audit entry. */
@@ -424,6 +436,77 @@ export class TicketsService {
     return toTicketDto(updated);
   }
 
+  /** Uploads a validated completion proof photo (JPEG/PNG, max 5 MB) for an `IN_PROGRESS` ticket. */
+  async uploadPhoto(
+    ticketId: string,
+    file: UploadedPhotoFile | undefined,
+    currentUser: JwtUser,
+  ): Promise<TicketPhotoDto> {
+    const ticket = await this.repository.tickets.findById(ticketId);
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    if (
+      currentUser.role === Role.TECHNICIAN &&
+      ticket.assignedTechnicianId !== currentUser.userId
+    ) {
+      throw new ForbiddenException('Only the assigned technician can upload photos');
+    }
+
+    if (ticket.status !== 'IN_PROGRESS') {
+      throw new BadRequestException('Photos can only be uploaded while ticket is IN_PROGRESS');
+    }
+
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Photo file is required');
+    }
+
+    if (file.size > MAX_PHOTO_SIZE_BYTES || file.buffer.length > MAX_PHOTO_SIZE_BYTES) {
+      throw new BadRequestException({
+        code: 'FILE_TOO_LARGE',
+        message: 'Photo exceeds maximum allowed size of 5 MB',
+      });
+    }
+
+    if (!ALLOWED_PHOTO_MIMES.has(file.mimetype)) {
+      throw new BadRequestException('Only JPEG and PNG images are allowed');
+    }
+
+    const detectedMime = getImageMimeTypeFromBuffer(file.buffer);
+    if (!detectedMime || detectedMime !== file.mimetype) {
+      throw new BadRequestException('Invalid image content or mismatched MIME type');
+    }
+
+    const upload = await this.storage.uploadFile(
+      file.buffer,
+      `tickets/${ticketId}/photos`,
+      detectedMime,
+    );
+
+    try {
+      const saved = await this.repository.ticketPhotos.create({
+        ticketId: ticket.id,
+        photoUrl: upload.url,
+        storageKey: upload.publicId,
+        mimeType: detectedMime,
+        sizeBytes: file.size,
+        uploadedBy: currentUser.userId,
+      });
+
+      return toPhotoDto(saved);
+    } catch (error) {
+      await this.storage.deleteFile(upload.publicId).catch((cleanupError: unknown) => {
+        this.logger.warn(
+          `Failed to clean up orphaned photo ${upload.publicId}: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        );
+      });
+      throw error;
+    }
+  }
+
   /** Transitions an `IN_PROGRESS` ticket to `COMPLETED` (shared entry point extended by A3 photo guard and A5 install close). */
   async complete(id: string, dto: CompleteTicketDto, currentUser: JwtUser): Promise<TicketDto> {
     const updated = await this.repository.transaction(async (tx) => {
@@ -441,6 +524,17 @@ export class TicketsService {
         ticket.assignedTechnicianId !== currentUser.userId
       ) {
         throw new ForbiddenException('Only the assigned technician can complete this ticket');
+      }
+
+      if (ticket.type === 'INSTALLATION') {
+        const photoCount = await this.repository.ticketPhotos.countByTicketId(ticket.id, tx);
+        if (photoCount === 0) {
+          throw new BadRequestException({
+            code: 'PHOTO_REQUIRED_FOR_INSTALLATION',
+            message:
+              'At least one completion photo is required before completing an INSTALLATION ticket',
+          });
+        }
       }
 
       const result = await this.repository.tickets.updateTicket(
