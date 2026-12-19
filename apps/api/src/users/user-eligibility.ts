@@ -13,10 +13,12 @@ export function getEffectiveUserStatus(user: Pick<User, 'status' | 'isActive'>):
 }
 
 /**
- * Canonical predicate for whether a user is an eligible technician.
- * Checks both `status === 'ACTIVE'` and `isActive !== false`.
- * Pass `{ requireWarehouse: true }` when callers require an assigned warehouse
- * (e.g. morning batch / intraday dispatch per GLOSSARY.md).
+ * Canonical **account-level** technician eligibility predicate.
+ * Checks `role === TECHNICIAN`, `status === 'ACTIVE'`, and `isActive !== false`.
+ * Pass `{ requireWarehouse: true }` when callers require an assigned warehouse.
+ *
+ * Phase 3 dispatch (M3b/M3c) layers daily ticket cap, warehouse GPS, and
+ * intraday check-in on top per `GLOSSARY.md`.
  */
 export function isEligibleTechnician(
   user: Pick<User, 'role' | 'status' | 'isActive'> & { assignedWarehouseId?: string | null },
