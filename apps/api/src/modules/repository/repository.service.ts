@@ -9,6 +9,7 @@ import { RoutersRepository } from './repositories/routers.repository.js';
 import { IpRepository } from './repositories/ip.repository.js';
 import { UsersRepository } from './repositories/users.repository.js';
 import { CustomersRepository } from './repositories/customers.repository.js';
+import { TicketsRepository } from './repositories/tickets.repository.js';
 
 @Injectable()
 export class RepositoryService {
@@ -21,6 +22,7 @@ export class RepositoryService {
     public readonly ip: IpRepository,
     public readonly users: UsersRepository,
     public readonly customers: CustomersRepository,
+    public readonly tickets: TicketsRepository,
   ) {}
 
   async transaction<T>(callback: (tx: NodePgDatabase<typeof schema>) => Promise<T>): Promise<T> {

@@ -20,6 +20,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { RoutersModule } from './modules/routers/routers.module.js';
 import { IpModule } from './modules/ip-management/ip.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
+import { TicketsModule } from './modules/tickets/tickets.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
@@ -43,6 +44,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     RoutersModule,
     IpModule,
     CustomersModule,
+    TicketsModule,
     EmailModule,
     RedisModule,
     StorageModule,
