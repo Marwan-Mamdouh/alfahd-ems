@@ -42,7 +42,7 @@ Server validation & processing:
 
 1. Reject non-`TECHNICIAN` or invalid `lat`/`lng`.
 2. Call `AttendanceService.isCheckedIn(userId)`. If `false`, reject with ack `{ ok: false, code: 'NOT_CHECKED_IN' }` and persist **nothing**.
-3. Look up technician's active `IN_PROGRESS` ticket (if any) via `TicketsRepository.findActiveInProgressForTechnician(userId)`.
+3. Look up technician's active `IN_PROGRESS` ticket (if any) via a direct Drizzle query in the tracking/tickets module (e.g. `TicketsService.findActiveInProgressForTechnician(userId)`); no repository class (epic #176).
 4. Stamp `serverTimestamp = new Date()`.
 5. Upsert `technician_locations` (one current-location row per technician) and insert into `ticket_routes` (with `ticketId: activeTicket?.id ?? null`, `recordedAt: serverTimestamp`).
 6. Broadcast `live-map:update` to the `live-map` room.

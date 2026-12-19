@@ -14,7 +14,7 @@ Replaces human IP approval queues with automatic, atomic, per-ticket IPv4 reserv
 ## 2. Endpoint Contract
 
 - **Method & Path:** `POST /tickets/:id/allocate-ip`
-- **Auth & RBAC:** `JwtAuthGuard` + `RolesGuard`, allowed roles: `TECHNICIAN` only.
+- **Auth & RBAC:** global `APP_GUARD` JWT authentication (#178) + `@Roles('TECHNICIAN')` (TECHNICIAN only).
 - **Request Body:** Empty (`{}` optional).
 
 ### Preconditions (evaluated atomically inside a DB transaction)
