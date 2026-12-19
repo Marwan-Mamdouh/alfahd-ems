@@ -4,7 +4,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Role, type MorningBatchSettingsDto } from '@alfahd/types';
+import { Role, type AssignmentBatchDto, type MorningBatchSettingsDto } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { RepositoryService } from '../src/modules/repository/repository.service.js';
@@ -14,6 +14,10 @@ import {
   MORNING_BATCH_QUEUE_NAME,
   MORNING_BATCH_SCHEDULER_ID,
 } from '../src/modules/dispatch/dispatch.service.js';
+import type {
+  AssignmentBatchRow,
+  AssignmentSuggestionRow,
+} from '../src/modules/repository/repositories/dispatch.repository.js';
 import type { SystemSetting, SystemSettingHistory } from '../src/database/schema/index.js';
 
 describe('Dispatch Settings (e2e, B1)', () => {
@@ -22,6 +26,8 @@ describe('Dispatch Settings (e2e, B1)', () => {
 
   let settingsStore = new Map<string, SystemSetting>();
   let historyStore: SystemSettingHistory[] = [];
+  let batchStore: AssignmentBatchRow[] = [];
+  let suggestionStore: AssignmentSuggestionRow[] = [];
   const upsertJobSchedulerSpy = vi.fn(async () => ({}));
   const removeJobSchedulerSpy = vi.fn(async () => true);
 
@@ -49,6 +55,67 @@ describe('Dispatch Settings (e2e, B1)', () => {
         historyStore.push(row);
         return row;
       },
+      findPendingTicketsWithoutProposedSuggestion: async () => [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          type: 'INSTALLATION' as const,
+          priority: 'HIGH' as const,
+          createdAt: new Date('2026-12-19T06:00:00.000Z'),
+          gpsLat: 30.05,
+          gpsLng: 31.24,
+        },
+      ],
+      findActiveTechniciansWithWarehouse: async () => [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          warehouseId: '33333333-3333-4333-8333-333333333333',
+          warehouseLat: 30.04,
+          warehouseLng: 31.23,
+        },
+      ],
+      countActiveTicketsByTechnician: async () => new Map(),
+      countMonthlyCompletedInstallsByTechnician: async () => new Map(),
+      createBatch: async (data: Omit<AssignmentBatchRow, 'id' | 'createdAt' | 'updatedAt'>) => {
+        const now = new Date('2026-12-19T08:00:00.000Z');
+        const row: AssignmentBatchRow = {
+          id: randomUUID(),
+          ...data,
+          createdAt: now,
+          updatedAt: now,
+        };
+        batchStore.unshift(row);
+        return row;
+      },
+      insertSuggestions: async (
+        rows: Array<
+          Pick<
+            AssignmentSuggestionRow,
+            'batchId' | 'ticketId' | 'suggestedTechnicianId' | 'scoreDetails'
+          >
+        >,
+      ) => {
+        const created: AssignmentSuggestionRow[] = rows.map((r) => ({
+          id: randomUUID(),
+          ...r,
+          confirmedTechnicianId: null,
+          status: 'PROPOSED' as const,
+          overrideReason: null,
+          decidedBy: null,
+          decidedAt: null,
+          createdAt: new Date('2026-12-19T08:00:00.000Z'),
+        }));
+        suggestionStore.push(...created);
+        return created;
+      },
+      findBatchesWithPagination: async ({ limit, offset }: { limit: number; offset: number }) => ({
+        items: batchStore.slice(offset, offset + limit),
+        total: batchStore.length,
+      }),
+      findBatchByIdWithSuggestions: async (id: string) => {
+        const batch = batchStore.find((b) => b.id === id);
+        if (!batch) return null;
+        return { batch, suggestions: suggestionStore.filter((s) => s.batchId === id) };
+      },
     },
   };
 
@@ -72,6 +139,8 @@ describe('Dispatch Settings (e2e, B1)', () => {
   beforeEach(() => {
     settingsStore = new Map();
     historyStore = [];
+    batchStore = [];
+    suggestionStore = [];
     upsertJobSchedulerSpy.mockClear();
     removeJobSchedulerSpy.mockClear();
   });
@@ -137,5 +206,37 @@ describe('Dispatch Settings (e2e, B1)', () => {
       { pattern: '30 8 * * 0,1,2,3,4', tz: DISPATCH_TIMEZONE },
       { name: 'run-morning-batch', data: { triggeredBy: null } },
     );
+  });
+
+  it('triggers a morning batch run, lists batches, fetches detail, and denies TECHNICIAN (B2)', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS);
+    const techHeader = getAuthHeader(jwtService, Role.TECHNICIAN);
+
+    await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(techHeader)
+      .expect(403);
+
+    const runRes = await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(csHeader)
+      .expect(201);
+    const batch = envelopeData<AssignmentBatchDto>(runRes);
+    expect(batch.type).toBe('MORNING');
+    expect(batch.status).toBe('DRAFT');
+    expect(batch.suggestions).toHaveLength(1);
+
+    const listRes = await request(app.getHttpServer())
+      .get('/dispatch/batches?page=1&limit=10')
+      .set(csHeader)
+      .expect(200);
+    const list = envelopeData<{ items: AssignmentBatchDto[]; total: number }>(listRes);
+    expect(list.total).toBe(1);
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/dispatch/batches/${batch.id}`)
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<AssignmentBatchDto>(detailRes).suggestions).toHaveLength(1);
   });
 });

@@ -30,8 +30,8 @@ master
 
 | Task | Issue | Branch | PR Base | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **B1** | `#150` System settings, BullMQ scheduler & batch/suggestion repo | `B1/m3b-settings-schema` | `master` | In Progress | Implemented; verify tests & open PR |
-| **B2** | `#151` Morning batch 4-rule suggestion algorithm (paired) | `B2/m3b-morning-algo` | `B1/m3b-settings-schema` | Pending | Zero push, zero auto-confirm |
+| **B1** | `#150` System settings, BullMQ scheduler & batch/suggestion repo | `B1/m3b-settings-schema` | `master` | Done | PR #174 |
+| **B2** | `#151` Morning batch 4-rule suggestion algorithm (paired) | `B2/m3b-morning-algo` | `B1/m3b-settings-schema` | In Progress | Implemented; verify tests & open PR |
 | **B3** | `#152` CS batch review/confirm & bulk redistribution | `B3/m3b-confirm-redistribute` | `B2/m3b-morning-algo` | Pending | Needs M3a `assign()` + `AttendanceService.isCheckedIn()` |
 | **B4** | `#156` Intraday nearest+load-aware suggestion (Wave 5) | `B4/m3b-intraday` | `master` | Blocked | Wait for M3c `#153` live pings |
 

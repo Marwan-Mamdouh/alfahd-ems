@@ -25,6 +25,14 @@ describe('DispatchService (B1)', () => {
     findSettingByKey: vi.fn(),
     upsertSetting: vi.fn(),
     insertSettingHistory: vi.fn(),
+    findPendingTicketsWithoutProposedSuggestion: vi.fn(),
+    findActiveTechniciansWithWarehouse: vi.fn(),
+    countActiveTicketsByTechnician: vi.fn(),
+    countMonthlyCompletedInstallsByTechnician: vi.fn(),
+    createBatch: vi.fn(),
+    insertSuggestions: vi.fn(),
+    findBatchesWithPagination: vi.fn(),
+    findBatchByIdWithSuggestions: vi.fn(),
   };
   const queue = {
     upsertJobScheduler: vi.fn(),
@@ -133,5 +141,56 @@ describe('DispatchService (B1)', () => {
       service.updateMorningBatchSettings({ dailyCap: 5, reason: '   ' }, ADMIN),
     ).rejects.toThrow(BadRequestException);
     expect(dispatchRepo.upsertSetting).not.toHaveBeenCalled();
+  });
+
+  it('runMorningBatch persists DRAFT batch and PROPOSED suggestions without mutating tickets', async () => {
+    dispatchRepo.findSettingByKey.mockResolvedValue(null);
+    dispatchRepo.findPendingTicketsWithoutProposedSuggestion.mockResolvedValue([
+      {
+        id: 'ticket-1',
+        type: 'INSTALLATION',
+        priority: 'HIGH',
+        createdAt: new Date('2026-12-19T06:00:00.000Z'),
+        gpsLat: 30.05,
+        gpsLng: 31.24,
+      },
+    ]);
+    dispatchRepo.findActiveTechniciansWithWarehouse.mockResolvedValue([
+      { id: 'tech-1', warehouseId: 'wh-1', warehouseLat: 30.04, warehouseLng: 31.23 },
+    ]);
+    dispatchRepo.countActiveTicketsByTechnician.mockResolvedValue(new Map([['tech-1', 1]]));
+    dispatchRepo.countMonthlyCompletedInstallsByTechnician.mockResolvedValue(
+      new Map([['tech-1', 2]]),
+    );
+    const now = new Date('2026-12-19T08:00:00.000Z');
+    dispatchRepo.createBatch.mockImplementation(async (data) => ({
+      id: 'batch-1',
+      ...data,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    dispatchRepo.insertSuggestions.mockImplementation(async (rows) =>
+      rows.map((r: Record<string, unknown>) => ({
+        id: 'sug-1',
+        ...r,
+        confirmedTechnicianId: null,
+        status: 'PROPOSED',
+        overrideReason: null,
+        decidedBy: null,
+        decidedAt: null,
+        createdAt: now,
+      })),
+    );
+
+    const batch = await service.runMorningBatch(ADMIN.userId);
+    expect(batch.type).toBe('MORNING');
+    expect(batch.status).toBe('DRAFT');
+    expect(batch.suggestions).toHaveLength(1);
+    expect(batch.suggestions![0].suggestedTechnicianId).toBe('tech-1');
+    expect(batch.technicianSnapshots['tech-1']).toEqual({
+      monthlyCompletedInstalls: 2,
+      activeLoadAtRun: 1,
+      warehouseId: 'wh-1',
+    });
   });
 });
