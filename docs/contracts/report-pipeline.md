@@ -9,7 +9,7 @@
 - Payload: `{ type: 'ATTENDANCE_SUMMARY', params: <attendance-summary DTO>, requestedBy: <requester user ID> }`.
 - Enqueue assigns a UUID BullMQ `jobId` and responds with `{ jobId }`.
 - `GET /jobs/:id` maps BullMQ states to `QUEUED`, `RUNNING`, `COMPLETED`, or `FAILED`. Non-admin users may see only their own jobs; unauthorized and missing jobs both return not found. Failed responses expose a generic error, not the raw worker failure.
-- The attendance worker currently returns `{ downloadUrl: '', totalRows: 0, completedAt }` for any type other than `ATTENDANCE_SUMMARY`. This is unsafe for mixed report types and must be replaced with explicit dispatch/rejection before router jobs share this queue.
+- The attendance worker currently returns `{ downloadUrl: '', totalRows: 0, completedAt }` for any type other than `ATTENDANCE_SUMMARY`. This is unsafe for mixed report types and must be replaced with explicit dispatch/rejection before router jobs share this queue. Epic #176 (#190) moves the `reports` queue consumer from HR `Attendance` into `JobsModule`, which delegates to the owning domain modules, fails unknown job types, and gates report and IP-import workers consistently when `NODE_ENV === 'test'`. Workers run in-process in the single API container (ADR 0002).
 - Completed status currently exposes `downloadUrl` from the job return value. The public status DTO does not expose arbitrary worker result fields.
 
 ## Required M2b extension — not yet implemented

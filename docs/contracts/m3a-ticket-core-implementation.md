@@ -12,14 +12,14 @@
 
 ## 1. Read This First
 
-This document is the governing implementation contract and engineering blueprint for **Milestone M3a (Ticket Core)**. It specifies the canonical data structures, operational lifecycle state machines, transactional seams, validation invariants, role-based access controls (RBAC), and LMS repository patterns required to implement the core service ticket engine.
+This document is the governing implementation contract and engineering blueprint for **Milestone M3a (Ticket Core)**. It specifies the canonical data structures, operational lifecycle state machines, transactional seams, validation invariants, role-based access controls (RBAC), and the module/persistence conventions (direct Drizzle, epic #176) required to implement the core service ticket engine.
 
 Read this document alongside the master [`PLAN.md`](../../PLAN.md) and [`AGENTS.md`](../../AGENTS.md) before writing any code.
 
 Distinguish three categories:
 
 1. **Approved Requirement:** The mandatory functional behavior, lifecycle transitions, and business rules derived from the SoW and SRS.
-2. **Engineering Invariant:** Non-negotiable architectural constraints (e.g. single atomic database transactions, 5-layer LMS repository pattern, CWE sanitization, zero docker dependencies for unit/e2e tests).
+2. **Engineering Invariant:** Non-negotiable architectural constraints (e.g. single atomic database transactions, deep modules with direct Drizzle queries (no global repository facade, epic #176), CWE sanitization, zero docker dependencies for unit/e2e tests via the shared in-memory PGLite harness (#177)).
 3. **Constitution & Bad Shape Rule:** Hard architectural red lines defined in `PLAN.md` (e.g. no database-level foreign key on `tickets.customer_id`, strictly stub-only `customers`, no premature CRM fields).
 
 ---
@@ -57,9 +57,9 @@ Distinguish three categories:
    - `ticket_status_history` (audit trail for all status transitions)
    - `ticket_photos` (normalized completion photo records)
    - Database migration generated via `drizzle-kit generate`.
-3. **5-Layer LMS Repository Layer**:
-   - `CustomersRepository`, `TicketsRepository`, `TicketPhotosRepository` extending `BaseRepository`.
-   - Registered into `RepositoryService` facade and test mocks.
+3. **Direct-Drizzle Persistence (epic #176)**:
+   - `CustomersService` and `TicketsService` (photos and status history included) own their Drizzle queries directly. Do NOT create repository classes, extend `BaseRepository`, or register anything in `RepositoryService` (all being deleted in #189).
+   - Customer existence checks go through `CustomersService`; photo counts are a `TicketsService` method taking the caller `tx`.
 4. **Tickets Core Service & Controller (`apps/api/src/modules/tickets/`)**:
    - Ticket CRUD, multi-criteria pagination, filtering by `status`, `type`, `priority`, `assignedTechnicianId`, `customerId`, and date ranges.
    - Strict operational lifecycle state machine transitions (`PENDING` $\to$ `ASSIGNED` $\to$ `IN_PROGRESS` $\to$ `COMPLETED` / `CANCELLED`).
@@ -385,7 +385,7 @@ Customer feedback is collected post-completion by customer service:
 ## 9. RBAC & Route Matrix
 
 Base Route: `/tickets`  
-Guards: `JwtAuthGuard`, `RolesGuard`
+Guards: global `APP_GUARD` JWT authentication (#178, no per-controller auth guard, no `@Public()`); declare RBAC once per route with `@Roles(...)`
 
 | Method | Path                       | Description                                                                           | Allowed Roles               | Success Code  | Error Codes                       |
 | :----- | :------------------------- | :------------------------------------------------------------------------------------ | :-------------------------- | :------------ | :-------------------------------- |
@@ -404,52 +404,23 @@ _Note for `TECHNICIAN`: `GET /tickets` automatically scopes results to tickets w
 
 ---
 
-## 10. The 5-Layer LMS Architecture Blueprint
+## 10. Module Architecture Blueprint (post epic #176)
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                      TicketsController                      │
-│  - REST routing (/tickets/*)                                │
-│  - RolesGuard RBAC (ADMIN, CS, TECHNICIAN)                  │
-│  - Swagger OpenAPI decorators                               │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                       TicketsService                        │
-│  - Whitelist state machine transitions                      │
-│  - Centralized photo completion guard                       │
-│  - Transactional closure with RoutersService & IpService    │
-│  - Injects ONLY RepositoryService (+ Storage/Routers/Ip)    │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Injects single facade:
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                 RepositoryService (Facade)                  │
-│  - Central facade: this.repo.tickets, this.repo.customers   │
-│  - Atomic transactions: this.repo.transaction(tx => ...)    │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Delegates to:
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                      TicketsRepository                      │
-│  - Pure Drizzle ORM queries on tickets, history, & photos   │
-│  - Multi-field filtering (status, technician, customer)     │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Extends:
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│   BaseRepository<Ticket, NewTicket, typeof tickets>         │
-│  - Generic CRUD: findAll, findById, create, deleteById,     │
-│    deleteAll (subclasses implement tx-aware update methods) │
-└──────────────────────────────┬──────────────────────────────┘
-                               │ Injects:
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  @Inject(DRIZZLE) db                        │
-│  - NodePgDatabase<typeof schema> (PostgreSQL Pool)          │
-└─────────────────────────────────────────────────────────────┘
+TicketsController   REST routing (/tickets/*), @Roles RBAC, @nestjs/swagger decorators
+        |           (JWT auth is global via APP_GUARD)
+        v
+TicketsService      whitelist state machine, centralized photo guard,
+                    direct Drizzle queries on tickets / history / photos,
+                    db.transaction(tx => ...) for close,
+                    collaborators: CustomersService, StorageService,
+                    RoutersService.transition(..., tx), IpService (..., tx)
+        |
+        v
+@Inject(DRIZZLE) db   NodePgDatabase<typeof schema> (PGLite in tests)
 ```
+
+Rules: no `RepositoryService` facade, no `BaseRepository`, no hard deletes. Technician validation on assign/reassign uses the canonical People `Eligible technician` predicate (#182). `RoutersService` and `IpService` are consumed through their migrated direct-Drizzle seams (#187, #188) and keep the caller-owned `tx` contract.
 
 ---
 
@@ -467,7 +438,7 @@ Every module in M3a must provide both unit and end-to-end integration tests conf
 2. **Integration (E2E) Test Suite (`test/tickets.e2e-spec.ts`)**:
    - RBAC enforcement (Technicians cannot cancel, CS cannot complete, unauthorized roles return 403).
    - End-to-end workflow: `Create (CS)` $\to$ `Assign (CS)` $\to$ `Start (Tech)` $\to$ `Upload Photo (Tech)` $\to$ `Complete (Tech)` $\to$ `Rate (CS)`.
-   - In-memory mock stores with zero external container requirements.
+   - Run against the shared in-memory PGLite harness (#177) with real Drizzle migrations; stub only Storage, Redis/sessions and BullMQ enqueue. No Drizzle query-chain mocks or in-memory fake stores. Zero Docker requirement.
 
 ---
 

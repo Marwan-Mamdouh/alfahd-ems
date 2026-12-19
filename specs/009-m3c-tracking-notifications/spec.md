@@ -11,7 +11,7 @@
 ## Clarifications
 
 ### Session 2026-12-11
-- Q: How is check-in gating checked without overloading Postgres on every ping? → A: `AttendanceService.isCheckedIn(userId)` backed by a Redis key (`ClockService` + `APP_TIMEZONE`) updated/invalidated on `checkIn()`, `checkOut()`, and `override()`.
+- Q: How is check-in gating checked without overloading Postgres on every ping? → A: `AttendanceService.isCheckedIn(userId)` is a direct indexed Postgres lookup on `(user_id, work_date)` with `check_out_at IS NULL` (`ClockService` + `APP_TIMEZONE` for `workDate`). No Redis cache: at <100 users/day the read costs a few indexed lookups per second and avoids midnight-TTL/invalidation drift (ADR 0002, epic #176 / #183).
 - Q: How is online/offline status computed? → A: `isOnline = isCheckedIn && (now - lastUpdatedAt) <= GPS_OFFLINE_THRESHOLD_SEC` (default `180`s). Mobile client emits every `GPS_PING_INTERVAL_SEC` (provisional `30`s per OI-10).
 - Q: How do local dev and CI run without Firebase credentials? → A: `PUSH_PROVIDER=fcm|noop` (`noop` allowed in dev/test; `fcm` + `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` required when `PUSH_PROVIDER=fcm` or `NODE_ENV=production`).
 - Q: How does `ticket_routes` retention align with Constitution Principle IV? → A: Constitution v2.3.0 adds an explicit telemetry retention exception allowing scheduled BullMQ `DELETE` on `ticket_routes` older than `GPS_RETENTION_DAYS` (provisional `365`d / 1 year per OI-12).
@@ -22,7 +22,7 @@
 
 ### User Story 1 - Authenticated Socket.io Gateway & Check-In Gated GPS Ingestion (Priority: P1)
 
-As a checked-in field technician, my device sends periodic GPS pings over an authenticated Socket.io connection using the Redis adapter so live positions and per-ticket routes are recorded securely across API instances.
+As a checked-in field technician, my device sends periodic GPS pings over an authenticated Socket.io connection so live positions and per-ticket routes are recorded securely. The gateway is single-node by default (ADR 0002); `@socket.io/redis-adapter` is an opt-in config path only when running more than one API replica (which also requires sticky sessions at the load balancer).
 
 **Why this priority**: P1 foundational realtime backbone required for live dispatch visibility, route history, and M3b intraday scoring.
 
@@ -69,7 +69,7 @@ As a Technician, my Android device registers its FCM token idempotently so I rec
 
 ### Edge Cases
 
-- An admin calls `AttendanceService.override()` to set `checkOutAt` or shift `workDate` for today: Redis check-in cache is invalidated/updated immediately so subsequent pings return `NOT_CHECKED_IN`.
+- An admin calls `AttendanceService.override()` to set `checkOutAt` or shift `workDate` for today: the change is visible immediately because `isCheckedIn` reads `attendance_records` directly, so subsequent pings return `NOT_CHECKED_IN` with no cache to invalidate.
 - `location:ping` carries out-of-range `lat`/`lng` or missing credentials: socket rejects/disconnects without database writes.
 - FCM multicast returns partial failures (`messaging/registration-token-not-registered` or `messaging/invalid-registration-token`): only failed tokens are deactivated (`isActive = false`), while valid deliveries succeed.
 
@@ -79,7 +79,7 @@ As a Technician, my Android device registers its FCM token idempotently so I rec
 
 ### Functional Requirements
 
-- **FR-001**: System MUST authenticate `/tracking` Socket.io handshakes via JWT, derive `technicianId` solely from `socket.data.user.userId`, use `@socket.io/redis-adapter`, and gate `location:ping` via Redis-cached `AttendanceService.isCheckedIn()` (invalidated by `checkIn`, `checkOut`, and `override`).
+- **FR-001**: System MUST authenticate `/tracking` Socket.io handshakes via JWT, derive `technicianId` solely from `socket.data.user.userId`, run single-node by default (`@socket.io/redis-adapter` opt-in via config for >1 API replica only), and gate `location:ping` via `AttendanceService.isCheckedIn()` (direct indexed Postgres lookup; no Redis cache).
 - **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=365`, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md).
 - **FR-003**: System MUST provide idempotent `POST /notifications/device-tokens` upsert, soft-deactivate `DELETE /notifications/device-tokens/:deviceId`, and BullMQ `notifications` worker (`PUSH_PROVIDER=fcm|noop`, chunked at `<= 500`, string `data` values) per [push-payload.md](../../docs/contracts/push-payload.md).
 
@@ -94,14 +94,14 @@ As a Technician, my Android device registers its FCM token idempotently so I rec
 ### Measurable Outcomes
 
 - **SC-001**: 100% of unauthenticated handshakes and non-checked-in `location:ping` events are rejected with zero rows written to `technician_locations` or `ticket_routes`.
-- **SC-002**: Multi-instance Socket.io broadcasts and >500-token FCM batching execute cleanly in automated unit/integration tests without external Redis/Firebase services required in CI.
+- **SC-002**: Single-node Socket.io broadcasts, the adapter-selection default (no Redis adapter unless the opt-in flag is set) and >500-token FCM batching execute cleanly in automated tests on the PGLite harness (#177) without external Redis/Firebase services required in CI.
 
 ---
 
 ## Bad Shape — Reject If
 
 - `technicianId` trusted from WebSocket payload instead of JWT handshake identity.
-- Socket.io configured without `@socket.io/redis-adapter`.
+- `@socket.io/redis-adapter` made mandatory or enabled by default on a single node, or a Redis check-in cache reintroduced (ADR 0002).
 - GPS pings persisted when the technician is not actively checked in.
 - Unbounded `ticket_routes` growth with no retention cleanup scheduler.
 - Duplicate `device_tokens` rows per `(userId, deviceId)`, or bulk pushes sent synchronously on the HTTP thread.
