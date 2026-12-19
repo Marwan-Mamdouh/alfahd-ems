@@ -43,7 +43,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   );
   const inventory = new InventoryService(db, users);
   const productsService = new ProductsService(db);
-  const routers = new RoutersService(repo, {} as never);
+  const routers = new RoutersService(db, inventory, users, {} as never);
   const ips = new IpService(repo);
   const warehouses = new WarehousesService(db, users);
   const warehouseId = randomUUID();
