@@ -19,6 +19,7 @@ import { WarehousesModule } from './modules/warehouses/warehouses.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { RoutersModule } from './modules/routers/routers.module.js';
 import { IpModule } from './modules/ip-management/ip.module.js';
+import { DispatchModule } from './modules/dispatch/dispatch.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
@@ -41,6 +42,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     InventoryModule,
     RoutersModule,
     IpModule,
+    DispatchModule,
     EmailModule,
     RedisModule,
     StorageModule,
