@@ -4,10 +4,8 @@ import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from '../auth/auth.module.js';
 import { AttendanceController } from './attendance.controller.js';
 import { AttendanceService } from './attendance.service.js';
-import { AttendanceReportWorker } from './attendance.worker.js';
+import { AttendanceReportService } from './attendance-report.service.js';
 import { ClockService } from '../common/services/clock.service.js';
-
-const workerProviders = process.env.NODE_ENV === 'test' ? [] : [AttendanceReportWorker];
 
 @Module({
   imports: [
@@ -18,7 +16,7 @@ const workerProviders = process.env.NODE_ENV === 'test' ? [] : [AttendanceReport
     }),
   ],
   controllers: [AttendanceController],
-  providers: [AttendanceService, ClockService, ...workerProviders],
-  exports: [AttendanceService, ClockService],
+  providers: [AttendanceService, AttendanceReportService, ClockService],
+  exports: [AttendanceService, AttendanceReportService, ClockService],
 })
 export class AttendanceModule {}

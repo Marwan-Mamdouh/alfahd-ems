@@ -1,7 +1,8 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Job } from 'bullmq';
+import { Job, UnrecoverableError } from 'bullmq';
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import type { IpImportResultDto } from '@alfahd/types';
+import { closeWorkerSafely } from '../../jobs/worker-providers.js';
 import { IpService } from './ip.service.js';
 
 export interface IpImportJobData {
@@ -20,14 +21,12 @@ export class IpImportWorker extends WorkerHost implements OnApplicationShutdown 
   }
 
   async onApplicationShutdown(): Promise<void> {
-    if (this.worker) {
-      await this.worker.close(true);
-    }
+    await closeWorkerSafely(this);
   }
 
   async process(job: Job<IpImportJobData>): Promise<IpImportResultDto> {
     if (job.data.type !== 'IP_CSV_IMPORT') {
-      throw new Error(`Unsupported import job type: ${job.data.type}`);
+      throw new UnrecoverableError(`Unsupported import job type: ${String(job.data?.type)}`);
     }
 
     this.logger.log(`Starting IP CSV import job ${job.id}`);

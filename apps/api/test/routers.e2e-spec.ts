@@ -23,7 +23,9 @@ import {
 import { envelopeData } from './utils/supertest.util.js';
 import { StorageService } from '../src/storage/storage.interface.js';
 import { FakeStorageService } from '../src/storage/fake-storage.service.js';
-import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
+import { AttendanceReportService } from '../src/attendance/attendance-report.service.js';
+import { ReportsWorker } from '../src/jobs/reports.worker.js';
+import { RouterInventoryReportService } from '../src/modules/routers/router-inventory-report.service.js';
 import { DRIZZLE, DRIZZLE_POOL, type Db } from '../src/database/database.module.js';
 import * as schema from '../src/database/schema/index.js';
 import type { Router } from '../src/database/schema/index.js';
@@ -51,7 +53,8 @@ describe('Routers (e2e)', () => {
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 
   const fakeStorage = new FakeStorageService();
-  let latestReportJobResult: Record<string, unknown> | null = null;
+  let latestReportJobResult: { downloadUrl: string; totalRows: number; completedAt: string } | null =
+    null;
 
   const mockReportsQueue = {
     add: vi.fn(async (_name: string, data: unknown) => ({
@@ -383,7 +386,10 @@ describe('Routers (e2e)', () => {
     });
 
     it('verifies generated Excel report bytes through FakeStorageService', async () => {
-      const worker = new AttendanceReportWorker(db, fakeStorage);
+      const worker = new ReportsWorker(
+        new AttendanceReportService(db, fakeStorage),
+        new RouterInventoryReportService(db, fakeStorage),
+      );
       const jobResult = await worker.process({
         data: {
           type: 'ROUTER_INVENTORY_REPORT',

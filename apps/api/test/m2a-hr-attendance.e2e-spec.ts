@@ -7,7 +7,9 @@ import ExcelJS from 'exceljs';
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { getQueueToken } from '@nestjs/bullmq';
 import { AppModule } from '../src/app.module.js';
-import { AttendanceReportWorker } from '../src/attendance/attendance.worker.js';
+import { AttendanceReportService } from '../src/attendance/attendance-report.service.js';
+import { ReportsWorker } from '../src/jobs/reports.worker.js';
+import { RouterInventoryReportService } from '../src/modules/routers/router-inventory-report.service.js';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
 import { DRIZZLE } from '../src/database/database.module.js';
@@ -1034,7 +1036,10 @@ describe('Milestone M2a — HR & Attendance (e2e)', () => {
         .expect(202);
 
       const enqueuedPayload = reportsQueueAddSpy.mock.calls.at(-1)?.[1];
-      const worker = new AttendanceReportWorker(workerDbStub as never, fakeStorage);
+      const worker = new ReportsWorker(
+        new AttendanceReportService(workerDbStub as never, fakeStorage),
+        new RouterInventoryReportService(workerDbStub as never, fakeStorage),
+      );
       const result = await worker.process({ data: enqueuedPayload } as never);
 
       const publicId = result.downloadUrl.replace('https://fake-storage.local/', '');

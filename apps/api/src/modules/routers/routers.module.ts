@@ -4,6 +4,7 @@ import { InventoryModule } from '../inventory/inventory.module.js';
 import { UsersModule } from '../../users/users.module.js';
 import { RoutersController } from './routers.controller.js';
 import { RoutersService } from './routers.service.js';
+import { RouterInventoryReportService } from './router-inventory-report.service.js';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { RoutersService } from './routers.service.js';
     UsersModule,
   ],
   controllers: [RoutersController],
-  providers: [RoutersService],
-  exports: [RoutersService],
+  providers: [RoutersService, RouterInventoryReportService],
+  exports: [RoutersService, RouterInventoryReportService],
 })
 export class RoutersModule {}
