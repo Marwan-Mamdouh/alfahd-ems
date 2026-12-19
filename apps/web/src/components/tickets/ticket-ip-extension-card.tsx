@@ -1,0 +1,109 @@
+"use client";
+
+import { Network, Router as RouterIcon } from "lucide-react";
+import { IpStatus, TicketStatus, TicketType } from "@alfahd/types";
+import {
+  IpArchivedStatusBadge,
+  IpOperationalStatusBadge,
+} from "@/components/ip-addresses/ip-status-badge";
+import type { TicketIpSummary, TicketRouterSummary } from "@/phase3-proposal/contracts";
+
+export interface TicketIpExtensionCardProps {
+  ticketType: TicketType;
+  ticketStatus: TicketStatus;
+  assignedRouter: TicketRouterSummary | null;
+  assignedIp: TicketIpSummary | null;
+}
+
+/**
+ * Phase 3 IP & Hardware Extension Card inside Ticket Detail.
+ * Reuses Phase 2 `IpOperationalStatusBadge` & `IpArchivedStatusBadge` without
+ * duplicating `/ip-management` CRUD.
+ */
+export function TicketIpExtensionCard({
+  ticketType,
+  ticketStatus,
+  assignedRouter,
+  assignedIp,
+}: TicketIpExtensionCardProps) {
+  const isInstall = ticketType === TicketType.INSTALLATION;
+  const isCompleted = ticketStatus === TicketStatus.COMPLETED;
+
+  return (
+    <div
+      className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4"
+      data-testid="ticket-ip-extension-card"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Network className="size-4 text-teal-600" aria-hidden="true" />
+          <h3 className="text-sm font-bold text-foreground">
+            الأصول المرتبطة وامتداد عناوين IP (M2b ↔ M3a)
+          </h3>
+        </div>
+        {isInstall && (
+          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
+            {isCompleted ? "تم الترحيل الذري عند الإغلاق" : "يُربط تلقائياً عند الإغلاق"}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {/* Router Assignment Summary */}
+        <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <RouterIcon className="size-3.5" aria-hidden="true" />
+            <span>جهاز الراوتر المخصّص</span>
+          </div>
+          {assignedRouter ? (
+            <>
+              <p className="font-mono text-sm font-bold text-foreground" dir="ltr">
+                {assignedRouter.serialNumber}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {assignedRouter.productName} • الحالة: {assignedRouter.status}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              لم يتم ربط جهاز راوتر بالتذكرة حتى الآن.
+            </p>
+          )}
+        </div>
+
+        {/* IP Address Summary (Reusing Phase 2 Badges) */}
+        <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Network className="size-3.5" aria-hidden="true" />
+            <span>عنوان IPv4 المرتبط</span>
+          </div>
+          {assignedIp ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-sm font-bold text-foreground" dir="ltr">
+                  {assignedIp.address}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <IpOperationalStatusBadge status={assignedIp.status} />
+                  <IpArchivedStatusBadge isArchived={assignedIp.isArchived} />
+                </div>
+              </div>
+              {assignedIp.notes && (
+                <p className="text-[11px] text-muted-foreground">{assignedIp.notes}</p>
+              )}
+              {isInstall && assignedIp.status === IpStatus.FREE && !isCompleted && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  مقترح مبدئي: يتحول إلى RESERVED مع سجل RESERVE عند إتمام التركيب.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              لا يوجد عنوان IPv4 مرتبط بهذه التذكرة حالياً.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
