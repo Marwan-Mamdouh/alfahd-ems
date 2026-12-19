@@ -1,7 +1,7 @@
 import { Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { alias } from 'drizzle-orm/pg-core';
-import { eq, and, desc, count, sql, type SQL } from 'drizzle-orm';
+import { eq, and, desc, count, type SQL } from 'drizzle-orm';
 import * as schema from '../../../database/schema/index.js';
 import {
   warehouseInventory,
@@ -12,9 +12,9 @@ import {
 } from '../../../database/schema/index.js';
 import { DRIZZLE } from '../../../database/database.module.js';
 import { BaseRepository } from './base.repository.js';
+import { applyStockDelta, insufficientStockMessage } from '../../inventory/stock-delta.js';
 
-export const insufficientStockMessage = (available: number, requested: number): string =>
-  `Insufficient stock in warehouse: available ${available}, requested ${requested}`;
+export { insufficientStockMessage };
 
 export interface QueryInventoryParams {
   warehouseId?: string;
@@ -231,102 +231,10 @@ export class InventoryRepository extends BaseRepository<
     delta: number,
     tx?: NodePgDatabase<typeof schema>,
   ): Promise<{ inventory: WarehouseInventory | null; movement: StockMovement }> {
-    const run = async (client: NodePgDatabase<typeof schema>) => {
-      // Lock warehouse row to serialize with deactivation and validate active status
-      const [wh] = await client
-        .select({ id: schema.warehouses.id, isActive: schema.warehouses.isActive })
-        .from(schema.warehouses)
-        .where(eq(schema.warehouses.id, movement.warehouseId))
-        .for('update')
-        .limit(1);
-
-      if (!wh) {
-        throw new NotFoundException(`Warehouse with ID "${movement.warehouseId}" was not found`);
-      }
-      if (!wh.isActive) {
-        throw new BadRequestException(
-          'Cannot perform inventory operations on a deactivated warehouse',
-        );
-      }
-
-      let inventory: WarehouseInventory | null;
-
-      if (delta < 0) {
-        // Outbound movement: lock inventory row and strictly enforce sufficient stock
-        const [existing] = await client
-          .select()
-          .from(schema.warehouseInventory)
-          .where(
-            and(
-              eq(schema.warehouseInventory.warehouseId, movement.warehouseId),
-              eq(schema.warehouseInventory.productId, movement.productId),
-            ),
-          )
-          .for('update')
-          .limit(1);
-
-        const currentQty = existing?.quantity ?? 0;
-        if (!existing || currentQty + delta < 0) {
-          throw new BadRequestException(insufficientStockMessage(currentQty, Math.abs(delta)));
-        }
-
-        const [updated] = await client
-          .update(schema.warehouseInventory)
-          .set({
-            quantity: sql`${schema.warehouseInventory.quantity} + ${delta}`,
-            updatedAt: new Date(),
-          })
-          .where(eq(schema.warehouseInventory.id, existing.id))
-          .returning();
-
-        inventory = updated;
-      } else if (delta > 0) {
-        // Inbound movement: atomic upsert with relative delta
-        const [upserted] = await client
-          .insert(schema.warehouseInventory)
-          .values({
-            warehouseId: movement.warehouseId,
-            productId: movement.productId,
-            quantity: delta,
-          })
-          .onConflictDoUpdate({
-            target: [schema.warehouseInventory.warehouseId, schema.warehouseInventory.productId],
-            set: {
-              quantity: sql`${schema.warehouseInventory.quantity} + ${delta}`,
-              updatedAt: new Date(),
-            },
-          })
-          .returning();
-
-        inventory = upserted;
-      } else {
-        // Delta 0: keep current inventory
-        const [existing] = await client
-          .select()
-          .from(schema.warehouseInventory)
-          .where(
-            and(
-              eq(schema.warehouseInventory.warehouseId, movement.warehouseId),
-              eq(schema.warehouseInventory.productId, movement.productId),
-            ),
-          )
-          .limit(1);
-
-        inventory = existing ?? null;
-      }
-
-      const [createdMovement] = await client
-        .insert(schema.stockMovements)
-        .values(movement)
-        .returning();
-
-      return { inventory, movement: createdMovement };
-    };
-
     if (tx) {
-      return run(tx);
+      return applyStockDelta(movement, delta, tx);
     }
-    return this.db.transaction(run);
+    return this.db.transaction((client) => applyStockDelta(movement, delta, client));
   }
 
   async executeTransferInTransaction(
