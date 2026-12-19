@@ -3,13 +3,15 @@ import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Role, type TicketDto } from '@alfahd/types';
+import { Role, type AllocateTicketIpResponseDto, type TicketDto } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { RepositoryService } from '../src/modules/repository/repository.service.js';
 import { NotificationsService } from '../src/notifications/notifications.service.js';
 import type {
   Customer,
+  IpAddress,
+  IpHistory,
   NewTicket,
   Ticket,
   TicketStatusHistory,
@@ -30,6 +32,8 @@ describe('Tickets (e2e)', () => {
 
   let ticketStore: Ticket[] = [];
   let historyStore: TicketStatusHistory[] = [];
+  let ipStore: IpAddress[] = [];
+  let ipHistoryStore: IpHistory[] = [];
   const enqueuePushSpy = vi.fn(async () => undefined);
 
   const mockCustomer: Customer = {
@@ -142,6 +146,33 @@ describe('Tickets (e2e)', () => {
       findPhotosByTicketId: async () => [],
       supersedeOpenSuggestionsForTicket: async () => undefined,
     },
+    ip: {
+      findById: async (id: string) => ipStore.find((ip) => ip.id === id) ?? null,
+      findByIdForUpdate: async (id: string) => ipStore.find((ip) => ip.id === id) ?? null,
+      findNextFreeForUpdateSkipLocked: async () =>
+        ipStore
+          .filter((ip) => ip.status === 'FREE' && !ip.isArchived)
+          .sort((a, b) => a.address.localeCompare(b.address))[0] ?? null,
+      updateIp: async (id: string, data: Partial<IpAddress>) => {
+        const idx = ipStore.findIndex((ip) => ip.id === id);
+        if (idx === -1) return undefined;
+        ipStore[idx] = {
+          ...ipStore[idx],
+          ...data,
+          updatedAt: new Date('2026-12-19T12:00:00.000Z'),
+        };
+        return ipStore[idx];
+      },
+      createHistory: async (data: Omit<IpHistory, 'id' | 'createdAt'>) => {
+        const row: IpHistory = {
+          id: randomUUID(),
+          ...data,
+          createdAt: new Date('2026-12-19T12:00:00.000Z'),
+        };
+        ipHistoryStore.push(row);
+        return row;
+      },
+    },
   };
 
   beforeAll(async () => {
@@ -158,6 +189,29 @@ describe('Tickets (e2e)', () => {
   beforeEach(() => {
     ticketStore = [];
     historyStore = [];
+    ipStore = [
+      {
+        id: '55555555-5555-4555-8555-555555555555',
+        address: '10.0.0.10',
+        status: 'FREE',
+        isArchived: true,
+        customerId: null,
+        notes: 'Archived should be skipped',
+        createdAt: new Date('2026-12-19T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-19T00:00:00.000Z'),
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        address: '10.0.0.20',
+        status: 'FREE',
+        isArchived: false,
+        customerId: null,
+        notes: null,
+        createdAt: new Date('2026-12-19T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-19T00:00:00.000Z'),
+      },
+    ];
+    ipHistoryStore = [];
     enqueuePushSpy.mockClear();
   });
 
@@ -366,5 +420,64 @@ describe('Tickets (e2e)', () => {
       .send({ notes: 'Fixed signal' })
       .expect(200);
     expect(envelopeData<TicketDto>(completeRes).status).toBe('COMPLETED');
+  });
+
+  it('allocates IP idempotently, skips archived IPs, enforces TECHNICIAN-only, and auto-releases on cancel (A4)', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install IP' })
+      .expect(201);
+    const ticket = envelopeData<TicketDto>(createRes);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+
+    // CS cannot allocate IP (TECHNICIAN only)
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/allocate-ip`)
+      .set(csHeader)
+      .expect(403);
+
+    // First call allocates non-archived 10.0.0.20 (skips archived 10.0.0.10)
+    const firstRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+    const first = envelopeData<AllocateTicketIpResponseDto>(firstRes);
+    expect(first.alreadyAllocated).toBe(false);
+    expect(first.ipAddress.address).toBe('10.0.0.20');
+    expect(first.ipAddress.status).toBe('RESERVED');
+
+    // Second call is idempotent
+    const secondRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+    const second = envelopeData<AllocateTicketIpResponseDto>(secondRes);
+    expect(second.alreadyAllocated).toBe(true);
+    expect(second.ipAddress.id).toBe(first.ipAddress.id);
+    expect(ipHistoryStore.filter((h) => h.action === 'RESERVE')).toHaveLength(1);
+
+    // Cancel auto-releases the IP back to FREE and logs RELEASE
+    const cancelRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/cancel`)
+      .set(csHeader)
+      .send({ reason: 'Customer cancelled' })
+      .expect(200);
+    expect(envelopeData<TicketDto>(cancelRes).assignedIpId).toBeNull();
+    expect(ipStore.find((ip) => ip.id === first.ipAddress.id)?.status).toBe('FREE');
+    expect(ipHistoryStore.filter((h) => h.action === 'RELEASE')).toHaveLength(1);
   });
 });

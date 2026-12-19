@@ -71,6 +71,8 @@ export const routes = {
     completeById: (id: string) => `tickets/${id}/complete`,
     cancel: ':id/cancel',
     cancelById: (id: string) => `tickets/${id}/cancel`,
+    allocateIp: ':id/allocate-ip',
+    allocateIpById: (id: string) => `tickets/${id}/allocate-ip`,
   },
   inventory: {
     root: 'inventory',

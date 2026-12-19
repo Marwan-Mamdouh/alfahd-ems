@@ -10,6 +10,7 @@ import { Role } from '@alfahd/types';
 import type { Customer, Ticket, User } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import type { NotificationsService } from '../../notifications/notifications.service.js';
+import type { IpService } from '../ip-management/ip.service.js';
 import type { RepositoryService } from '../repository/repository.service.js';
 import {
   TicketsService,
@@ -118,8 +119,16 @@ describe('TicketsService', () => {
     findPhotosByTicketId: vi.fn(),
     supersedeOpenSuggestionsForTicket: vi.fn(),
   };
+  const ipRepo = {
+    findById: vi.fn(),
+  };
   const notifications = {
     enqueuePush: vi.fn(),
+  };
+  const ipService = {
+    allocateForTicket: vi.fn(),
+    bindCustomer: vi.fn(),
+    releaseInTx: vi.fn(),
   };
 
   let service: TicketsService;
@@ -132,8 +141,10 @@ describe('TicketsService', () => {
         customers: customersRepo,
         users: usersRepo,
         tickets: ticketsRepo,
+        ip: ipRepo,
       } as unknown as RepositoryService,
       notifications as unknown as NotificationsService,
+      ipService as unknown as IpService,
     );
   });
 
@@ -308,6 +319,127 @@ describe('TicketsService', () => {
 
       await expect(service.cancel('t-1', { reason: 'too late' }, CS_USER)).rejects.toThrow(
         BadRequestException,
+      );
+    });
+  });
+
+  describe('allocateIp & cancel auto-release (A4)', () => {
+    const ipRow = {
+      id: 'ip-11111111-1111-4111-8111-111111111111',
+      address: '10.0.0.1',
+      status: 'RESERVED' as const,
+      isArchived: false,
+      customerId: null,
+      notes: null,
+      createdAt: new Date('2026-12-19T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-19T00:00:00.000Z'),
+    };
+
+    it('allocates a FREE IP on first call and stores assignedIpId', async () => {
+      const ticket = makeTicket({
+        type: 'INSTALLATION',
+        status: 'IN_PROGRESS',
+        assignedTechnicianId: TECH_1.userId,
+        assignedIpId: null,
+      });
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(ticket);
+      ipService.allocateForTicket.mockResolvedValue({
+        ticketId: ticket.id,
+        ipAddress: {
+          ...ipRow,
+          createdAt: ipRow.createdAt.toISOString(),
+          updatedAt: ipRow.updatedAt.toISOString(),
+        },
+        alreadyAllocated: false,
+      });
+
+      const res = await service.allocateIp(ticket.id, TECH_1);
+      expect(res.alreadyAllocated).toBe(false);
+      expect(res.ipAddress.address).toBe('10.0.0.1');
+      expect(ticketsRepo.updateTicket).toHaveBeenCalledWith(
+        ticket.id,
+        { assignedIpId: ipRow.id },
+        expect.anything(),
+      );
+    });
+
+    it('returns existing allocation idempotently without consuming another IP', async () => {
+      const ticket = makeTicket({
+        type: 'INSTALLATION',
+        status: 'IN_PROGRESS',
+        assignedTechnicianId: TECH_1.userId,
+        assignedIpId: ipRow.id,
+      });
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(ticket);
+      ipRepo.findById.mockResolvedValue(ipRow);
+
+      const res = await service.allocateIp(ticket.id, TECH_1);
+      expect(res.alreadyAllocated).toBe(true);
+      expect(res.ipAddress.id).toBe(ipRow.id);
+      expect(ipService.allocateForTicket).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-INSTALLATION ticket with TICKET_TYPE_NOT_ELIGIBLE', async () => {
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(
+        makeTicket({
+          type: 'MAINTENANCE',
+          status: 'IN_PROGRESS',
+          assignedTechnicianId: TECH_1.userId,
+        }),
+      );
+
+      await expect(service.allocateIp('t-1', TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TICKET_TYPE_NOT_ELIGIBLE' }),
+      });
+    });
+
+    it('rejects non-IN_PROGRESS ticket with TICKET_NOT_IN_PROGRESS', async () => {
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(
+        makeTicket({
+          type: 'INSTALLATION',
+          status: 'ASSIGNED',
+          assignedTechnicianId: TECH_1.userId,
+        }),
+      );
+
+      await expect(service.allocateIp('t-1', TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TICKET_NOT_IN_PROGRESS' }),
+      });
+    });
+
+    it('rejects wrong technician with ForbiddenException', async () => {
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(
+        makeTicket({
+          type: 'INSTALLATION',
+          status: 'IN_PROGRESS',
+          assignedTechnicianId: TECH_2.userId,
+        }),
+      );
+
+      await expect(service.allocateIp('t-1', TECH_1)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('auto-releases reserved IP and clears assignedIpId on cancel', async () => {
+      const ticket = makeTicket({ status: 'IN_PROGRESS', assignedIpId: ipRow.id });
+      ticketsRepo.findByIdForUpdate.mockResolvedValue(ticket);
+      ticketsRepo.updateTicket.mockResolvedValue({
+        ...ticket,
+        status: 'CANCELLED',
+        assignedIpId: null,
+      });
+
+      await service.cancel(ticket.id, { reason: 'Customer cancelled' }, CS_USER);
+
+      expect(ipService.releaseInTx).toHaveBeenCalledWith(
+        ipRow.id,
+        CS_USER.userId,
+        expect.stringContaining(ticket.ticketNumber),
+        expect.anything(),
+      );
+      expect(ticketsRepo.updateTicket).toHaveBeenCalledWith(
+        ticket.id,
+        expect.objectContaining({ status: 'CANCELLED', assignedIpId: null }),
+        expect.anything(),
       );
     });
   });

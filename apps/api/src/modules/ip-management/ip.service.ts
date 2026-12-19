@@ -6,7 +6,6 @@ import {
   Logger,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -540,31 +539,105 @@ export class IpService {
     return this.processImportJob(csvContent, actorId, randomUUID());
   }
 
+  /** Allocates the next non-archived FREE IP (`FREE -> RESERVED`) inside the caller-owned transaction. */
   async allocateForTicket(
-    _ticketId: string,
-    _ticketNumber: string,
-    _actorId: string,
-    _tx: NodePgDatabase<typeof schema>,
+    ticketId: string,
+    ticketNumber: string,
+    actorId: string,
+    tx: NodePgDatabase<typeof schema>,
   ): Promise<AllocateTicketIpResponseDto> {
-    // TODO(WS-C): Implement atomic FREE -> RESERVED allocation per docs/contracts/allocate-ip.md §2-§3
-    throw new ServiceUnavailableException({
-      code: 'contract-pending',
-      message: 'IpService.allocateForTicket is not yet implemented (pending WS-C)',
-    });
+    const candidate = await this.repo.ip.findNextFreeForUpdateSkipLocked(tx);
+    if (!candidate) {
+      throw new ConflictException({
+        code: 'IP_POOL_EXHAUSTED',
+        message: 'No FREE non-archived IP addresses available',
+      });
+    }
+
+    const updated = await this.repo.ip.updateIp(candidate.id, { status: 'RESERVED' }, tx);
+    if (!updated) {
+      throw new ConflictException({
+        code: 'IP_POOL_EXHAUSTED',
+        message: 'Selected IP address could not be reserved',
+      });
+    }
+
+    await this.repo.ip.createHistory(
+      {
+        ipId: updated.id,
+        fromStatus: 'FREE',
+        toStatus: 'RESERVED',
+        action: 'RESERVE',
+        actorId,
+        reason: `Allocated to ticket ${ticketNumber}`,
+      },
+      tx,
+    );
+
+    return {
+      ticketId,
+      ipAddress: this.mapToDto(updated),
+      alreadyAllocated: false,
+    };
   }
 
+  /** Binds a customer UUID onto a RESERVED IP inside the caller-owned transaction (used at install close in A5). */
   async bindCustomer(
-    _ipId: string,
-    _customerId: string,
-    _ticketNumber: string,
-    _actorId: string,
-    _tx: NodePgDatabase<typeof schema>,
+    ipId: string,
+    customerId: string,
+    ticketNumber: string,
+    actorId: string,
+    tx: NodePgDatabase<typeof schema>,
   ): Promise<IpAddressDto> {
-    // TODO(WS-C): Implement customer binding on ticket close per docs/contracts/allocate-ip.md §3
-    throw new ServiceUnavailableException({
-      code: 'contract-pending',
-      message: 'IpService.bindCustomer is not yet implemented (pending WS-C)',
-    });
+    const existing = await this.repo.ip.findByIdForUpdate(ipId, tx);
+    if (!existing) {
+      throw new NotFoundException(`IP address ${ipId} not found`);
+    }
+
+    const updated = await this.repo.ip.updateIp(existing.id, { customerId }, tx);
+    if (!updated) {
+      throw new NotFoundException(`IP address ${ipId} not found`);
+    }
+
+    await this.repo.ip.createHistory(
+      {
+        ipId: updated.id,
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        action: 'UPDATE_METADATA',
+        actorId,
+        reason: `Bound customer ${customerId} on ticket ${ticketNumber}`,
+      },
+      tx,
+    );
+
+    return this.mapToDto(updated);
+  }
+
+  /** Releases a RESERVED IP back to FREE (`customerId = null`) inside the caller-owned transaction. */
+  async releaseInTx(
+    ipId: string,
+    actorId: string,
+    reason: string,
+    tx: NodePgDatabase<typeof schema>,
+  ): Promise<void> {
+    const existing = await this.repo.ip.findByIdForUpdate(ipId, tx);
+    if (!existing || existing.status === 'FREE') {
+      return;
+    }
+
+    await this.repo.ip.updateIp(existing.id, { status: 'FREE', customerId: null }, tx);
+    await this.repo.ip.createHistory(
+      {
+        ipId: existing.id,
+        fromStatus: 'RESERVED',
+        toStatus: 'FREE',
+        action: 'RELEASE',
+        actorId,
+        reason,
+      },
+      tx,
+    );
   }
 
   private mapToDto(ip: schema.IpAddress): IpAddressDto {
