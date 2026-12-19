@@ -6,7 +6,6 @@ import type { Db } from '../database/database.module.js';
 import type { ConfigService } from '@nestjs/config';
 import type { ClockService } from '../common/services/clock.service.js';
 import type { Queue } from 'bullmq';
-import type { Redis } from 'ioredis';
 
 const employeeId = '22222222-2222-4222-8222-222222222222';
 const record = {
@@ -54,7 +53,6 @@ function setup(employeeExists = true) {
     {} as ConfigService,
     {} as ClockService,
     {} as Queue,
-    {} as Redis,
   );
   return { service, db, clauses, limit, offset };
 }
