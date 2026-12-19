@@ -126,6 +126,20 @@ export class TicketsController {
     return this.ticketsService.unassign(id, user);
   }
 
+  @Post(routes.tickets.allocateIp)
+  @Roles(Role.TECHNICIAN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Idempotently allocate a FREE IPv4 address for an INSTALLATION ticket' })
+  @ApiParam({ name: 'id', description: 'Ticket UUID' })
+  @ApiOkResponse({ description: 'IP address allocated (or existing allocation returned)' })
+  @ApiBadRequestResponse({ description: 'TICKET_TYPE_NOT_ELIGIBLE or TICKET_NOT_IN_PROGRESS' })
+  @ApiConflictResponse({ description: 'IP_POOL_EXHAUSTED' })
+  @ApiForbiddenResponse({ description: 'Only the assigned technician can allocate an IP' })
+  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  async allocateIp(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
+    return this.ticketsService.allocateIp(id, user);
+  }
+
   @Post(routes.tickets.complete)
   @Roles(Role.TECHNICIAN, Role.ADMIN)
   @HttpCode(HttpStatus.OK)

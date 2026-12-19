@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { and, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../../../database/schema/index.js';
 import {
   ipAddresses,
@@ -105,6 +105,21 @@ export class IpRepository extends BaseRepository<
       .where(eq(schema.ipAddresses.id, id))
       .limit(1)
       .for('update');
+
+    return row ?? null;
+  }
+
+  /** Selects the lowest non-archived FREE IPv4 address with `FOR UPDATE SKIP LOCKED`. */
+  async findNextFreeForUpdateSkipLocked(
+    tx: NodePgDatabase<typeof schema>,
+  ): Promise<IpAddress | null> {
+    const [row] = await tx
+      .select()
+      .from(schema.ipAddresses)
+      .where(and(eq(schema.ipAddresses.status, 'FREE'), eq(schema.ipAddresses.isArchived, false)))
+      .orderBy(asc(schema.ipAddresses.address))
+      .limit(1)
+      .for('update', { skipLocked: true });
 
     return row ?? null;
   }

@@ -43,6 +43,7 @@ describe('IpService', () => {
     lockImportJob: vi.fn(),
     findImportOutcome: vi.fn(),
     recordImportOutcome: vi.fn(),
+    findNextFreeForUpdateSkipLocked: vi.fn(),
     findByAddress: vi.fn(),
     findById: vi.fn(),
     findByIdForUpdate: vi.fn(),
@@ -595,33 +596,89 @@ not-an-ip,Invalid IP
     });
   });
 
-  describe('M3a transaction seam stubs', () => {
-    it('throws 503 contract-pending for allocateForTicket stub', async () => {
+  describe('M3a transaction seam methods (A4)', () => {
+    it('allocateForTicket reserves the next free IP and writes RESERVE history', async () => {
       const fakeTx = {} as unknown as Db;
+      const freeIp = {
+        id: 'ip-1',
+        address: '10.0.0.1',
+        status: 'FREE' as const,
+        isArchived: false,
+        customerId: null,
+        notes: null,
+        createdAt: new Date('2026-12-16T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-16T00:00:00.000Z'),
+      };
+      mockIpRepo.findNextFreeForUpdateSkipLocked.mockResolvedValue(freeIp);
+      mockIpRepo.updateIp.mockResolvedValue({ ...freeIp, status: 'RESERVED' });
+      mockIpRepo.createHistory.mockResolvedValue({});
+
+      const result = await service.allocateForTicket(
+        'ticket-1',
+        'TCK-20261216-0001',
+        'tech-1',
+        fakeTx,
+      );
+
+      expect(result.alreadyAllocated).toBe(false);
+      expect(result.ipAddress.status).toBe('RESERVED');
+      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ipId: 'ip-1',
+          fromStatus: 'FREE',
+          toStatus: 'RESERVED',
+          action: 'RESERVE',
+          actorId: 'tech-1',
+        }),
+        fakeTx,
+      );
+    });
+
+    it('allocateForTicket throws 409 IP_POOL_EXHAUSTED when no free IP exists', async () => {
+      const fakeTx = {} as unknown as Db;
+      mockIpRepo.findNextFreeForUpdateSkipLocked.mockResolvedValue(null);
 
       await expect(
         service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
       ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
+        status: HttpStatus.CONFLICT,
+        response: expect.objectContaining({ code: 'IP_POOL_EXHAUSTED' }),
       });
     });
 
-    it('throws 503 contract-pending for bindCustomer stub', async () => {
+    it('bindCustomer updates customerId and logs UPDATE_METADATA history', async () => {
       const fakeTx = {} as unknown as Db;
+      const reservedIp = {
+        id: 'ip-1',
+        address: '10.0.0.1',
+        status: 'RESERVED' as const,
+        isArchived: false,
+        customerId: null,
+        notes: null,
+        createdAt: new Date('2026-12-16T00:00:00.000Z'),
+        updatedAt: new Date('2026-12-16T00:00:00.000Z'),
+      };
+      mockIpRepo.findByIdForUpdate.mockResolvedValue(reservedIp);
+      mockIpRepo.updateIp.mockResolvedValue({ ...reservedIp, customerId: 'customer-1' });
+      mockIpRepo.createHistory.mockResolvedValue({});
 
-      await expect(
-        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
-      });
+      const result = await service.bindCustomer(
+        'ip-1',
+        'customer-1',
+        'TCK-20261216-0001',
+        'tech-1',
+        fakeTx,
+      );
+
+      expect(result.customerId).toBe('customer-1');
+      expect(mockIpRepo.createHistory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ipId: 'ip-1',
+          action: 'UPDATE_METADATA',
+          actorId: 'tech-1',
+        }),
+        fakeTx,
+      );
     });
   });
 });

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   Role,
+  type AllocateTicketIpResponseDto,
   type SendPushJobPayload,
   type TicketDto,
   type TicketPhotoDto,
@@ -23,6 +24,7 @@ import type {
 } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
+import { IpService } from '../ip-management/ip.service.js';
 import { RepositoryService } from '../repository/repository.service.js';
 import type {
   AssignTicketDto,
@@ -139,6 +141,7 @@ export class TicketsService {
   constructor(
     private readonly repository: RepositoryService,
     private readonly notifications: NotificationsService,
+    private readonly ipService: IpService,
   ) {}
 
   /** Creates a `PENDING` ticket with a collision-free `TCK-YYYYMMDD-XXXX` number and initial audit entry. */
@@ -473,7 +476,71 @@ export class TicketsService {
     return toTicketDto(updated);
   }
 
-  /** Cancels a non-terminal ticket with a mandatory non-blank reason and supersedes any open `PROPOSED` suggestions. */
+  /** Allocates a FREE IPv4 address idempotently to an `IN_PROGRESS` `INSTALLATION` ticket for its assigned technician. */
+  async allocateIp(id: string, currentUser: JwtUser): Promise<AllocateTicketIpResponseDto> {
+    return this.repository.transaction(async (tx) => {
+      const ticket = await this.repository.tickets.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.type !== 'INSTALLATION') {
+        throw new BadRequestException({
+          code: 'TICKET_TYPE_NOT_ELIGIBLE',
+          message: 'IP allocation is only allowed for INSTALLATION tickets',
+        });
+      }
+
+      if (ticket.status !== 'IN_PROGRESS') {
+        throw new BadRequestException({
+          code: 'TICKET_NOT_IN_PROGRESS',
+          message: 'IP allocation is only allowed while ticket is IN_PROGRESS',
+        });
+      }
+
+      if (ticket.assignedTechnicianId !== currentUser.userId) {
+        throw new ForbiddenException('Only the assigned technician can allocate an IP');
+      }
+
+      if (ticket.assignedIpId) {
+        const existingIp = await this.repository.ip.findById(ticket.assignedIpId, tx);
+        if (!existingIp) {
+          throw new NotFoundException('Assigned IP address not found');
+        }
+        return {
+          ticketId: ticket.id,
+          ipAddress: {
+            id: existingIp.id,
+            address: existingIp.address,
+            status: existingIp.status,
+            isArchived: existingIp.isArchived,
+            customerId: existingIp.customerId,
+            notes: existingIp.notes,
+            createdAt: existingIp.createdAt.toISOString(),
+            updatedAt: existingIp.updatedAt.toISOString(),
+          },
+          alreadyAllocated: true,
+        };
+      }
+
+      const allocation = await this.ipService.allocateForTicket(
+        ticket.id,
+        ticket.ticketNumber,
+        currentUser.userId,
+        tx,
+      );
+
+      await this.repository.tickets.updateTicket(
+        ticket.id,
+        { assignedIpId: allocation.ipAddress.id },
+        tx,
+      );
+
+      return allocation;
+    });
+  }
+
+  /** Cancels a non-terminal ticket with a mandatory non-blank reason, auto-releases any reserved IP, and supersedes any open `PROPOSED` suggestions. */
   async cancel(id: string, dto: CancelTicketDto, currentUser: JwtUser): Promise<TicketDto> {
     const reason = dto.reason.trim();
     if (!reason) {
@@ -490,6 +557,15 @@ export class TicketsService {
         throw new BadRequestException(`Cannot cancel ticket in ${ticket.status} status`);
       }
 
+      if (ticket.assignedIpId) {
+        await this.ipService.releaseInTx(
+          ticket.assignedIpId,
+          currentUser.userId,
+          `Auto-released on cancellation of ${ticket.ticketNumber}: ${reason}`,
+          tx,
+        );
+      }
+
       const result = await this.repository.tickets.updateTicket(
         ticket.id,
         {
@@ -497,6 +573,7 @@ export class TicketsService {
           cancelledAt: new Date(),
           cancellationReason: reason,
           cancelledBy: currentUser.userId,
+          ...(ticket.assignedIpId ? { assignedIpId: null } : {}),
         },
         tx,
       );
