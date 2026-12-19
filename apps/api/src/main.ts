@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from 'nestjs-pino';
@@ -8,6 +8,7 @@ import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 import { corsOrigins } from './config/refresh-cookie.js';
+import { createSwaggerDocumentConfig } from './swagger/swagger-config.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -40,12 +41,7 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.enableShutdownHooks();
 
-  const config = new DocumentBuilder()
-    .setTitle('Alfahd EMS API')
-    .setDescription('The Alfahd EMS API documentation')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  const config = createSwaggerDocumentConfig();
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   if (process.env.NODE_ENV !== 'production') {
     SwaggerModule.setup('/', app, documentFactory);
