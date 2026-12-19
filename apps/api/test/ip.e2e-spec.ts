@@ -1,27 +1,29 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { getQueueToken } from '@nestjs/bullmq';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Role } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
-import { makeIpAddress, makeCreateIpDto, makeUpdateIpDto } from './fakers/index.js';
+import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
+import { makeCreateIpDto, makeUpdateIpDto } from './fakers/index.js';
 import { envelopeData } from './utils/supertest.util.js';
-import { RepositoryService } from '../src/modules/repository/repository.service.js';
+import { DRIZZLE, DRIZZLE_POOL } from '../src/database/database.module.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
+import * as schema from '../src/database/schema/index.js';
 import type { IpAddress, IpHistory } from '../src/database/schema/index.js';
 
-describe('IP Management (e2e)', () => {
+describe('IP Management (e2e, PGLite)', () => {
   let app: INestApplication;
   let jwtService: JwtService;
+  let harness: PgliteTestDb;
 
+  const ADMIN_USER_ID = '11111111-1111-4111-8111-111111111111';
   const IP_FREE_ID = '11111111-1111-4111-8111-111111111111';
   const IP_RESERVED_ID = '22222222-2222-4222-8222-222222222222';
   const IP_ARCHIVED_ID = '33333333-3333-4333-8333-333333333333';
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
-
-  let ipStore: IpAddress[] = [];
-  let historyStore: IpHistory[] = [];
 
   const mockReportsQueue = {
     opts: {
@@ -56,7 +58,7 @@ describe('IP Management (e2e)', () => {
       return {
         id,
         getState: async () => 'completed',
-        data: { requestedBy: '11111111-1111-4111-8111-111111111111' },
+        data: { requestedBy: ADMIN_USER_ID },
         returnvalue: {
           total: 5,
           inserted: 2,
@@ -73,355 +75,42 @@ describe('IP Management (e2e)', () => {
     }),
   };
 
-  interface LockQueueItem {
-    txId: number;
-    resolve: () => void;
-  }
-  const rowLocks = new Map<string, LockQueueItem[]>();
-
-  const acquireLock = async (id: string, txId: number) => {
-    let queue = rowLocks.get(id);
-    if (!queue) {
-      queue = [];
-      rowLocks.set(id, queue);
-    }
-    if (queue.length > 0 && queue[0].txId === txId) {
-      return;
-    }
-    const isFirst = queue.length === 0;
-    let grantLock!: () => void;
-    const lockPromise = new Promise<void>((resolve) => {
-      grantLock = resolve;
-    });
-    queue.push({ txId, resolve: grantLock });
-    if (isFirst) {
-      grantLock();
-    }
-    await lockPromise;
-  };
-
-  const releaseLocksForTx = (txId: number) => {
-    for (const [id, queue] of rowLocks.entries()) {
-      const idx = queue.findIndex((item) => item.txId === txId);
-      if (idx !== -1) {
-        queue.splice(idx, 1);
-        if (queue.length > 0) {
-          queue[0].resolve();
-        } else {
-          rowLocks.delete(id);
-        }
-      }
-    }
-  };
-
-  let nextTxId = 1;
-  const importOutcomes = new Map<string, { outcome: string; reason: string | null }>();
-
-  interface MockInsertRow {
-    address?: string;
-    status?: 'FREE' | 'RESERVED';
-    isArchived?: boolean;
-    notes?: string | null;
-    ipId?: string;
-    fromStatus?: 'FREE' | 'RESERVED';
-    toStatus?: 'FREE' | 'RESERVED';
-    action?: IpHistory['action'];
-    reason?: string | null;
-    metadataBefore?: Record<string, unknown> | null;
-    metadataAfter?: Record<string, unknown> | null;
-    actorId?: string;
-  }
-
-  interface MockTx {
-    txId: number;
-    modifiedIps: Map<string, IpAddress | undefined>;
-    createdHistoryIds: Set<string>;
-    insert: () => {
-      values: (rows: MockInsertRow[]) =>
-        | {
-            onConflictDoNothing: () => {
-              returning: () => Promise<
-                Array<{ id: string; address: string; notes: string | null }>
-              >;
-            };
-          }
-        | Promise<MockInsertRow[]>;
-    };
-    select: () => {
-      from: () => {
-        innerJoin: () => {
-          where: () => Promise<Array<{ address: string }>>;
-        };
-      };
-    };
-  }
-
-  const mockRepositoryService = {
-    transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
-      const txId = nextTxId++;
-      let lastChunkAddresses = new Set<string>();
-      let lastInsertedAddresses = new Set<string>();
-      let lastJobReason: string | null = null;
-      const tx: MockTx = {
-        txId,
-        modifiedIps: new Map(),
-        createdHistoryIds: new Set(),
-        insert: () => ({
-          values: (rows: MockInsertRow[]) => {
-            const isIpBatch = rows.length > 0 && rows[0].address !== undefined;
-            if (!isIpBatch) {
-              for (const row of rows) {
-                if (row.reason?.startsWith('Bulk CSV import (job:')) {
-                  lastJobReason = row.reason;
-                }
-                const entry: IpHistory = {
-                  id: `history-${historyStore.length + 1}-${Math.random().toString(36).slice(2, 8)}`,
-                  ipId: row.ipId ?? '',
-                  fromStatus: row.fromStatus ?? 'FREE',
-                  toStatus: row.toStatus ?? 'FREE',
-                  action: row.action ?? 'CREATE',
-                  reason: row.reason ?? null,
-                  metadataBefore: row.metadataBefore ?? null,
-                  metadataAfter: row.metadataAfter ?? null,
-                  actorId: row.actorId ?? 'admin-test-user',
-                  createdAt: new Date(),
-                };
-                historyStore.push(entry);
-                tx.createdHistoryIds.add(entry.id);
-              }
-              return Promise.resolve(rows);
-            }
-            return {
-              onConflictDoNothing: () => ({
-                returning: async () => {
-                  lastChunkAddresses = new Set(
-                    rows.map((row) => row.address!.trim().toLowerCase()),
-                  );
-                  lastInsertedAddresses = new Set<string>();
-                  const created: Array<{ id: string; address: string; notes: string | null }> = [];
-                  for (const row of rows) {
-                    const addr = row.address!.trim().toLowerCase();
-                    if (ipStore.some((i) => i.address.trim().toLowerCase() === addr)) {
-                      continue;
-                    }
-                    const entry: IpAddress = {
-                      id: `ip-${ipStore.length + 1}-${Math.random().toString(36).slice(2, 8)}`,
-                      address: row.address!,
-                      status: row.status ?? 'FREE',
-                      isArchived: row.isArchived ?? false,
-                      customerId: null,
-                      notes: row.notes ?? null,
-                      createdAt: new Date(),
-                      updatedAt: new Date(),
-                    };
-                    ipStore.push(entry);
-                    tx.modifiedIps.set(entry.id, undefined);
-                    lastInsertedAddresses.add(addr);
-                    created.push({ id: entry.id, address: entry.address, notes: entry.notes });
-                  }
-                  return created;
-                },
-              }),
-            };
-          },
-        }),
-        select: () => ({
-          from: () => ({
-            innerJoin: () => ({
-              where: async () => {
-                if (!lastJobReason) return [];
-                return historyStore
-                  .filter((h) => h.action === 'CREATE' && h.reason === lastJobReason)
-                  .map((h) => ipStore.find((i) => i.id === h.ipId))
-                  .filter((ip): ip is IpAddress => {
-                    if (!ip) return false;
-                    const normalized = ip.address.trim().toLowerCase();
-                    return (
-                      lastChunkAddresses.has(normalized) && !lastInsertedAddresses.has(normalized)
-                    );
-                  })
-                  .map((ip) => ({ address: ip.address }));
-              },
-            }),
-          }),
-        }),
-      };
-      try {
-        return await cb(tx);
-      } catch (err) {
-        for (const [id, original] of tx.modifiedIps.entries()) {
-          const idx = ipStore.findIndex((i) => i.id === id);
-          if (idx !== -1) {
-            if (original) {
-              ipStore[idx] = original;
-            } else {
-              ipStore.splice(idx, 1);
-            }
-          }
-        }
-        historyStore = historyStore.filter((h) => !tx.createdHistoryIds.has(h.id));
-        throw err;
-      } finally {
-        releaseLocksForTx(txId);
-      }
-    },
-    ip: {
-      lockImportJob: async () => {},
-      findImportOutcome: async (jobId: string, row: number) =>
-        importOutcomes.get(`${jobId}:${row}`),
-      recordImportOutcome: async (
-        jobId: string,
-        row: number,
-        outcome: string,
-        reason: string | null,
-      ) => {
-        importOutcomes.set(`${jobId}:${row}`, { outcome, reason });
-      },
-      findByAddress: async (address: string) => {
-        return ipStore.find((i) => i.address.trim().toLowerCase() === address.trim().toLowerCase());
-      },
-      findById: async (id: string) => {
-        return ipStore.find((i) => i.id === id);
-      },
-      findByIdForUpdate: async (id: string, tx?: MockTx | unknown) => {
-        const mockTx = tx as MockTx | undefined;
-        if (mockTx?.txId) {
-          await acquireLock(id, mockTx.txId);
-        }
-        await new Promise((resolve) => setImmediate(resolve));
-        return ipStore.find((i) => i.id === id) ?? null;
-      },
-      findManyWithPagination: async (params: {
-        status?: string;
-        isArchived?: boolean;
-        search?: string;
-        limit: number;
-        offset: number;
-      }) => {
-        let items = [...ipStore];
-        if (params.status) {
-          items = items.filter((i) => i.status === params.status);
-        }
-        if (params.isArchived !== undefined) {
-          items = items.filter((i) => i.isArchived === params.isArchived);
-        }
-        if (params.search) {
-          const s = params.search.toLowerCase();
-          items = items.filter((i) => i.address.toLowerCase().includes(s));
-        }
-        return {
-          items: items.slice(params.offset, params.offset + params.limit),
-          total: items.length,
-        };
-      },
-      createIp: async (data: Partial<IpAddress>) => {
-        const created: IpAddress = {
-          id: data.id ?? 'ip-' + Math.random().toString(36).substring(2, 9),
-          address: data.address!,
-          status: data.status ?? 'FREE',
-          isArchived: data.isArchived ?? false,
-          customerId: data.customerId ?? null,
-          notes: data.notes ?? null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        ipStore.push(created);
-        return created;
-      },
-      createIpOnConflictDoNothing: async (data: Partial<IpAddress>) => {
-        const existing = ipStore.find(
-          (i) => i.address.trim().toLowerCase() === data.address!.trim().toLowerCase(),
-        );
-        if (existing) return undefined;
-        const created: IpAddress = {
-          id: data.id ?? 'ip-' + Math.random().toString(36).substring(2, 9),
-          address: data.address!,
-          status: data.status ?? 'FREE',
-          isArchived: data.isArchived ?? false,
-          customerId: data.customerId ?? null,
-          notes: data.notes ?? null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        ipStore.push(created);
-        return created;
-      },
-      updateIp: async (id: string, updates: Partial<IpAddress>, tx?: MockTx | unknown) => {
-        const idx = ipStore.findIndex((i) => i.id === id);
-        if (idx === -1) return undefined;
-        const mockTx = tx as MockTx | undefined;
-        if (mockTx && mockTx.modifiedIps && !mockTx.modifiedIps.has(id)) {
-          mockTx.modifiedIps.set(id, { ...ipStore[idx] });
-        }
-        const candidate = {
-          ...ipStore[idx],
-          ...updates,
-          updatedAt: new Date(),
-        };
-        if (candidate.isArchived && candidate.status === 'RESERVED') {
-          throw new Error('violates check constraint ip_addresses_not_archived_reserved_check');
-        }
-        ipStore[idx] = candidate;
-        return ipStore[idx];
-      },
-      createHistory: async (data: Partial<IpHistory>, tx?: MockTx | unknown) => {
-        const created: IpHistory = {
-          id: 'hist-' + Math.random().toString(36).substring(2, 9),
-          ipId: data.ipId!,
-          fromStatus: data.fromStatus!,
-          toStatus: data.toStatus!,
-          action: data.action!,
-          reason: data.reason ?? null,
-          metadataBefore: data.metadataBefore ?? null,
-          metadataAfter: data.metadataAfter ?? null,
-          actorId: data.actorId!,
-          createdAt: new Date(),
-        };
-        historyStore.push(created);
-        const mockTx = tx as MockTx | undefined;
-        if (mockTx && mockTx.createdHistoryIds) {
-          mockTx.createdHistoryIds.add(created.id);
-        }
-        return created;
-      },
-      findHistoryByIp: async (ipId: string) => {
-        return historyStore.filter((h) => h.ipId === ipId);
-      },
-    },
-    routers: {},
-    warehouses: {},
-    products: {},
-    inventory: {},
-  };
-
   beforeAll(async () => {
-    ipStore = [
-      makeIpAddress({
+    harness = await createPgliteTestDb();
+
+    await harness.db.insert(schema.users).values({
+      id: ADMIN_USER_ID,
+      email: 'user-admin@fahdgroup.com',
+      passwordHash: 'synthetic-hash',
+      role: 'ADMIN',
+    });
+
+    await harness.db.insert(schema.ipAddresses).values([
+      {
         id: IP_FREE_ID,
         address: '192.168.10.10',
         status: 'FREE',
         isArchived: false,
         notes: 'Free pool host',
-      }),
-      makeIpAddress({
+      },
+      {
         id: IP_RESERVED_ID,
         address: '192.168.10.20',
         status: 'RESERVED',
         isArchived: false,
         notes: 'Reserved infrastructure host',
-      }),
-      makeIpAddress({
+      },
+      {
         id: IP_ARCHIVED_ID,
         address: '192.168.10.30',
         status: 'FREE',
         isArchived: true,
         notes: 'Archived deprecated range',
-      }),
-    ];
+      },
+    ]);
 
-    historyStore = [
+    await harness.db.insert(schema.ipHistory).values([
       {
-        id: 'init-hist-1',
         ipId: IP_FREE_ID,
         fromStatus: 'FREE',
         toStatus: 'FREE',
@@ -429,11 +118,9 @@ describe('IP Management (e2e)', () => {
         reason: 'Initial seed',
         metadataBefore: null,
         metadataAfter: null,
-        actorId: 'admin-seed',
-        createdAt: new Date(),
+        actorId: ADMIN_USER_ID,
       },
       {
-        id: 'init-hist-2',
         ipId: IP_RESERVED_ID,
         fromStatus: 'FREE',
         toStatus: 'RESERVED',
@@ -441,16 +128,19 @@ describe('IP Management (e2e)', () => {
         reason: 'Reserved for gateway',
         metadataBefore: null,
         metadataAfter: null,
-        actorId: 'admin-seed',
-        createdAt: new Date(),
+        actorId: ADMIN_USER_ID,
       },
-    ];
+    ]);
 
     const testApp = await setupTestApp({
       overrideProviders: [
         {
-          provide: RepositoryService,
-          useValue: mockRepositoryService,
+          provide: DRIZZLE,
+          useValue: harness.db,
+        },
+        {
+          provide: DRIZZLE_POOL,
+          useValue: { end: async () => {} },
         },
         {
           provide: getQueueToken('reports'),
@@ -465,10 +155,11 @@ describe('IP Management (e2e)', () => {
 
     app = testApp.app;
     jwtService = testApp.moduleFixture.get<JwtService>(JwtService);
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await app?.close();
+    await harness?.close();
   });
 
   describe('Authentication & RBAC', () => {
@@ -641,7 +332,6 @@ describe('IP Management (e2e)', () => {
 
   describe('Archive & Unarchive Constraints', () => {
     it('returns 409 Conflict when attempting to archive a RESERVED IP', async () => {
-      // First ensure IP_FREE_ID is reserved
       const auth = getAuthHeader(jwtService, Role.ADMIN);
 
       const res = await request(app.getHttpServer())
@@ -655,7 +345,6 @@ describe('IP Management (e2e)', () => {
 
     it('archives a FREE IP successfully', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      // IP_RESERVED_ID is now FREE after the previous release test
       const res = await request(app.getHttpServer())
         .post(`/ip-addresses/${IP_RESERVED_ID}/archive`)
         .set(auth)
@@ -715,7 +404,6 @@ describe('IP Management (e2e)', () => {
         .expect(200);
       const countBefore = beforeRes.body.data.length;
 
-      // Submit identical notes
       const patchRes = await request(app.getHttpServer())
         .patch(`/ip-addresses/${IP_FREE_ID}`)
         .set(auth)
@@ -759,12 +447,25 @@ describe('IP Management (e2e)', () => {
 
     it('injected audit failure in transaction rolls back metadata update', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const originalCreateHistory = mockRepositoryService.ip.createHistory;
+      const originalTransaction = harness.db.transaction.bind(harness.db);
 
-      // Inject failure on createHistory
-      mockRepositoryService.ip.createHistory = async () => {
-        throw new Error('Injected audit ledger write failure');
-      };
+      harness.db.transaction = ((cb: Parameters<typeof harness.db.transaction>[0], config) =>
+        originalTransaction(async (tx) => {
+          const proxyTx = new Proxy(tx, {
+            get(target, prop, receiver) {
+              if (prop === 'insert') {
+                return (table: unknown) => {
+                  if (table === schema.ipHistory) {
+                    throw new Error('Injected audit ledger write failure');
+                  }
+                  return target.insert(table as typeof schema.ipAddresses);
+                };
+              }
+              return Reflect.get(target, prop, receiver);
+            },
+          });
+          return cb(proxyTx);
+        }, config)) as typeof harness.db.transaction;
 
       try {
         await request(app.getHttpServer())
@@ -773,7 +474,6 @@ describe('IP Management (e2e)', () => {
           .send({ notes: 'Should be rolled back' })
           .expect(500);
 
-        // Verify that IP in database remained unmodified (rolled back to null)
         const checkRes = await request(app.getHttpServer())
           .get(`/ip-addresses/${IP_FREE_ID}`)
           .set(auth)
@@ -781,7 +481,7 @@ describe('IP Management (e2e)', () => {
 
         expect(checkRes.body.data.notes).toBeNull();
       } finally {
-        mockRepositoryService.ip.createHistory = originalCreateHistory;
+        harness.db.transaction = originalTransaction;
       }
     });
 
@@ -868,33 +568,29 @@ invalid-ip,Broken row`;
     });
 
     it('processes at least 1,000 rows asynchronously with deduplication and retry safety', async () => {
-      // Generate 1,005 rows
       const rows = ['address,notes'];
       for (let i = 1; i <= 1000; i++) {
         const third = Math.floor(i / 256);
         const fourth = i % 256;
         rows.push(`10.200.${third}.${fourth},Generated row ${i}`);
       }
-      // Add duplicates and invalid rows
       rows.push('10.200.0.1,Duplicate in file');
       rows.push('not-an-ip-address,Bad row');
       rows.push('192.168.10.10,Already in DB');
 
       const csvContent = rows.join('\n');
-
-      // Verify directly on the service's processImportJob
       const ipServiceObj = app.get(IpService);
 
       const outcome = await ipServiceObj.processImportJob(
         csvContent,
-        'admin-test-user',
+        ADMIN_USER_ID,
         'bounded-1000-job',
       );
 
       expect(outcome.total).toBe(1003);
-      expect(outcome.inserted).toBe(1000); // 1000 valid unique rows
-      expect(outcome.skipped).toBe(2); // 1 file duplicate, 1 db duplicate
-      expect(outcome.errors).toHaveLength(1); // 1 malformed row
+      expect(outcome.inserted).toBe(1000);
+      expect(outcome.skipped).toBe(2);
+      expect(outcome.errors).toHaveLength(1);
       expect(outcome.errors[0].address).toBe('not-an-ip-address');
     });
   });
@@ -902,21 +598,21 @@ invalid-ip,Broken row`;
   describe('Concurrency & Serialization Invariants (T10)', () => {
     it('serializes competing reservations: exactly one succeeds with 200, one fails with 409, and records single history', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const testIp = makeIpAddress({
-        id: '44444444-4444-4444-8444-444444444441',
+      const id = '44444444-4444-4444-8444-444444444441';
+      await harness.db.insert(schema.ipAddresses).values({
+        id,
         address: '172.20.1.1',
         status: 'FREE',
         isArchived: false,
       });
-      ipStore.push(testIp);
 
       const [resA, resB] = await Promise.all([
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/reserve`)
+          .post(`/ip-addresses/${id}/reserve`)
           .set(auth)
           .send({ reason: 'Reservation request A' }),
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/reserve`)
+          .post(`/ip-addresses/${id}/reserve`)
           .set(auth)
           .send({ reason: 'Reservation request B' }),
       ]);
@@ -924,53 +620,56 @@ invalid-ip,Broken row`;
       const statuses = [resA.status, resB.status].sort();
       expect(statuses).toEqual([200, 409]);
 
-      const reserveHistory = historyStore.filter(
-        (h) => h.ipId === testIp.id && h.action === 'RESERVE',
-      );
-      expect(reserveHistory).toHaveLength(1);
+      const history = await harness.db
+        .select()
+        .from(schema.ipHistory)
+        .where(eq(schema.ipHistory.ipId, id));
+      expect(history.filter((h) => h.action === 'RESERVE')).toHaveLength(1);
 
-      const finalIp = ipStore.find((i) => i.id === testIp.id)!;
+      const [finalIp] = await harness.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(eq(schema.ipAddresses.id, id));
       expect(finalIp.status).toBe('RESERVED');
       expect(finalIp.isArchived).toBe(false);
     });
 
     it('serializes concurrent reserve and archive: prevents archived RESERVED state', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const testIp = makeIpAddress({
-        id: '44444444-4444-4444-8444-444444444442',
+      const id = '44444444-4444-4444-8444-444444444442';
+      await harness.db.insert(schema.ipAddresses).values({
+        id,
         address: '172.20.1.2',
         status: 'FREE',
         isArchived: false,
       });
-      ipStore.push(testIp);
 
       const [resReserve, resArchive] = await Promise.all([
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/reserve`)
+          .post(`/ip-addresses/${id}/reserve`)
           .set(auth)
           .send({ reason: 'Concurrent reserve' }),
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/archive`)
+          .post(`/ip-addresses/${id}/archive`)
           .set(auth)
           .send({ reason: 'Concurrent archive' }),
       ]);
 
       const statuses = [resReserve.status, resArchive.status];
-      // One must succeed (200), and the loser must be rejected (409 or 400)
       expect(statuses).toContain(200);
       expect(statuses.some((s) => s === 409 || s === 400)).toBe(true);
 
-      const finalIp = ipStore.find((i) => i.id === testIp.id)!;
-      // Invariant: MUST NOT be both archived and RESERVED
+      const [finalIp] = await harness.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(eq(schema.ipAddresses.id, id));
       expect(finalIp.isArchived && finalIp.status === 'RESERVED').toBe(false);
 
       if (resReserve.status === 200) {
-        // Reserve won: IP is RESERVED, not archived; archive got 409 Conflict
         expect(resArchive.status).toBe(409);
         expect(finalIp.status).toBe('RESERVED');
         expect(finalIp.isArchived).toBe(false);
       } else {
-        // Archive won: IP is FREE, archived; reserve got 400 Bad Request
         expect(resReserve.status).toBe(400);
         expect(finalIp.status).toBe('FREE');
         expect(finalIp.isArchived).toBe(true);
@@ -979,21 +678,21 @@ invalid-ip,Broken row`;
 
     it('handles concurrent idempotent archive calls without duplicate history', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const testIp = makeIpAddress({
-        id: '44444444-4444-4444-8444-444444444443',
+      const id = '44444444-4444-4444-8444-444444444443';
+      await harness.db.insert(schema.ipAddresses).values({
+        id,
         address: '172.20.1.3',
         status: 'FREE',
         isArchived: false,
       });
-      ipStore.push(testIp);
 
       const [res1, res2] = await Promise.all([
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/archive`)
+          .post(`/ip-addresses/${id}/archive`)
           .set(auth)
           .send({ reason: 'Archive attempt 1' }),
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/archive`)
+          .post(`/ip-addresses/${id}/archive`)
           .set(auth)
           .send({ reason: 'Archive attempt 2' }),
       ]);
@@ -1001,32 +700,36 @@ invalid-ip,Broken row`;
       expect(res1.status).toBe(200);
       expect(res2.status).toBe(200);
 
-      const archiveHistory = historyStore.filter(
-        (h) => h.ipId === testIp.id && h.action === 'ARCHIVE',
-      );
-      expect(archiveHistory).toHaveLength(1);
+      const history = await harness.db
+        .select()
+        .from(schema.ipHistory)
+        .where(eq(schema.ipHistory.ipId, id));
+      expect(history.filter((h) => h.action === 'ARCHIVE')).toHaveLength(1);
 
-      const finalIp = ipStore.find((i) => i.id === testIp.id)!;
+      const [finalIp] = await harness.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(eq(schema.ipAddresses.id, id));
       expect(finalIp.isArchived).toBe(true);
     });
 
     it('handles concurrent idempotent unarchive calls without duplicate history', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const testIp = makeIpAddress({
-        id: '44444444-4444-4444-8444-444444444444',
+      const id = '44444444-4444-4444-8444-444444444444';
+      await harness.db.insert(schema.ipAddresses).values({
+        id,
         address: '172.20.1.4',
         status: 'FREE',
         isArchived: true,
       });
-      ipStore.push(testIp);
 
       const [res1, res2] = await Promise.all([
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/unarchive`)
+          .post(`/ip-addresses/${id}/unarchive`)
           .set(auth)
           .send({ reason: 'Unarchive attempt 1' }),
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/unarchive`)
+          .post(`/ip-addresses/${id}/unarchive`)
           .set(auth)
           .send({ reason: 'Unarchive attempt 2' }),
       ]);
@@ -1034,32 +737,36 @@ invalid-ip,Broken row`;
       expect(res1.status).toBe(200);
       expect(res2.status).toBe(200);
 
-      const unarchiveHistory = historyStore.filter(
-        (h) => h.ipId === testIp.id && h.action === 'UNARCHIVE',
-      );
-      expect(unarchiveHistory).toHaveLength(1);
+      const history = await harness.db
+        .select()
+        .from(schema.ipHistory)
+        .where(eq(schema.ipHistory.ipId, id));
+      expect(history.filter((h) => h.action === 'UNARCHIVE')).toHaveLength(1);
 
-      const finalIp = ipStore.find((i) => i.id === testIp.id)!;
+      const [finalIp] = await harness.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(eq(schema.ipAddresses.id, id));
       expect(finalIp.isArchived).toBe(false);
     });
 
     it('serializes competing releases: exactly one succeeds, one gets 409 Conflict, and records single history', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const testIp = makeIpAddress({
-        id: '44444444-4444-4444-8444-444444444445',
+      const id = '44444444-4444-4444-8444-444444444445';
+      await harness.db.insert(schema.ipAddresses).values({
+        id,
         address: '172.20.1.5',
         status: 'RESERVED',
         isArchived: false,
       });
-      ipStore.push(testIp);
 
       const [res1, res2] = await Promise.all([
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/release`)
+          .post(`/ip-addresses/${id}/release`)
           .set(auth)
           .send({ reason: 'Release attempt 1' }),
         request(app.getHttpServer())
-          .post(`/ip-addresses/${testIp.id}/release`)
+          .post(`/ip-addresses/${id}/release`)
           .set(auth)
           .send({ reason: 'Release attempt 2' }),
       ]);
@@ -1067,12 +774,16 @@ invalid-ip,Broken row`;
       const statuses = [res1.status, res2.status].sort();
       expect(statuses).toEqual([200, 409]);
 
-      const releaseHistory = historyStore.filter(
-        (h) => h.ipId === testIp.id && h.action === 'RELEASE',
-      );
-      expect(releaseHistory).toHaveLength(1);
+      const history = await harness.db
+        .select()
+        .from(schema.ipHistory)
+        .where(eq(schema.ipHistory.ipId, id));
+      expect(history.filter((h) => h.action === 'RELEASE')).toHaveLength(1);
 
-      const finalIp = ipStore.find((i) => i.id === testIp.id)!;
+      const [finalIp] = await harness.db
+        .select()
+        .from(schema.ipAddresses)
+        .where(eq(schema.ipAddresses.id, id));
       expect(finalIp.status).toBe('FREE');
     });
   });
