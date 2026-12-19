@@ -372,3 +372,34 @@ In alignment with Review Remediation B4, all mock router seeds (`DEMO_ROUTERS`) 
 2. **Authentic Empty States**: When no router hardware is registered in the database, `RouterTable` renders an authentic empty state:
    - *"لا توجد أجهزة راوتر — لم يتم تسجيل أي أجهزة راوتر مطابقة لمعايير البحث الحالية."*
 3. **Assignment Guardrails**: In `RouterAssignmentForm`, when assigning router custody to a field technician, if no active technicians exist in the system, the selector is disabled, presents `<option value="" disabled>لا يوجد فنيين نشطين مسجلين</option>`, and displays an amber warning notice blocking assignment submission.
+
+---
+
+## 15. Phase 3/4 Lean 3-File Screen Pattern
+
+New Phase 3/4 screens follow a lean 3-file vertical slice so routing, server state, and presentation stay cleanly separated without extra adapter/controller layers. **Existing Phase 2 screens remain untouched**; apply this pattern to new screens going forward.
+
+```
+route page  ──►  TanStack Query hook (@alfahd/types)  ──►  feature view
+```
+
+| Layer | Location | Responsibility |
+| :--- | :--- | :--- |
+| **1. Route page** | `apps/web/src/app/(dashboard)/<domain>/page.tsx` | Thin App Router entry point that reads route/search params, wires the query hook, and renders the feature view. |
+| **2. TanStack Query hook** | `apps/web/src/core/query/use-<domain>.ts` | Owns `api` calls, centralized `queryKeys`, cache invalidations, `@alfahd/types` contracts, and error extraction (`extractErrorMessage`). For background jobs, compose [`useAsyncJob`](./use-async-job.ts) instead of duplicating polling/RBAC/download state. |
+| **3. Feature view** | `apps/web/src/features/<domain>/<domain>-view.tsx` | Pure presentational component consuming typed props and emitting callbacks. Zero direct imports of `axios`, `api`, or `useQuery`. |
+
+### Minimal Example
+
+```tsx
+// 1. apps/web/src/app/(dashboard)/example/page.tsx
+import { useExampleItems } from "@/core/query/use-example";
+import { ExampleView } from "@/features/example/example-view";
+
+export default function ExamplePage() {
+  const { items, isLoading, error } = useExampleItems();
+  return <ExampleView items={items} isLoading={isLoading} error={error} />;
+}
+```
+
+For async jobs (exports, imports, reports), build a thin domain wrapper on top of `useAsyncJob<TInput, TJob>` (see [`use-report-jobs.ts`](./use-report-jobs.ts) for reference).
