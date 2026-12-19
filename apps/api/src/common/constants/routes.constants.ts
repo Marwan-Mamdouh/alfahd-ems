@@ -101,6 +101,10 @@ export const routes = {
     historyById: (id: string) => `ip-addresses/${id}/history`,
     import: 'import',
   },
+  dispatch: {
+    root: 'dispatch',
+    morningBatchSettings: 'settings/morning-batch',
+  },
 } as const;
 
 export type AppRoutes = typeof routes;
