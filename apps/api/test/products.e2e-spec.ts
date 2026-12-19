@@ -1,146 +1,41 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Role } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
+import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
 import { makeCreateProductDto } from './fakers/index.js';
 import { envelopeData } from './utils/supertest.util.js';
-import { RepositoryService } from '../src/modules/repository/repository.service.js';
-import type { Product, ProductWithStock } from '../src/database/schema/index.js';
+import { DRIZZLE, DRIZZLE_POOL } from '../src/database/database.module.js';
+import {
+  products,
+  warehouseInventory,
+  warehouses,
+  type Product,
+} from '../src/database/schema/index.js';
 
-describe('Products (e2e)', () => {
+describe('Products (e2e, PGLite)', () => {
   let app: INestApplication;
   let jwtService: JwtService;
+  let harness: PgliteTestDb;
 
   const PRODUCT_1_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const PRODUCT_2_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const WAREHOUSE_1_ID = '11111111-1111-4111-8111-111111111111';
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 
-  let productStore: Product[] = [];
-
-  const mockRepositoryService = {
-    products: {
-      findBySku: async (sku: string) => {
-        return productStore.find((p) => p.sku === sku);
-      },
-      findById: async (id: string) => {
-        return productStore.find((p) => p.id === id);
-      },
-      findByIdForUpdate: async (id: string) => {
-        return productStore.find((p) => p.id === id);
-      },
-      findByIdWithStock: async (id: string): Promise<ProductWithStock | undefined> => {
-        const prod = productStore.find((p) => p.id === id);
-        if (!prod) return undefined;
-        const totalStock = 50;
-        return {
-          ...prod,
-          totalStock,
-          isLowStock: totalStock <= prod.lowStockThreshold,
-        };
-      },
-      findManyWithStock: async (params: {
-        search?: string;
-        category?: string;
-        isLowStock?: boolean;
-        limit: number;
-        offset: number;
-      }) => {
-        let items: ProductWithStock[] = productStore.map((p) => ({
-          ...p,
-          totalStock: 50,
-          isLowStock: 50 <= p.lowStockThreshold,
-        }));
-
-        if (params.search) {
-          const s = params.search.toLowerCase();
-          items = items.filter(
-            (p) =>
-              p.name.toLowerCase().includes(s) ||
-              p.sku.toLowerCase().includes(s) ||
-              p.model.toLowerCase().includes(s),
-          );
-        }
-
-        if (params.category) {
-          items = items.filter((p) => p.category === params.category);
-        }
-
-        return {
-          items: items.slice(params.offset, params.offset + params.limit),
-          total: items.length,
-        };
-      },
-      create: async (data: Partial<Product>) => {
-        const created: Product = {
-          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-          name: data.name!,
-          sku: data.sku!,
-          model: data.model!,
-          category: data.category!,
-          description: data.description ?? null,
-          lowStockThreshold: data.lowStockThreshold ?? 10,
-          isSerialized: false,
-          isActive: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        productStore.push(created);
-        return created;
-      },
-      updateProduct: async (id: string, updates: Partial<Product>) => {
-        const index = productStore.findIndex((p) => p.id === id);
-        if (index === -1) return undefined;
-        productStore[index] = {
-          ...productStore[index],
-          ...updates,
-          updatedAt: new Date(),
-        };
-        return productStore[index];
-      },
-      canDeleteProduct: async (id: string) => {
-        if (id === PRODUCT_2_ID) {
-          return {
-            canDelete: false,
-            reason: 'Cannot deactivate product holding active inventory (10 units in stock)',
-          };
-        }
-        return { canDelete: true };
-      },
-      softDeactivate: async (id: string) => {
-        const index = productStore.findIndex((p) => p.id === id);
-        if (index !== -1) {
-          productStore[index] = {
-            ...productStore[index],
-            isActive: false,
-            updatedAt: new Date(),
-          };
-        }
-      },
-      softReactivate: async (id: string) => {
-        const index = productStore.findIndex((p) => p.id === id);
-        if (index !== -1) {
-          productStore[index] = {
-            ...productStore[index],
-            isActive: true,
-            updatedAt: new Date(Date.now() + 1000),
-          };
-          return productStore[index];
-        }
-        return undefined;
-      },
-      deleteById: async (id: string) => {
-        productStore = productStore.filter((p) => p.id !== id);
-      },
-    },
-    transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({}),
-    warehouses: {},
-    inventory: {},
-  };
-
   beforeAll(async () => {
-    productStore = [
+    harness = await createPgliteTestDb();
+
+    await harness.db.insert(warehouses).values({
+      id: WAREHOUSE_1_ID,
+      name: 'Main Hub',
+      address: 'Cairo',
+    });
+
+    await harness.db.insert(products).values([
       {
         id: PRODUCT_1_ID,
         name: 'Fiber Router XR-500',
@@ -151,8 +46,6 @@ describe('Products (e2e)', () => {
         lowStockThreshold: 10,
         isSerialized: false,
         isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       },
       {
         id: PRODUCT_2_ID,
@@ -164,17 +57,19 @@ describe('Products (e2e)', () => {
         lowStockThreshold: 5,
         isSerialized: false,
         isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       },
-    ];
+    ]);
+
+    await harness.db.insert(warehouseInventory).values({
+      warehouseId: WAREHOUSE_1_ID,
+      productId: PRODUCT_2_ID,
+      quantity: 10,
+    });
 
     const testApp = await setupTestApp({
       overrideProviders: [
-        {
-          provide: RepositoryService,
-          useValue: mockRepositoryService,
-        },
+        { provide: DRIZZLE, useValue: harness.db },
+        { provide: DRIZZLE_POOL, useValue: { end: async () => {} } },
       ],
     });
 
@@ -184,6 +79,7 @@ describe('Products (e2e)', () => {
 
   afterAll(async () => {
     await app?.close();
+    await harness?.close();
   });
 
   describe('Authentication & Authorization (RBAC)', () => {
@@ -286,7 +182,7 @@ describe('Products (e2e)', () => {
     it('allows ADMIN to delete (soft-deactivate) a product', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
       await request(app.getHttpServer()).delete(`/products/${PRODUCT_1_ID}`).set(auth).expect(204);
-      const prod = productStore.find((p) => p.id === PRODUCT_1_ID);
+      const [prod] = await harness.db.select().from(products).where(eq(products.id, PRODUCT_1_ID));
       expect(prod).toBeDefined();
       expect(prod?.isActive).toBe(false);
     });
@@ -375,8 +271,11 @@ describe('Products (e2e)', () => {
 
     it('reactivates an inactive product for ADMIN with 204 empty body and preserves id/sku and updatedAt on repeat', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
-      const target = productStore.find((p) => p.id === PRODUCT_1_ID)!;
-      target.isActive = false;
+      const [target] = await harness.db
+        .update(products)
+        .set({ isActive: false })
+        .where(eq(products.id, PRODUCT_1_ID))
+        .returning();
       const originalSku = target.sku;
 
       const firstRes = await request(app.getHttpServer())
@@ -384,7 +283,10 @@ describe('Products (e2e)', () => {
         .set(auth)
         .expect(204);
 
-      const reactivated = productStore.find((p) => p.id === PRODUCT_1_ID)!;
+      const [reactivated] = await harness.db
+        .select()
+        .from(products)
+        .where(eq(products.id, PRODUCT_1_ID));
       expect(firstRes.text).toBe('');
       expect(reactivated.id).toBe(PRODUCT_1_ID);
       expect(reactivated.sku).toBe(originalSku);
@@ -397,7 +299,10 @@ describe('Products (e2e)', () => {
         .set(auth)
         .expect(204);
 
-      const afterRepeat = productStore.find((p) => p.id === PRODUCT_1_ID)!;
+      const [afterRepeat] = await harness.db
+        .select()
+        .from(products)
+        .where(eq(products.id, PRODUCT_1_ID));
       expect(repeatRes.text).toBe('');
       expect(afterRepeat.isActive).toBe(true);
       expect(afterRepeat.updatedAt.getTime()).toBe(updatedAtAfterReactivate);

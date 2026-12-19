@@ -11,7 +11,6 @@ export interface MockRepositoryService {
     create: ReturnType<typeof vi.fn<AnyFn>>;
     updateProduct: ReturnType<typeof vi.fn<AnyFn>>;
     canDeleteProduct: ReturnType<typeof vi.fn<AnyFn>>;
-    deleteById: ReturnType<typeof vi.fn<AnyFn>>;
   };
   warehouses: {
     findByName: ReturnType<typeof vi.fn<AnyFn>>;
@@ -25,7 +24,6 @@ export interface MockRepositoryService {
     countAssignedStaff: ReturnType<typeof vi.fn<AnyFn>>;
     countPhysicallyLocatedRouters: ReturnType<typeof vi.fn<AnyFn>>;
     softDeactivate: ReturnType<typeof vi.fn<AnyFn>>;
-    deleteById: ReturnType<typeof vi.fn<AnyFn>>;
   };
   inventory: {
     getStock: ReturnType<typeof vi.fn<AnyFn>>;
@@ -78,7 +76,6 @@ export function createMockRepositoryService(): MockRepositoryService {
       create: vi.fn(),
       updateProduct: vi.fn(),
       canDeleteProduct: vi.fn(),
-      deleteById: vi.fn(),
     },
     warehouses: {
       findByName: vi.fn(),
@@ -92,7 +89,6 @@ export function createMockRepositoryService(): MockRepositoryService {
       countAssignedStaff: vi.fn(),
       countPhysicallyLocatedRouters: vi.fn(),
       softDeactivate: vi.fn(),
-      deleteById: vi.fn(),
     },
     inventory: {
       getStock: vi.fn(),
