@@ -1,11 +1,26 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@alfahd/types';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -46,5 +61,43 @@ export class DispatchController {
     @CurrentUser() user: JwtUser,
   ) {
     return this.dispatchService.updateMorningBatchSettings(dto, user);
+  }
+
+  @Post(routes.dispatch.runMorningBatch)
+  @Roles(Role.ADMIN, Role.CS)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Manually trigger a morning batch suggestion run (no auto-confirm, no push)',
+  })
+  @ApiCreatedResponse({ description: 'Draft morning batch with PROPOSED suggestions' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async runMorningBatch(@CurrentUser() user: JwtUser) {
+    return this.dispatchService.runMorningBatch(user.userId);
+  }
+
+  @Get(routes.dispatch.batches)
+  @Roles(Role.ADMIN, Role.CS)
+  @ApiOperation({ summary: 'List assignment batches with pagination' })
+  @ApiOkResponse({ description: 'Paginated assignment batches' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async listBatches(@Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.dispatchService.listBatches(
+      page ? Number.parseInt(page, 10) : 1,
+      limit ? Number.parseInt(limit, 10) : 20,
+    );
+  }
+
+  @Get(routes.dispatch.batchId)
+  @Roles(Role.ADMIN, Role.CS)
+  @ApiOperation({ summary: 'Get a single assignment batch with its suggestions' })
+  @ApiParam({ name: 'id', description: 'Batch UUID' })
+  @ApiOkResponse({ description: 'Batch details and suggestions' })
+  @ApiNotFoundResponse({ description: 'Batch not found' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async getBatchById(@Param('id', ParseUUIDPipe) id: string) {
+    return this.dispatchService.getBatchById(id);
   }
 }
