@@ -1,289 +1,257 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import { ProductsService } from './products.service.js';
-import { RepositoryService } from '../repository/repository.service.js';
-import type { Product, ProductWithStock } from '../../database/schema/index.js';
-import type { CreateProductDto, UpdateProductDto, QueryProductsDto } from './dto/index.js';
+import {
+  createPgliteTestDb,
+  overridePgliteDatabase,
+  type PgliteTestDb,
+} from '../../../test/helpers/pglite-db.js';
+import { DRIZZLE } from '../../database/database.module.js';
+import { products, routers, warehouseInventory, warehouses } from '../../database/schema/index.js';
+import type { CreateProductDto } from './dto/index.js';
 
-describe('ProductsService (TDD Unit Tests)', () => {
+describe('ProductsService (PGLite)', () => {
+  let harness: PgliteTestDb;
+  let moduleRef: TestingModule;
   let service: ProductsService;
 
-  const mockProduct: Product = {
-    id: '11111111-1111-1111-1111-111111111111',
+  const baseDto: CreateProductDto = {
     name: 'Drop Cable 1-Core',
-    sku: 'CAB-DROP-1C',
+    sku: '  cab-drop-1c  ',
     model: 'DC-1C-100M',
     category: 'Cables',
     description: 'Outdoor FTTH drop cable 100m',
     lowStockThreshold: 10,
-    isSerialized: false,
-    isActive: true,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    updatedAt: new Date('2026-01-01T00:00:00Z'),
   };
 
-  const mockProductWithStock: ProductWithStock = {
-    ...mockProduct,
-    totalStock: 5,
-    isLowStock: true,
-  };
+  async function createWarehouse(name = 'Main Hub'): Promise<string> {
+    const [wh] = await harness.db.insert(warehouses).values({ name }).returning();
+    return wh.id;
+  }
 
-  const mockProductsRepo = {
-    findBySku: vi.fn(),
-    findById: vi.fn(),
-    findByIdForUpdate: vi.fn(),
-    findByIdWithStock: vi.fn(),
-    findManyWithStock: vi.fn(),
-    create: vi.fn(),
-    updateProduct: vi.fn(),
-    deleteById: vi.fn(),
-    softDeactivate: vi.fn(),
-    softReactivate: vi.fn(),
-    countProductStock: vi.fn(),
-    countActiveRouters: vi.fn(),
-    hasMovementHistory: vi.fn(),
-    canDeleteProduct: vi.fn(),
-  };
+  beforeAll(async () => {
+    harness = await createPgliteTestDb();
+    const builder = Test.createTestingModule({
+      providers: [ProductsService, { provide: DRIZZLE, useValue: harness.db }],
+    });
+    moduleRef = await overridePgliteDatabase(builder, harness).compile();
+    service = moduleRef.get<ProductsService>(ProductsService);
+  });
 
-  const mockRepositoryService = {
-    products: mockProductsRepo,
-    transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb({})),
-  };
+  afterAll(async () => {
+    await moduleRef?.close();
+    await harness?.close();
+  });
 
   beforeEach(async () => {
-    vi.clearAllMocks();
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        ProductsService,
-        {
-          provide: RepositoryService,
-          useValue: mockRepositoryService,
-        },
-      ],
-    }).compile();
-
-    service = module.get<ProductsService>(ProductsService);
+    await harness.reset();
   });
 
   describe('createProduct', () => {
-    const dto: CreateProductDto = {
-      name: 'Drop Cable 1-Core',
-      sku: 'CAB-DROP-1C',
-      model: 'DC-1C-100M',
-      category: 'Cables',
-      description: 'Outdoor FTTH drop cable 100m',
-      lowStockThreshold: 10,
-    };
+    it('creates a new product and normalizes SKU to trimmed uppercase', async () => {
+      const created = await service.createProduct(baseDto);
 
-    it('should successfully create a new product when SKU is unique', async () => {
-      mockProductsRepo.findBySku.mockResolvedValue(undefined);
-      mockProductsRepo.create.mockResolvedValue(mockProduct);
-
-      const result = await service.createProduct(dto);
-
-      expect(mockProductsRepo.findBySku).toHaveBeenCalledWith('CAB-DROP-1C');
-      expect(mockProductsRepo.create).toHaveBeenCalledWith({
-        name: dto.name,
-        sku: 'CAB-DROP-1C',
-        model: dto.model,
-        category: dto.category,
-        description: dto.description,
-        lowStockThreshold: 10,
-      });
-      expect(result).toEqual(mockProduct);
+      expect(created.id).toBeDefined();
+      expect(created.sku).toBe('CAB-DROP-1C');
+      expect(created.name).toBe('Drop Cable 1-Core');
+      expect(created.lowStockThreshold).toBe(10);
+      expect(created.isActive).toBe(true);
     });
 
-    it('should throw ConflictException if SKU already exists', async () => {
-      mockProductsRepo.findBySku.mockResolvedValue(mockProduct);
+    it('throws ConflictException when SKU already exists (case-insensitive)', async () => {
+      await service.createProduct(baseDto);
 
-      await expect(service.createProduct(dto)).rejects.toThrow(ConflictException);
-      expect(mockProductsRepo.create).not.toHaveBeenCalled();
+      await expect(
+        service.createProduct({ ...baseDto, name: 'Duplicate Cable', sku: 'CAB-DROP-1C' }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 
   describe('findAll', () => {
-    it('should return paginated products with aggregate stock', async () => {
-      const query: QueryProductsDto = { limit: 10, offset: 0, search: 'Cable' };
-      const expectedResult = { items: [mockProductWithStock], total: 1 };
-      mockProductsRepo.findManyWithStock.mockResolvedValue(expectedResult);
+    it('supports search, category, activeOnly/isActive, isLowStock (including 0-stock), and pagination', async () => {
+      const whId = await createWarehouse();
+      const cable = await service.createProduct({
+        name: 'Drop Cable 1-Core',
+        sku: 'CAB-1C',
+        model: 'DC-1C',
+        category: 'Cables',
+        lowStockThreshold: 10,
+      });
+      const router = await service.createProduct({
+        name: 'Fiber Router XR-500',
+        sku: 'RTR-XR500',
+        model: 'XR-500',
+        category: 'Routers',
+        lowStockThreshold: 5,
+      });
+      const inactive = await service.createProduct({
+        name: 'Legacy Splitter',
+        sku: 'SPL-OLD',
+        model: 'OLD-1',
+        category: 'Optics',
+        lowStockThreshold: 2,
+      });
+      await service.remove(inactive.id);
 
-      const result = await service.findAll(query);
+      await harness.db.insert(warehouseInventory).values([
+        { warehouseId: whId, productId: cable.id, quantity: 4 },
+        { warehouseId: whId, productId: router.id, quantity: 50 },
+      ]);
 
-      expect(mockProductsRepo.findManyWithStock).toHaveBeenCalledWith(query);
-      expect(result).toEqual(expectedResult);
-    });
+      const searchRes = await service.findAll({ search: 'Cable', limit: 10, offset: 0 });
+      expect(searchRes.total).toBe(1);
+      expect(searchRes.items[0]).toMatchObject({ id: cable.id, totalStock: 4, isLowStock: true });
 
-    it('should pass activeOnly filter to repository', async () => {
-      const query: QueryProductsDto = { limit: 10, offset: 0, activeOnly: true };
-      const expectedResult = { items: [mockProductWithStock], total: 1 };
-      mockProductsRepo.findManyWithStock.mockResolvedValue(expectedResult);
+      const activeRes = await service.findAll({ activeOnly: true, limit: 10, offset: 0 });
+      expect(activeRes.total).toBe(2);
 
-      const result = await service.findAll(query);
+      const inactiveRes = await service.findAll({ isActive: false, limit: 10, offset: 0 });
+      expect(inactiveRes.total).toBe(1);
+      expect(inactiveRes.items[0].id).toBe(inactive.id);
 
-      expect(mockProductsRepo.findManyWithStock).toHaveBeenCalledWith(query);
-      expect(result).toEqual(expectedResult);
+      const lowStockRes = await service.findAll({ isLowStock: true, limit: 10, offset: 0 });
+      expect(lowStockRes.items.map((p) => p.id).sort()).toEqual([cable.id, inactive.id].sort());
+      expect(lowStockRes.items.find((p) => p.id === inactive.id)?.totalStock).toBe(0);
+
+      const categoryRes = await service.findAll({ category: 'Routers', limit: 10, offset: 0 });
+      expect(categoryRes.total).toBe(1);
+      expect(categoryRes.items[0].totalStock).toBe(50);
     });
   });
 
   describe('findById', () => {
-    it('should return product with stock when found', async () => {
-      mockProductsRepo.findByIdWithStock.mockResolvedValue(mockProductWithStock);
+    it('returns product with aggregated stock across warehouses', async () => {
+      const wh1 = await createWarehouse('Hub 1');
+      const wh2 = await createWarehouse('Hub 2');
+      const created = await service.createProduct(baseDto);
 
-      const result = await service.findById(mockProduct.id);
+      await harness.db.insert(warehouseInventory).values([
+        { warehouseId: wh1, productId: created.id, quantity: 3 },
+        { warehouseId: wh2, productId: created.id, quantity: 4 },
+      ]);
 
-      expect(mockProductsRepo.findByIdWithStock).toHaveBeenCalledWith(mockProduct.id);
-      expect(result).toEqual(mockProductWithStock);
+      const found = await service.findById(created.id);
+      expect(found.totalStock).toBe(7);
+      expect(found.isLowStock).toBe(true);
     });
 
-    it('should throw NotFoundException if product does not exist', async () => {
-      mockProductsRepo.findByIdWithStock.mockResolvedValue(undefined);
-
-      await expect(service.findById('non-existent-id')).rejects.toThrow(NotFoundException);
+    it('throws NotFoundException when product does not exist', async () => {
+      await expect(service.findById('99999999-9999-4999-8999-999999999999')).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
   describe('update', () => {
-    const updateDto: UpdateProductDto = { name: 'Updated Name', sku: 'NEW-SKU' };
-
-    it('should update product successfully', async () => {
-      mockProductsRepo.findById.mockResolvedValue(mockProduct);
-      mockProductsRepo.findBySku.mockResolvedValue(undefined);
-      mockProductsRepo.updateProduct.mockResolvedValue({ ...mockProduct, ...updateDto });
-
-      const result = await service.update(mockProduct.id, updateDto);
-
-      expect(mockProductsRepo.findById).toHaveBeenCalledWith(mockProduct.id);
-      expect(mockProductsRepo.updateProduct).toHaveBeenCalledWith(mockProduct.id, {
+    it('updates fields and normalizes SKU', async () => {
+      const created = await service.createProduct(baseDto);
+      const updated = await service.update(created.id, {
         name: 'Updated Name',
-        sku: 'NEW-SKU',
-      });
-      expect(result.name).toBe('Updated Name');
-    });
-
-    it('should throw NotFoundException if product to update is not found', async () => {
-      mockProductsRepo.findById.mockResolvedValue(null);
-
-      await expect(service.update('missing-id', updateDto)).rejects.toThrow(NotFoundException);
-    });
-
-    it('should throw ConflictException if updated SKU is taken by another product', async () => {
-      mockProductsRepo.findById.mockResolvedValue(mockProduct);
-      mockProductsRepo.findBySku.mockResolvedValue({
-        ...mockProduct,
-        id: 'different-uuid-2222',
-        sku: 'NEW-SKU',
+        sku: ' new-sku ',
       });
 
-      await expect(service.update(mockProduct.id, updateDto)).rejects.toThrow(ConflictException);
-      expect(mockProductsRepo.updateProduct).not.toHaveBeenCalled();
+      expect(updated.name).toBe('Updated Name');
+      expect(updated.sku).toBe('NEW-SKU');
+    });
+
+    it('throws NotFoundException when product does not exist', async () => {
+      await expect(
+        service.update('99999999-9999-4999-8999-999999999999', { name: 'X' }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws ConflictException when updated SKU belongs to another product', async () => {
+      const p1 = await service.createProduct(baseDto);
+      await service.createProduct({ ...baseDto, name: 'Other', sku: 'OTHER-SKU' });
+
+      await expect(service.update(p1.id, { sku: 'other-sku' })).rejects.toThrow(ConflictException);
+    });
+
+    it('throws BadRequestException when lowStockThreshold is negative', async () => {
+      const p1 = await service.createProduct(baseDto);
+      await expect(service.update(p1.id, { lowStockThreshold: -1 })).rejects.toThrow(
+        BadRequestException,
+      );
     });
   });
 
   describe('remove', () => {
-    it('should soft-deactivate product under product lock when no active stock and no active routers exist', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
-      mockProductsRepo.canDeleteProduct.mockResolvedValue({ canDelete: true });
-      mockProductsRepo.softDeactivate.mockResolvedValue({ ...mockProduct, isActive: false });
+    it('soft-deactivates product when no active stock or active routers exist', async () => {
+      const created = await service.createProduct(baseDto);
+      await service.remove(created.id);
 
-      await expect(service.remove(mockProduct.id)).resolves.not.toThrow();
-
-      expect(mockRepositoryService.transaction).toHaveBeenCalled();
-      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
-      );
-      expect(mockProductsRepo.canDeleteProduct).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
-      );
-      expect(mockProductsRepo.softDeactivate).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
-      );
-      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+      const [row] = await harness.db.select().from(products).where(eq(products.id, created.id));
+      expect(row.isActive).toBe(false);
     });
 
-    it('should not call softDeactivate again when product is already inactive', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue({ ...mockProduct, isActive: false });
-      mockProductsRepo.canDeleteProduct.mockResolvedValue({ canDelete: true });
+    it('is idempotent when product is already inactive', async () => {
+      const created = await service.createProduct(baseDto);
+      await service.remove(created.id);
+      const [first] = await harness.db.select().from(products).where(eq(products.id, created.id));
 
-      await expect(service.remove(mockProduct.id)).resolves.toBeUndefined();
-
-      expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
-      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+      await service.remove(created.id);
+      const [second] = await harness.db.select().from(products).where(eq(products.id, created.id));
+      expect(second.updatedAt.getTime()).toBe(first.updatedAt.getTime());
     });
 
-    it('should throw NotFoundException if product to deactivate does not exist', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(null);
-
-      await expect(service.remove('missing-id')).rejects.toThrow(NotFoundException);
-      expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
-      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+    it('throws NotFoundException when product does not exist', async () => {
+      await expect(service.remove('99999999-9999-4999-8999-999999999999')).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
-    it('should throw ConflictException if product has active inventory stock', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
-      mockProductsRepo.canDeleteProduct.mockResolvedValue({
-        canDelete: false,
-        reason: 'Cannot deactivate product holding active inventory (10 units in stock)',
+    it('throws ConflictException when product holds active inventory stock', async () => {
+      const whId = await createWarehouse();
+      const created = await service.createProduct(baseDto);
+      await harness.db
+        .insert(warehouseInventory)
+        .values({ warehouseId: whId, productId: created.id, quantity: 10 });
+
+      await expect(service.remove(created.id)).rejects.toThrow(ConflictException);
+      await expect(service.remove(created.id)).rejects.toThrow(/active inventory/i);
+    });
+
+    it('throws ConflictException when product has active router hardware assets', async () => {
+      const whId = await createWarehouse();
+      const created = await service.createProduct(baseDto);
+      await harness.db.insert(routers).values({
+        serialNumber: 'SN-ACT-001',
+        productId: created.id,
+        warehouseId: whId,
+        status: 'AVAILABLE',
       });
 
-      await expect(service.remove(mockProduct.id)).rejects.toThrow(ConflictException);
-      expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
-      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
-    });
-
-    it('should throw ConflictException if product has active router hardware assets', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
-      mockProductsRepo.canDeleteProduct.mockResolvedValue({
-        canDelete: false,
-        reason: 'Cannot deactivate product with active router hardware assets (3 units active)',
-      });
-
-      await expect(service.remove(mockProduct.id)).rejects.toThrow(ConflictException);
-      expect(mockProductsRepo.softDeactivate).not.toHaveBeenCalled();
-      expect(mockProductsRepo.deleteById).not.toHaveBeenCalled();
+      await expect(service.remove(created.id)).rejects.toThrow(ConflictException);
+      await expect(service.remove(created.id)).rejects.toThrow(/active router hardware assets/i);
     });
   });
 
   describe('reactivate', () => {
-    it('should reactivate an inactive product under product lock', async () => {
-      const inactiveProduct = { ...mockProduct, isActive: false };
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(inactiveProduct);
-      mockProductsRepo.softReactivate.mockResolvedValue({ ...mockProduct, isActive: true });
+    it('reactivates an inactive product and is idempotent on repeat', async () => {
+      const created = await service.createProduct(baseDto);
+      await service.remove(created.id);
 
-      await expect(service.reactivate(mockProduct.id)).resolves.toBeUndefined();
+      await service.reactivate(created.id);
+      const [afterReactivate] = await harness.db
+        .select()
+        .from(products)
+        .where(eq(products.id, created.id));
+      expect(afterReactivate.isActive).toBe(true);
 
-      expect(mockRepositoryService.transaction).toHaveBeenCalled();
-      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
-      );
-      expect(mockProductsRepo.softReactivate).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
-      );
+      await service.reactivate(created.id);
+      const [afterRepeat] = await harness.db
+        .select()
+        .from(products)
+        .where(eq(products.id, created.id));
+      expect(afterRepeat.updatedAt.getTime()).toBe(afterReactivate.updatedAt.getTime());
     });
 
-    it('should return without modifying updatedAt when product is already active', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(mockProduct);
-
-      await expect(service.reactivate(mockProduct.id)).resolves.toBeUndefined();
-
-      expect(mockProductsRepo.findByIdForUpdate).toHaveBeenCalledWith(
-        mockProduct.id,
-        expect.anything(),
+    it('throws NotFoundException when product does not exist', async () => {
+      await expect(service.reactivate('99999999-9999-4999-8999-999999999999')).rejects.toThrow(
+        NotFoundException,
       );
-      expect(mockProductsRepo.softReactivate).not.toHaveBeenCalled();
-    });
-
-    it('should throw NotFoundException if product to reactivate does not exist', async () => {
-      mockProductsRepo.findByIdForUpdate.mockResolvedValue(undefined);
-
-      await expect(service.reactivate('missing-id')).rejects.toThrow(NotFoundException);
-      expect(mockProductsRepo.softReactivate).not.toHaveBeenCalled();
     });
   });
 });

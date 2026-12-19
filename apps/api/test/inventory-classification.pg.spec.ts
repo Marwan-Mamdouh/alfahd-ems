@@ -36,16 +36,16 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
     ipRepo,
     new UsersRepository(db),
   );
-  const inventory = new InventoryService(repo);
-  const productsService = new ProductsService(repo);
-  const routers = new RoutersService(repo, {} as never);
-  const ips = new IpService(repo);
-  const warehouses = new WarehousesService(repo);
   const users = new UsersService(
     db,
     { send: async () => {} } as never,
     { revokeAllSessions: async () => 0 } as never,
   );
+  const inventory = new InventoryService(repo);
+  const productsService = new ProductsService(db);
+  const routers = new RoutersService(repo, {} as never);
+  const ips = new IpService(repo);
+  const warehouses = new WarehousesService(db, users);
   const warehouseId = randomUUID();
   const actorId = randomUUID();
   const technicianId = randomUUID();

@@ -1,25 +1,32 @@
-import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Role } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
+import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
 import { makeCreateWarehouseDto } from './fakers/index.js';
 import { envelopeData } from './utils/supertest.util.js';
-import { RepositoryService } from '../src/modules/repository/repository.service.js';
-import { validateActiveWarehouseManager } from '../src/modules/repository/repositories/users.repository.js';
-import type { User } from '../src/database/schema/index.js';
+import { DRIZZLE, DRIZZLE_POOL } from '../src/database/database.module.js';
+import {
+  products,
+  users,
+  warehouseInventory,
+  warehouses,
+  type User,
+} from '../src/database/schema/index.js';
 import type { Warehouse } from '../src/modules/warehouses/warehouse.types.js';
 
-describe('Warehouses (e2e)', () => {
+describe('Warehouses (e2e, PGLite)', () => {
   let app: INestApplication;
   let jwtService: JwtService;
+  let harness: PgliteTestDb;
 
   const WAREHOUSE_1_ID = '11111111-1111-4111-8111-111111111111';
   const WAREHOUSE_2_ID = '22222222-2222-4222-8222-222222222222';
   const WAREHOUSE_INACTIVE_MGR_ID = '44444444-4444-4444-8444-444444444444';
   const WAREHOUSE_UNKNOWN_MGR_ID = '55555555-5555-4555-8555-555555555555';
+  const PRODUCT_1_ID = '77777777-7777-4777-8777-777777777777';
   const NON_EXISTENT_ID = '99999999-9999-4999-8999-999999999999';
 
   const ACTIVE_ADMIN_ID = 'aaaa1111-1111-4111-8111-111111111111';
@@ -31,181 +38,98 @@ describe('Warehouses (e2e)', () => {
   const DISABLED_ACTIVE_ADMIN_ID = 'aaaa7777-7777-4777-8777-777777777777';
   const UNKNOWN_USER_ID = '88888888-8888-4888-8888-888888888888';
 
-  const makeMockUser = (id: string, overrides: Partial<User>): User => ({
+  const makeUser = (id: string, overrides: Partial<User>): typeof users.$inferInsert => ({
     id,
     name: 'Mock Employee',
     email: `${id}@alfahd.local`,
     passwordHash: 'hash',
     role: Role.ADMIN,
     department: 'MANAGEMENT',
-    phone: null,
-    nationalId: null,
-    hireDate: null,
-    profilePhotoKey: null,
     status: 'ACTIVE',
-    assignedWarehouseId: null,
     isActive: true,
-    createdAt: new Date('2026-01-01T00:00:00Z'),
-    updatedAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   });
 
-  let warehouseStore: Warehouse[] = [];
-  let usersStore: User[] = [];
-
-  const mockRepositoryService = {
-    transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({}),
-    users: {
-      ensureActiveWarehouseManager: async (managerId: string) => {
-        const user = usersStore.find((u) => u.id === managerId) ?? null;
-        return validateActiveWarehouseManager(user, managerId);
-      },
-    },
-    warehouses: {
-      findByName: async (name: string) => {
-        return warehouseStore.find(
-          (w) => w.name.trim().toLowerCase() === name.trim().toLowerCase(),
-        );
-      },
-      findById: async (id: string) => {
-        return warehouseStore.find((w) => w.id === id);
-      },
-      findByIdForUpdate: async (id: string) => {
-        return warehouseStore.find((w) => w.id === id);
-      },
-      findManyWithPagination: async (params: {
-        search?: string;
-        limit: number;
-        offset: number;
-      }) => {
-        let items = [...warehouseStore];
-        if (params.search) {
-          const s = params.search.toLowerCase();
-          items = items.filter(
-            (w) => w.name.toLowerCase().includes(s) || w.address.toLowerCase().includes(s),
-          );
-        }
-        return {
-          items: items.slice(params.offset, params.offset + params.limit),
-          total: items.length,
-        };
-      },
-      create: async (data: Partial<Warehouse>) => {
-        const created: Warehouse = {
-          id: randomUUID(),
-          name: data.name!,
-          address: data.address!,
-          latitude: data.latitude ?? 0,
-          longitude: data.longitude ?? 0,
-          geofenceRadiusMeters: data.geofenceRadiusMeters ?? 150,
-          managerId: data.managerId ?? null,
-          isActive: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        warehouseStore.push(created);
-        return created;
-      },
-      updateWarehouse: async (id: string, updates: Partial<Warehouse>) => {
-        const index = warehouseStore.findIndex((w) => w.id === id);
-        if (index === -1) return undefined;
-        warehouseStore[index] = {
-          ...warehouseStore[index],
-          ...updates,
-          updatedAt: new Date(),
-        };
-        return warehouseStore[index];
-      },
-      canDeleteWarehouse: async (id: string) => {
-        if (id === WAREHOUSE_2_ID) {
-          return { canDelete: false, reason: 'Warehouse has active inventory' };
-        }
-        return { canDelete: true };
-      },
-      softDeactivate: async (id: string) => {
-        const index = warehouseStore.findIndex((w) => w.id === id);
-        if (index === -1) return undefined;
-        warehouseStore[index].isActive = false;
-        return warehouseStore[index];
-      },
-      deleteById: async (id: string) => {
-        warehouseStore = warehouseStore.filter((w) => w.id !== id);
-      },
-    },
-    products: {},
-    inventory: {},
-  };
-
   beforeAll(async () => {
-    usersStore = [
-      makeMockUser(ACTIVE_ADMIN_ID, { name: 'Active Admin', role: Role.ADMIN }),
-      makeMockUser(ACTIVE_STAFF_ID, {
+    harness = await createPgliteTestDb();
+
+    await harness.db.insert(users).values([
+      makeUser(ACTIVE_ADMIN_ID, { name: 'Active Admin', role: Role.ADMIN }),
+      makeUser(ACTIVE_STAFF_ID, {
         name: 'Active Staff',
         role: Role.WAREHOUSE_STAFF,
         department: 'WAREHOUSE',
       }),
-      makeMockUser(ACTIVE_CS_ID, {
+      makeUser(ACTIVE_CS_ID, {
         name: 'Active CS',
         role: Role.CS,
         department: 'CUSTOMER_SERVICE',
       }),
-      makeMockUser(ACTIVE_TECH_ID, {
+      makeUser(ACTIVE_TECH_ID, {
         name: 'Active Tech',
         role: Role.TECHNICIAN,
         department: 'TECHNICAL',
       }),
-      makeMockUser(ON_LEAVE_ADMIN_ID, {
+      makeUser(ON_LEAVE_ADMIN_ID, {
         name: 'On Leave Admin',
         role: Role.ADMIN,
         status: 'ON_LEAVE',
       }),
-      makeMockUser(INACTIVE_STAFF_ID, {
+      makeUser(INACTIVE_STAFF_ID, {
         name: 'Inactive Staff',
         role: Role.WAREHOUSE_STAFF,
         status: 'INACTIVE',
         isActive: false,
       }),
-      makeMockUser(DISABLED_ACTIVE_ADMIN_ID, {
+      makeUser(DISABLED_ACTIVE_ADMIN_ID, {
         name: 'Disabled Active Admin',
         role: Role.ADMIN,
         status: 'ACTIVE',
         isActive: false,
       }),
-    ];
+    ]);
 
-    warehouseStore = [
+    await harness.db.insert(warehouses).values([
       {
         id: WAREHOUSE_1_ID,
         name: 'Main Hub',
         address: '123 Nile St, Cairo',
-        latitude: 30.0444,
-        longitude: 31.2357,
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
         geofenceRadiusMeters: 200,
         managerId: null,
         isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       },
       {
         id: WAREHOUSE_2_ID,
         name: 'Alexandria Hub',
         address: '45 Corniche, Alex',
-        latitude: 31.2001,
-        longitude: 29.9187,
+        gpsLat: 31.2001,
+        gpsLng: 29.9187,
         geofenceRadiusMeters: 150,
         managerId: null,
         isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
       },
-    ];
+    ]);
+
+    await harness.db.insert(products).values({
+      id: PRODUCT_1_ID,
+      name: 'Cable',
+      sku: 'CBL-E2E-1',
+      model: 'M1',
+      category: 'Cables',
+    });
+
+    await harness.db.insert(warehouseInventory).values({
+      warehouseId: WAREHOUSE_2_ID,
+      productId: PRODUCT_1_ID,
+      quantity: 25,
+    });
 
     const testApp = await setupTestApp({
       overrideProviders: [
-        {
-          provide: RepositoryService,
-          useValue: mockRepositoryService,
-        },
+        { provide: DRIZZLE, useValue: harness.db },
+        { provide: DRIZZLE_POOL, useValue: { end: async () => {} } },
       ],
     });
 
@@ -215,6 +139,7 @@ describe('Warehouses (e2e)', () => {
 
   afterAll(async () => {
     await app?.close();
+    await harness?.close();
   });
 
   describe('Authentication & Authorization (RBAC)', () => {
@@ -365,33 +290,29 @@ describe('Warehouses (e2e)', () => {
   });
 
   describe('Warehouse Manager Assignment Validation', () => {
-    beforeAll(() => {
-      warehouseStore.push(
+    beforeAll(async () => {
+      await harness.db.insert(warehouses).values([
         {
           id: WAREHOUSE_INACTIVE_MGR_ID,
           name: 'Legacy Inactive Manager Hub',
           address: 'Legacy Rd 1',
-          latitude: 30.1,
-          longitude: 31.2,
+          gpsLat: 30.1,
+          gpsLng: 31.2,
           geofenceRadiusMeters: 150,
           managerId: INACTIVE_STAFF_ID,
           isActive: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
         },
         {
           id: WAREHOUSE_UNKNOWN_MGR_ID,
           name: 'Legacy Unknown Manager Hub',
           address: 'Legacy Rd 2',
-          latitude: 30.2,
-          longitude: 31.3,
+          gpsLat: 30.2,
+          gpsLng: 31.3,
           geofenceRadiusMeters: 150,
           managerId: UNKNOWN_USER_ID,
           isActive: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
         },
-      );
+      ]);
     });
 
     it('allows ADMIN to create a warehouse with ACTIVE ADMIN or WAREHOUSE_STAFF manager', async () => {

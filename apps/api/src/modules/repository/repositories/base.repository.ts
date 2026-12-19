@@ -45,13 +45,4 @@ export abstract class BaseRepository<
 
     return result as unknown as TSelect;
   }
-
-  async deleteById(id: string): Promise<void> {
-    const columns = getTableColumns(this.table);
-    await this.db.delete(this.table as PgTable).where(eq(columns.id, id));
-  }
-
-  async deleteAll(): Promise<void> {
-    await this.db.delete(this.table as PgTable);
-  }
 }
