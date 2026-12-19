@@ -9,7 +9,6 @@ import {
   Patch,
   Post,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -31,8 +30,6 @@ import {
   type RouterReportQueryDto,
 } from '@alfahd/types';
 import { routes } from '../../common/constants/routes.constants.js';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
@@ -48,7 +45,6 @@ import {
 @ApiTags('Routers')
 @ApiBearerAuth()
 @Controller(routes.routers.root)
-@UseGuards(JwtAuthGuard, RolesGuard)
 export class RoutersController {
   constructor(private readonly routersService: RoutersService) {}
 

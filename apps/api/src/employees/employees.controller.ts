@@ -11,15 +11,12 @@ import {
   Query,
   Req,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import { Role, type EmployeeDto, type EmployeeLookupDto } from '@alfahd/types';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
 import { EmployeesService } from './employees.service.js';
@@ -40,7 +37,6 @@ const MAX_PHOTO_FILE_SIZE = 5 * 1024 * 1024;
 @ApiTags('employees')
 @ApiBearerAuth()
 @Controller(routes.employees.root)
-@UseGuards(JwtAuthGuard, RolesGuard)
 export class EmployeesController {
   constructor(private readonly employeesService: EmployeesService) {}
 

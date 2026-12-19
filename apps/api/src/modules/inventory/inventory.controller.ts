@@ -8,7 +8,6 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
-  UseGuards,
 } from '@nestjs/common';
 import { Role } from '@alfahd/types';
 import { InventoryService } from './inventory.service.js';
@@ -22,12 +21,10 @@ import {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from './dto/index.js';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { Roles, CurrentUser } from '../../auth/decorators/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 
 @Controller(routes.inventory.root)
-@UseGuards(JwtAuthGuard)
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
