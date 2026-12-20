@@ -4,7 +4,7 @@
 **Stream & Wave**: `WS-C` (Ahmed) + `WS-P` (Marwan, algorithm pair & contract freeze) · Wave 4 (morning/redistribution) & Wave 5 (intraday)  
 **Created**: 2026-12-11  
 **Status**: Approved (Locked by `PLAN.md`, `ADR 0001`, `docs/contracts/suggestion-contract.md`)  
-**Source of Truth**: `PLAN.md` §3 M3b, §4; `docs/adr/0001-assignment-is-suggest-then-confirm.md`; `docs/contracts/suggestion-contract.md`; `GLOSSARY.md`
+**Source of Truth**: `PLAN.md` §3 M3b, §4; `docs/adr/0001-assignment-is-suggest-then-confirm.md`; `docs/contracts/suggestion-contract.md`; `docs/contracts/phase-3-4-openapi-conventions.md`; `GLOSSARY.md`
 
 ---
 
@@ -108,8 +108,8 @@ As CS, when a ticket is created during active work hours (`WORK_HOURS_START`–`
 
 ### Functional Requirements
 
-- **FR-001**: System MUST persist `dispatch.morning_batch` in `system_settings`, log updates in `system_setting_history`, and update the BullMQ `upsertJobScheduler` (`tz: APP_TIMEZONE`).
-- **FR-002**: System MUST run the 4-rule morning batch across all open `PENDING` tickets per [suggestion-contract.md](../../docs/contracts/suggestion-contract.md) §3A (nearest-warehouse-first with spillover, monthly installation equity, overall load balance, ticket-only centroid after first ticket) without notifying technicians.
+- **FR-001**: System MUST persist `dispatch.morning_batch` in `system_settings`, log updates in `system_setting_history`, and update the BullMQ `upsertJobScheduler` (`tz: APP_TIMEZONE`). The morning-batch BullMQ worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`). Endpoints rely on global `APP_GUARD` JWT authentication (`#178`) and explicit Swagger decorators per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`).
+- **FR-002**: System MUST run the 4-rule morning batch across all open `PENDING` tickets per [suggestion-contract.md](../../docs/contracts/suggestion-contract.md) §3A (nearest-warehouse-first with spillover, monthly installation equity, overall load balance, ticket-only centroid after first ticket) without notifying technicians. Technician account + warehouse eligibility MUST use the canonical `isEligibleTechnician(user, { requireWarehouse: true })` predicate (`apps/api/src/users/user-eligibility.ts`, `#182`), layered with warehouse GPS, `dailyCap`, and (for intraday/redistribution) `AttendanceService.isCheckedIn()`.
 - **FR-003**: System MUST enforce `ADR 0001` suggest-then-confirm across morning, intraday, and redistribution flows (`CONFIRMED`, `REJECTED`, `SUPERSEDED`, mandatory `overrideReason`, zero timeout auto-confirm), dispatching `BATCH_CONFIRMED`, `URGENT_ASSIGNED`, and `TICKET_REASSIGNED_*` pushes only upon CS confirmation.
 - **FR-004**: System MUST provide bulk `REDISTRIBUTION` preview/confirm and feature-flagged `INTRADAY` suggestions (`ENABLE_INTRADAY_SUGGESTIONS`, `WORK_HOURS_START=09:00`, `WORK_HOURS_END=17:00`).
 
@@ -126,6 +126,7 @@ As CS, when a ticket is created during active work hours (`WORK_HOURS_START`–`
 - **SC-001**: Morning batch equalizes monthly `COMPLETED` `INSTALLATION` counts across eligible technicians within the nearest warehouse before load and proximity tie-breakers apply.
 - **SC-002**: Zero `NotificationsService.enqueuePush` calls occur during batch generation, intraday scoring, or redistribution preview.
 - **SC-003**: Manual assignment or cancellation supersedes any open `PROPOSED` suggestion atomically in 100% of test cases.
+- **SC-004**: Automated unit and E2E dispatch tests run on the shared in-memory PGLite harness (`#177`) with real Drizzle migrations and zero Docker dependency.
 
 ---
 
@@ -136,3 +137,4 @@ As CS, when a ticket is created during active work hours (`WORK_HOURS_START`–`
 - Cron schedule hardcoded as settled instead of read from `system_settings` / OI-05 config.
 - Suggestions auto-confirmed after a timeout (violates SoW §6 and ADR 0001).
 - Reassignment notifies only the new technician.
+- `RepositoryService` / `BaseRepository` facade reintroduced or ad-hoc technician eligibility checks duplicating `apps/api/src/users/user-eligibility.ts`.

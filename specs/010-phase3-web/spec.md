@@ -4,7 +4,7 @@
 **Stream & Wave**: `WS-E` (Bahaa for prop-driven UI components; Ahmed/Marwan for API containers & hooks) · Wave 4 (Tickets) & Wave 5 (Batch, Settings, Live Map)  
 **Created**: 2026-12-11  
 **Status**: Approved (Locked by `PLAN.md` §1, §6a + `docs/contracts/phase-2-handoff.md` working agreement)  
-**Source of Truth**: `PLAN.md` §1 (Leaflet + OSM, shadcn `base-nova` on `@base-ui/react`); `docs/contracts/phase-2-handoff.md` (UI/container split); `docs/contracts/m3a-ticket-core-implementation.md`; `docs/contracts/suggestion-contract.md`; `docs/contracts/ping-schema.md`
+**Source of Truth**: `PLAN.md` §1 (Leaflet + OSM, shadcn `base-nova` on `@base-ui/react`); `docs/contracts/phase-2-handoff.md` (UI/container split); `docs/contracts/phase-3-4-openapi-conventions.md`; `docs/contracts/m3a-ticket-core-implementation.md`; `docs/contracts/suggestion-contract.md`; `docs/contracts/ping-schema.md`
 
 ---
 
@@ -88,7 +88,7 @@ As CS or Admin, I watch checked-in technicians in real time on an OpenStreetMap 
 ### Measurable Outcomes
 
 - **SC-001**: All new web UI components and containers pass `pnpm --filter fahd-dashboard test`, `lint`, and `typecheck` with zero `@radix-ui/*` or Google Maps dependencies.
-- **SC-002**: Every action enforcing RBAC in the UI is backed by server-side controller/guard assertions and matches the frozen Phase 3 OpenAPI snapshot.
+- **SC-002**: Every action enforcing RBAC in the UI is backed by server-side controller/guard assertions and matches the Nest Swagger OpenAPI snapshot generated per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`pnpm --filter @alfahd/api openapi:generate` -> `docs/contracts/nest-openapi.snapshot.json`, `#180`).
 
 ---
 

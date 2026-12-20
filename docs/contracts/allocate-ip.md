@@ -26,7 +26,7 @@ Replaces human IP approval queues with automatic, atomic, per-ticket IPv4 reserv
 
 ### Idempotency & Allocation Algorithm
 
-Inside `this.repo.transaction(async (tx) => ...)`:
+Inside `this.db.transaction(async (tx) => ...)` (direct Drizzle `@Inject(DRIZZLE)`, epic `#176` / `#189`):
 
 1. Lock the ticket row (`FOR UPDATE`).
 2. If `ticket.assignedIpId` is already non-null:

@@ -4,7 +4,7 @@
 **Stream & Wave**: `WS-C` (Ahmed) + `WS-P` (Marwan, migrations & contract freeze) · Wave 4  
 **Created**: 2026-12-11  
 **Status**: Approved (Locked by `PLAN.md` + `docs/contracts/m3a-ticket-core-implementation.md`)  
-**Source of Truth**: `PLAN.md` §3 M3a, §4; `docs/contracts/m3a-ticket-core-implementation.md`; `docs/contracts/allocate-ip.md`; `docs/contracts/router-transition.md`; `GLOSSARY.md`
+**Source of Truth**: `PLAN.md` §3 M3a, §4; `docs/contracts/m3a-ticket-core-implementation.md`; `docs/contracts/allocate-ip.md`; `docs/contracts/router-transition.md`; `docs/contracts/phase-3-4-openapi-conventions.md`; `GLOSSARY.md`
 
 ---
 
@@ -97,7 +97,7 @@ As CS or Admin, I record a 1–5 star rating and optional feedback on `COMPLETED
 ### Functional Requirements
 
 - **FR-001**: System MUST manage minimal `customers` stubs (`id, name, phone, address, gps_lat, gps_lng, status, created_at, updated_at`) without M4 CRM fields (`national_id`, `subscription_plan`, billing).
-- **FR-002**: System MUST generate `TCK-YYYYMMDD-XXXX` ticket numbers, apply outage default priorities (`HIGH` for `TECHNICAL_ISSUE`/`MAINTENANCE`, `MEDIUM` for `INSTALLATION`/`COMPLAINT`), and enforce the transition whitelist and RBAC matrix in [m3a-ticket-core-implementation.md](../../docs/contracts/m3a-ticket-core-implementation.md) §5.3 & §9 (including `403` technician isolation on `GET /tickets/:id`).
+- **FR-002**: System MUST generate `TCK-YYYYMMDD-XXXX` ticket numbers, apply outage default priorities (`HIGH` for `TECHNICAL_ISSUE`/`MAINTENANCE`, `MEDIUM` for `INSTALLATION`/`COMPLAINT`), and enforce the transition whitelist and RBAC matrix in [m3a-ticket-core-implementation.md](../../docs/contracts/m3a-ticket-core-implementation.md) §5.3 & §9 (including `403` technician isolation on `GET /tickets/:id`). Endpoints rely on global `APP_GUARD` JWT authentication (`#178`, no per-controller auth guard) with `@Roles(...)` RBAC, canonical technician eligibility via `isEligibleTechnician` / `validateActiveTechnician` (`apps/api/src/users/user-eligibility.ts`, `#182`), and explicit Swagger decorators per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`).
 - **FR-003**: System MUST enforce `>= 1` completion photo for `INSTALLATION` tickets exclusively inside `TicketsService.complete()` and validate `<= 5 MB` JPEG/PNG uploads via `StorageService`.
 - **FR-004**: System MUST implement idempotent `POST /tickets/:id/allocate-ip`, atomic close-time `RoutersService.transition()` + `IpService.bindCustomer()`, and cancel-time `IpService.release()` (`assigned_ip_id = null`) per [allocate-ip.md](../../docs/contracts/allocate-ip.md) and [router-transition.md](../../docs/contracts/router-transition.md).
 - **FR-005**: System MUST record `1–5` star CS ratings on `COMPLETED` tickets only and emit `ticket_status_history` rows on every status change.
@@ -113,7 +113,7 @@ As CS or Admin, I record a 1–5 star rating and optional feedback on `COMPLETED
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of status transitions, photo guards, IP allocations, and close/cancel transactions pass Vitest unit and Supertest E2E specs with zero Docker dependency.
+- **SC-001**: 100% of status transitions, photo guards, IP allocations, and close/cancel transactions pass Vitest unit and Supertest E2E specs on the shared in-memory PGLite harness (`#177`) with real Drizzle migrations and zero Docker dependency.
 - **SC-002**: Concurrent `allocate-ip` requests never assign the same IP to two tickets or two IPs to one ticket.
 - **SC-003**: Any router or IP error during `INSTALLATION` completion leaves `tickets`, `routers`, `router_assignments`, `ip_addresses`, and `ip_history` completely unchanged.
 
@@ -122,4 +122,4 @@ As CS or Admin, I record a 1–5 star rating and optional feedback on `COMPLETED
 ## Data Model & Bad Shape Rules
 
 - **Tables owned by M3a:** `customers` (stub only: `id, name, phone, address, gps_lat, gps_lng, status, created_at, updated_at`), `tickets` (`customer_id` bare UUID with index, **no DB FK**), `ticket_status_history`, `ticket_photos`, plus additive bare nullable `router_assignments.customer_id` UUID (no DB FK until M4a).
-- **Reject if:** `customers` adds `national_id` or `subscription_plan`; `tickets.customer_id` or `router_assignments.customer_id` has a real DB FK; router/IP updates run outside the close transaction; photo rule is duplicated per endpoint; IP uses any status outside `FREE | RESERVED`; `RoutersService` whitelist is bypassed.
+- **Reject if:** `customers` adds `national_id` or `subscription_plan`; `tickets.customer_id` or `router_assignments.customer_id` has a real DB FK; router/IP updates run outside the close transaction; photo rule is duplicated per endpoint; IP uses any status outside `FREE | RESERVED`; `RoutersService` whitelist is bypassed; `RepositoryService` / `BaseRepository` facade is reintroduced instead of direct Drizzle `@Inject(DRIZZLE)` (epic `#176` / `#189`).
