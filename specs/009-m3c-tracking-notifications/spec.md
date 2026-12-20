@@ -4,7 +4,7 @@
 **Stream & Wave**: `WS-D` (Marwan) · Wave 4 (schemas + check-in seam) & Wave 5 (gateway, live map, FCM)  
 **Created**: 2026-12-11  
 **Status**: Approved (Locked by `PLAN.md` + `docs/contracts/ping-schema.md` + `docs/contracts/push-payload.md`)  
-**Source of Truth**: `PLAN.md` §1, §2a, §3 M3c, §4; `docs/contracts/ping-schema.md`; `docs/contracts/push-payload.md`
+**Source of Truth**: `PLAN.md` §1, §2a, §3 M3c, §4; `docs/adr/0002-single-node-runtime-for-low-scale.md`; `docs/contracts/phase-3-4-openapi-conventions.md`; `docs/contracts/ping-schema.md`; `docs/contracts/push-payload.md`
 
 ---
 
@@ -32,7 +32,7 @@ As a checked-in field technician, my device sends periodic GPS pings over an aut
 1. **Given** a client connecting to `/tracking` without a valid JWT in handshake auth, **Then** the gateway immediately disconnects the socket.
 2. **Given** an authenticated `TECHNICIAN` sending `location:ping` with a spoofed `technicianId` in payload, **Then** the server ignores the payload ID and uses `socket.data.user.userId` exclusively.
 3. **Given** a `TECHNICIAN` who is **not** checked in today (or already checked out), **When** sending `location:ping`, **Then** the server returns `{ ok: false, code: 'NOT_CHECKED_IN' }` and persists nothing to `technician_locations` or `ticket_routes`.
-4. **Given** a checked-in `TECHNICIAN` with an active `IN_PROGRESS` ticket, **When** sending valid `{ lat, lng }`, **Then** `technician_locations` is upserted, `ticket_routes` records a point stamped with the server timestamp and `ticketId`, and `live-map:update` is broadcast to the `live-map` room across instances via `@socket.io/redis-adapter`.
+4. **Given** a checked-in `TECHNICIAN` with an active `IN_PROGRESS` ticket, **When** sending valid `{ lat, lng }`, **Then** `technician_locations` is upserted, `ticket_routes` records a point stamped with the server timestamp and `ticketId`, and `live-map:update` is broadcast to the `live-map` room (single-node by default per ADR 0002; across instances via opt-in `@socket.io/redis-adapter` only when running `>1` API replica).
 
 ---
 
@@ -80,8 +80,8 @@ As a Technician, my Android device registers its FCM token idempotently so I rec
 ### Functional Requirements
 
 - **FR-001**: System MUST authenticate `/tracking` Socket.io handshakes via JWT, derive `technicianId` solely from `socket.data.user.userId`, run single-node by default (`@socket.io/redis-adapter` opt-in via config for >1 API replica only), and gate `location:ping` via `AttendanceService.isCheckedIn()` (direct indexed Postgres lookup; no Redis cache).
-- **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=365`, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md).
-- **FR-003**: System MUST provide idempotent `POST /notifications/device-tokens` upsert, soft-deactivate `DELETE /notifications/device-tokens/:deviceId`, and BullMQ `notifications` worker (`PUSH_PROVIDER=fcm|noop`, chunked at `<= 500`, string `data` values) per [push-payload.md](../../docs/contracts/push-payload.md).
+- **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=365`, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md). REST endpoints use global `APP_GUARD` JWT authentication (`#178`) and explicit Swagger decorators per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`). The `tracking-cleanup` worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`).
+- **FR-003**: System MUST provide idempotent `POST /notifications/device-tokens` upsert, soft-deactivate `DELETE /notifications/device-tokens/:deviceId`, and BullMQ `notifications` worker (`PUSH_PROVIDER=fcm|noop`, chunked at `<= 500`, string `data` values) per [push-payload.md](../../docs/contracts/push-payload.md). REST endpoints use global `APP_GUARD` (`#178`) and follow [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`). The `notifications` worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`).
 
 ### Key Entities
 

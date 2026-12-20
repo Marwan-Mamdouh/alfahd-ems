@@ -58,7 +58,7 @@ Distinguish three categories:
    - `ticket_photos` (normalized completion photo records)
    - Database migration generated via `drizzle-kit generate`.
 3. **Direct-Drizzle Persistence (epic #176)**:
-   - `CustomersService` and `TicketsService` (photos and status history included) own their Drizzle queries directly. Do NOT create repository classes, extend `BaseRepository`, or register anything in `RepositoryService` (all being deleted in #189).
+   - `CustomersService` and `TicketsService` (photos and status history included) own their Drizzle queries directly. Do NOT create repository classes, extend `BaseRepository`, or register anything in `RepositoryService` (dissolved in #189).
    - Customer existence checks go through `CustomersService`; photo counts are a `TicketsService` method taking the caller `tx`.
 4. **Tickets Core Service & Controller (`apps/api/src/modules/tickets/`)**:
    - Ticket CRUD, multi-criteria pagination, filtering by `status`, `type`, `priority`, `assignedTechnicianId`, `customerId`, and date ranges.
@@ -293,7 +293,7 @@ export type NewTicketPhoto = typeof ticketPhotos.$inferInsert;
 - **Single Source of Truth**: The photo requirement is enforced exclusively inside `TicketsService.complete()`, guaranteeing that no caller (REST controller, future mobile app, or admin override) can bypass it:
   ```typescript
   if (ticket.type === "INSTALLATION") {
-    const photoCount = await this.repo.ticketPhotos.countByTicketId(
+    const photoCount = await this.countPhotosByTicketId(
       ticket.id,
       tx,
     );
