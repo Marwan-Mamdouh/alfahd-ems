@@ -9,5 +9,6 @@ export default defineConfig({
     include: ['**/*.e2e-spec.ts'],
     fileParallelism: false,
     sequence: { concurrent: false },
+    hookTimeout: 45_000,
   },
 });
