@@ -5,6 +5,9 @@ import { PERMISSIONS } from "@/core/permissions/permissions";
 import {
   PROPOSED_PHASE3_NAV_CATALOG,
   getProposedCustomerCapabilities,
+  getProposedDispatchSettingsCapabilities,
+  getProposedMorningAssignmentCapabilities,
+  getProposedTechnicianCapabilities,
   getProposedTicketCapabilities,
   getProposedTrackingCapabilities,
   hasProposedPermission,
@@ -86,7 +89,7 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(hasProposedPermission(null, "tickets.read")).toBe(false);
   });
 
-  it("derives preliminary customer and tracking capabilities safely (fail-closed for non-ADMIN/CS)", () => {
+  it("derives preliminary customer, tracking, technician, morning-assignment, and admin-only dispatch settings capabilities safely", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
     expect(hasProposedPermission(Role.CS, "tracking.view")).toBe(true);
@@ -113,15 +116,49 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
       viewTicketRoute: false,
     });
 
-    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(3);
+    expect(getProposedTechnicianCapabilities(Role.CS)).toEqual({
+      read: true,
+      assignTicket: true,
+      redistribute: true,
+    });
+    expect(getProposedTechnicianCapabilities(Role.WAREHOUSE_STAFF).read).toBe(false);
+    expect(getProposedMorningAssignmentCapabilities(Role.CS)).toEqual({
+      view: true,
+      runBatch: true,
+      confirmBatch: true,
+      overrideSuggestion: true,
+      rejectSuggestion: true,
+    });
+    expect(getProposedMorningAssignmentCapabilities(Role.TECHNICIAN).view).toBe(false);
+
+    // Admin-only batch schedule settings fail closed for CS, TECHNICIAN, and null
+    expect(getProposedDispatchSettingsCapabilities(Role.ADMIN)).toEqual({
+      view: true,
+      edit: true,
+    });
+    expect(getProposedDispatchSettingsCapabilities(Role.CS)).toEqual({
+      view: false,
+      edit: false,
+    });
+    expect(getProposedDispatchSettingsCapabilities(Role.TECHNICIAN)).toEqual({
+      view: false,
+      edit: false,
+    });
+    expect(getProposedDispatchSettingsCapabilities(null)).toEqual({
+      view: false,
+      edit: false,
+    });
+
+    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(5);
     const trackingNav = PROPOSED_PHASE3_NAV_CATALOG.find((item) => item.milestone === "M3c");
     expect(trackingNav?.previewHref).toBe("/tracking-preview");
     expect(trackingNav?.proposedProductionHref).toBe("/live-map");
   });
 
-  it("excludes M3b dispatch check-in/load exports from M3a contracts and fixtures", () => {
-    expect("TECHNICIAN_CHECKIN_STATES" in phase3Contracts).toBe(false);
-    expect("PREVIEW_TECHNICIANS" in phase3Fixtures).toBe(false);
+  it("keeps M3a assignable technician options separate from M3b operational models", () => {
+    expect("TECHNICIAN_CHECKIN_STATES" in phase3Contracts).toBe(true);
+    expect("PREVIEW_TECHNICIANS" in phase3Fixtures).toBe(true);
     expect("PREVIEW_ASSIGNABLE_TECHNICIANS" in phase3Fixtures).toBe(true);
+    expect("DecideSuggestionInput" in phase3Contracts).toBe(false);
   });
 });
