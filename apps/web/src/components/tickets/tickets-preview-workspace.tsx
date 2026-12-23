@@ -3,24 +3,31 @@
 import { useMemo, useState } from "react";
 import { Plus, Ticket } from "lucide-react";
 import { Role, TicketStatus, TicketType } from "@alfahd/types";
+import { CustomerForm } from "@/components/customers/customer-form";
 import { PageHeader } from "@/components/shared/page-header/page-header";
 import { Button } from "@/components/ui/button";
 import type {
-  AssignTicketInput,
-  CancelTicketInput,
+  AssignTicketDto,
+  CancelTicketDto,
   CreateTicketFormValues,
-  RateTicketInput,
+  CustomerStubFormValues,
+  CustomerStubRow,
   Remote,
+  SubmitTicketRatingDto,
+  TicketActionsState,
   TicketDetailModel,
   TicketFilter,
   TicketRow,
 } from "@/phase3-proposal/contracts";
 import {
+  PREVIEW_ASSIGNABLE_TECHNICIANS,
   PREVIEW_CUSTOMERS,
-  PREVIEW_TECHNICIANS,
   PREVIEW_TICKETS,
 } from "@/phase3-proposal/fixtures";
-import { getProposedTicketCapabilities } from "@/phase3-proposal/permissions-proposal";
+import {
+  getProposedCustomerCapabilities,
+  getProposedTicketCapabilities,
+} from "@/phase3-proposal/permissions-proposal";
 import {
   TicketAssignDialog,
   TicketCancelDialog,
@@ -48,6 +55,7 @@ function toCairoDateKey(isoTimestamp: string): string | null {
 type PreviewMode = "ready" | "loading" | "empty" | "error";
 
 export function TicketsPreviewWorkspace() {
+  const [customers, setCustomers] = useState<CustomerStubRow[]>([...PREVIEW_CUSTOMERS]);
   const [tickets, setTickets] = useState<TicketDetailModel[]>([...PREVIEW_TICKETS]);
   const [filter, setFilter] = useState<TicketFilter>({});
   const [page, setPage] = useState(1);
@@ -56,12 +64,32 @@ export function TicketsPreviewWorkspace() {
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [isQuickCreateCustomerOpen, setIsQuickCreateCustomerOpen] = useState(false);
   const [assignTarget, setAssignTarget] = useState<TicketRow | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TicketRow | null>(null);
   const [rateTarget, setRateTarget] = useState<TicketRow | null>(null);
   const [photoTarget, setPhotoTarget] = useState<TicketRow | null>(null);
 
+  const [actions, setActions] = useState<TicketActionsState>({});
+  const [createAction, setCreateAction] = useState<{ pending: boolean; error: string | null }>({
+    pending: false,
+    error: null,
+  });
+
   const capabilities = useMemo(() => getProposedTicketCapabilities(previewRole), [previewRole]);
+  const customerCapabilities = useMemo(
+    () => getProposedCustomerCapabilities(previewRole),
+    [previewRole]
+  );
+
+  const setActionState = (
+    key: keyof TicketActionsState,
+    pending: boolean,
+    error: string | null
+  ) => {
+    setActions((prev) => ({ ...prev, [key]: { pending, error } }));
+  };
 
   const invalidDateRange = isTicketDateRangeInvalid(filter.from, filter.to);
 
@@ -145,10 +173,33 @@ export function TicketsPreviewWorkspace() {
     [tickets, selectedTicketId]
   );
 
-  const handleCreateTicket = async (values: CreateTicketFormValues) => {
-    const customer = PREVIEW_CUSTOMERS.find((c) => c.id === values.customerId);
-    if (!customer) return;
+  const handleQuickCreateCustomer = async (values: CustomerStubFormValues) => {
+    const now = new Date().toISOString();
+    const created: CustomerStubRow = {
+      id: `cust-${Date.now()}`,
+      name: values.name,
+      phone: values.phone,
+      address: values.address,
+      gpsLat: values.gpsLat ?? null,
+      gpsLng: values.gpsLng ?? null,
+      status: values.status,
+      createdAt: now,
+      updatedAt: now,
+      openTicketsCount: 0,
+    };
+    setCustomers((prev) => [created, ...prev]);
+    setSelectedCustomerId(created.id);
+    setIsQuickCreateCustomerOpen(false);
+  };
 
+  const handleCreateTicket = async (values: CreateTicketFormValues) => {
+    const customer = customers.find((c) => c.id === values.customerId);
+    if (!customer) {
+      setCreateAction({ pending: false, error: "العميل المختار غير موجود." });
+      return;
+    }
+
+    setCreateAction({ pending: true, error: null });
     const now = new Date().toISOString();
     const nextNum = `TCK-20261208-${String(tickets.length + 1).padStart(4, "0")}`;
     const created: TicketDetailModel = {
@@ -181,14 +232,17 @@ export function TicketsPreviewWorkspace() {
       history: [],
     };
     setTickets((prev) => [created, ...prev]);
+    setCreateAction({ pending: false, error: null });
+    setSelectedCustomerId("");
     setIsCreateOpen(false);
     setPreviewMode("ready");
   };
 
-  const handleAssign = async (input: AssignTicketInput) => {
+  const handleAssign = async (input: AssignTicketDto) => {
     if (!assignTarget) return;
-    const tech = PREVIEW_TECHNICIANS.find((t) => t.id === input.technicianId);
+    const tech = PREVIEW_ASSIGNABLE_TECHNICIANS.find((t) => t.id === input.technicianId);
     if (!tech) return;
+    setActionState("assign", true, null);
     const now = new Date().toISOString();
 
     setTickets((prev) =>
@@ -209,7 +263,7 @@ export function TicketsPreviewWorkspace() {
                   fromStatus: t.status,
                   toStatus: TicketStatus.ASSIGNED,
                   changedBy: { id: "preview-user", name: "مستخدم المعاينة" },
-                  reason: input.notes ?? null,
+                  reason: input.reason ?? null,
                   createdAt: now,
                 },
               ],
@@ -217,11 +271,13 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("assign", false, null);
     setAssignTarget(null);
   };
 
-  const handleCancel = async (input: CancelTicketInput) => {
+  const handleCancel = async (input: CancelTicketDto) => {
     if (!cancelTarget) return;
+    setActionState("cancel", true, null);
     const now = new Date().toISOString();
 
     setTickets((prev) =>
@@ -230,6 +286,8 @@ export function TicketsPreviewWorkspace() {
           ? {
               ...t,
               status: TicketStatus.CANCELLED,
+              // M3a §5.3: cancelling releases only the allocated IP; router stays in technician custody.
+              assignedIp: null,
               cancelledAt: now,
               cancellationReason: input.reason,
               cancelledBy: { id: "preview-user", name: "مستخدم المعاينة" },
@@ -250,11 +308,13 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("cancel", false, null);
     setCancelTarget(null);
   };
 
-  const handleRate = async (input: RateTicketInput) => {
+  const handleRate = async (input: SubmitTicketRatingDto) => {
     if (!rateTarget) return;
+    setActionState("rate", true, null);
     const now = new Date().toISOString();
 
     setTickets((prev) =>
@@ -271,11 +331,13 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("rate", false, null);
     setRateTarget(null);
   };
 
   const handleUploadPhoto = async (file: File) => {
     if (!photoTarget) return;
+    setActionState("uploadPhoto", true, null);
     const now = new Date().toISOString();
 
     setTickets((prev) =>
@@ -301,10 +363,12 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("uploadPhoto", false, null);
     setPhotoTarget(null);
   };
 
   const handleStartTicket = (ticket: TicketDetailModel) => {
+    setActionState("start", true, null);
     const now = new Date().toISOString();
     setTickets((prev) =>
       prev.map((t) =>
@@ -330,10 +394,12 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("start", false, null);
   };
 
   const handleCompleteTicket = (ticket: TicketDetailModel) => {
     if (ticket.type === TicketType.INSTALLATION && ticket.photos.length === 0) return;
+    setActionState("complete", true, null);
     const now = new Date().toISOString();
     setTickets((prev) =>
       prev.map((t) =>
@@ -359,6 +425,7 @@ export function TicketsPreviewWorkspace() {
           : t
       )
     );
+    setActionState("complete", false, null);
   };
 
   return (
@@ -367,7 +434,7 @@ export function TicketsPreviewWorkspace() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span>
             <strong>معاينة المرحلة الثالثة (M3a Tickets — بيانات تجريبية معزولة):</strong> هذه
-            الواجهة غير متصلة بالخادم وتعمل بعقود أولية قيد المراجعة.
+            الواجهة غير متصلة بالخادم وتستخدم عقود <code>@alfahd/types</code> المجمّدة.
           </span>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -407,6 +474,7 @@ export function TicketsPreviewWorkspace() {
         <TicketDetail
           data={{ kind: "ready", value: selectedTicket }}
           capabilities={capabilities}
+          actions={actions}
           onBack={() => setSelectedTicketId(null)}
           onAssign={(t) => setAssignTarget(t)}
           onStart={handleStartTicket}
@@ -424,7 +492,11 @@ export function TicketsPreviewWorkspace() {
               capabilities.create && (
                 <Button
                   type="button"
-                  onClick={() => setIsCreateOpen(true)}
+                  onClick={() => {
+                    setSelectedCustomerId("");
+                    setCreateAction({ pending: false, error: null });
+                    setIsCreateOpen(true);
+                  }}
                   className="bg-teal-600 text-white hover:bg-teal-700"
                   data-testid="ticket-create-open-btn"
                 >
@@ -465,7 +537,7 @@ export function TicketsPreviewWorkspace() {
 
           <TicketFilters
             filter={filter}
-            technicians={PREVIEW_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+            technicians={PREVIEW_ASSIGNABLE_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
             onFilterChange={(next) => {
               setFilter(next);
               setPage(1);
@@ -491,16 +563,33 @@ export function TicketsPreviewWorkspace() {
       <TicketForm
         key={`create-${isCreateOpen}`}
         isOpen={isCreateOpen}
-        customers={PREVIEW_CUSTOMERS}
-        onClose={() => setIsCreateOpen(false)}
+        customers={customers}
+        selectedCustomerId={selectedCustomerId}
+        onCustomerChange={setSelectedCustomerId}
+        canQuickCreateCustomer={customerCapabilities.create}
+        onQuickCreateCustomer={() => setIsQuickCreateCustomerOpen(true)}
+        action={createAction}
+        onClose={() => {
+          setIsQuickCreateCustomerOpen(false);
+          setIsCreateOpen(false);
+        }}
         onSubmit={handleCreateTicket}
+      />
+
+      <CustomerForm
+        key={`quick-customer-${isQuickCreateCustomerOpen}`}
+        isOpen={isQuickCreateCustomerOpen}
+        mode="create"
+        onClose={() => setIsQuickCreateCustomerOpen(false)}
+        onSubmit={handleQuickCreateCustomer}
       />
 
       <TicketAssignDialog
         key={`assign-${assignTarget?.id ?? "none"}-${Boolean(assignTarget)}`}
         isOpen={Boolean(assignTarget)}
         ticket={assignTarget}
-        technicians={PREVIEW_TECHNICIANS}
+        technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
+        action={actions.assign}
         onClose={() => setAssignTarget(null)}
         onConfirm={handleAssign}
       />
@@ -509,6 +598,7 @@ export function TicketsPreviewWorkspace() {
         key={`cancel-${cancelTarget?.id ?? "none"}-${Boolean(cancelTarget)}`}
         isOpen={Boolean(cancelTarget)}
         ticket={cancelTarget}
+        action={actions.cancel}
         onClose={() => setCancelTarget(null)}
         onConfirm={handleCancel}
       />
@@ -517,6 +607,7 @@ export function TicketsPreviewWorkspace() {
         key={`rate-${rateTarget?.id ?? "none"}-${Boolean(rateTarget)}`}
         isOpen={Boolean(rateTarget)}
         ticket={rateTarget}
+        action={actions.rate}
         onClose={() => setRateTarget(null)}
         onConfirm={handleRate}
       />
@@ -525,6 +616,7 @@ export function TicketsPreviewWorkspace() {
         key={`photo-${photoTarget?.id ?? "none"}-${Boolean(photoTarget)}`}
         isOpen={Boolean(photoTarget)}
         ticket={photoTarget}
+        action={actions.uploadPhoto}
         onClose={() => setPhotoTarget(null)}
         onUpload={handleUploadPhoto}
       />

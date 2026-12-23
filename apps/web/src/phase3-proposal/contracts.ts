@@ -1,19 +1,33 @@
 /**
- * @preliminary Phase 3 Frontend Preliminary Data Contracts.
+ * Phase 3 M3a Frontend View Models & Re-exports of Frozen `@alfahd/types` DTOs.
  *
- * Derived strictly from `PLAN.md` and `docs/contracts/m3a-ticket-core-implementation.md`.
- * These interfaces are NOT authoritative backend API contracts and MUST stay isolated
- * from `@alfahd/types` and production `src/core/api/*` until @Marwan-Mamdouh freezes
- * the Phase 3 OpenAPI snapshots and contract cards (`ping-schema`, `push-payload`).
+ * Wire DTOs (`CustomerDto`, `TicketDto`, `CreateTicketDto`, `AssignTicketDto`,
+ * `CancelTicketDto`, `SubmitTicketRatingDto`, etc.) are consumed directly from
+ * `@alfahd/types` (frozen on `master` per Epic #176 / M3a contract).
+ * Only presentation-specific view models and seam types live in this file.
  */
 import type {
+  AllocateTicketIpResponseDto,
+  AssignTicketDto,
+  CancelTicketDto,
+  CompleteTicketDto,
+  CreateCustomerDto,
+  CreateTicketDto,
+  CustomerDto,
   CustomerStatus,
   IpStatus,
+  QueryCustomersDto,
+  QueryTicketsDto,
   Role,
   RouterStatus,
+  SubmitTicketRatingDto,
+  TicketDto,
+  TicketPhotoDto,
   TicketPriority,
   TicketStatus,
+  TicketStatusHistoryDto,
   TicketType,
+  UpdateCustomerDto,
   UserStatus,
 } from "@alfahd/types";
 import type {
@@ -25,39 +39,43 @@ import type {
   Remote,
 } from "@/phase2-handoff/interfaces";
 
-export type { ActionState, HistoricalPerson, ListProps, Mutation, Page, Remote };
+export type {
+  ActionState,
+  AllocateTicketIpResponseDto,
+  AssignTicketDto,
+  CancelTicketDto,
+  CompleteTicketDto,
+  CreateCustomerDto,
+  CreateTicketDto,
+  CustomerDto,
+  HistoricalPerson,
+  ListProps,
+  Mutation,
+  Page,
+  QueryCustomersDto,
+  QueryTicketsDto,
+  Remote,
+  SubmitTicketRatingDto,
+  TicketDto,
+  TicketPhotoDto,
+  TicketStatusHistoryDto,
+  UpdateCustomerDto,
+};
 
 // ─── M3a Customer Stub (Strictly Stub-Only; M4 CRM fields prohibited) ──────────
 
 /**
- * @preliminary M3a Customer Stub row.
+ * Presentation view model extending the frozen M3a `CustomerDto`.
  * Prohibited M4 fields: `nationalId`, `subscriptionPlan`, billing/contract fields.
  */
-export interface CustomerStubRow {
-  id: string;
-  name: string;
-  phone: string;
-  address: string;
-  gpsLat: number | null;
-  gpsLng: number | null;
-  status: CustomerStatus;
-  createdAt: string;
-  updatedAt: string;
-  /** Unresolved: whether M3a customer list returns active ticket counts inline. */
+export interface CustomerStubRow extends CustomerDto {
+  /** Optional presentation count supplied when available by parent container. */
   openTicketsCount?: number;
 }
 
-export interface CustomerStubFilter {
-  search?: string;
-  status?: CustomerStatus;
-}
+export type CustomerStubFilter = Pick<QueryCustomersDto, "search" | "status">;
 
-export interface CustomerStubFormValues {
-  name: string;
-  phone: string;
-  address: string;
-  gpsLat?: number | null;
-  gpsLng?: number | null;
+export interface CustomerStubFormValues extends CreateCustomerDto {
   status: CustomerStatus;
 }
 
@@ -68,34 +86,25 @@ export interface CustomerStubCapabilities {
   changeStatus: boolean;
 }
 
-// ─── M3a Ticket Core ──────────────────────────────────────────────────────────
+// ─── M3a Ticket Core (Presentation View Models over Frozen M3a DTOs) ──────────
 
-/** @preliminary Completion photo record (`ticket_photos`). */
-export interface TicketPhotoItem {
-  id: string;
-  ticketId: string;
-  photoUrl: string;
-  mimeType: string | null;
-  sizeBytes: number | null;
+/** Presentation photo item (`ticket_photos`) with resolved/unresolved actor. */
+export interface TicketPhotoItem extends Omit<
+  TicketPhotoDto,
+  "storageKey" | "uploadedBy" | "uploadedByName"
+> {
   uploadedBy: HistoricalPerson;
-  createdAt: string;
 }
 
-/** @preliminary Immutable audit record (`ticket_status_history`). */
-export interface TicketStatusHistoryItem {
-  id: string;
-  ticketId: string;
-  fromStatus: TicketStatus;
-  toStatus: TicketStatus;
+/** Presentation immutable audit record (`ticket_status_history`). */
+export interface TicketStatusHistoryItem extends Omit<
+  TicketStatusHistoryDto,
+  "changedBy" | "changedByName"
+> {
   changedBy: HistoricalPerson;
-  reason: string | null;
-  createdAt: string;
 }
 
-/**
- * @preliminary Ticket-to-IPv4 extension summary (reuses Phase 2 IpStatus).
- * Unresolved: whether IP is pre-selected on creation/assignment or auto-reserved on close.
- */
+/** Ticket-to-IPv4 extension summary (reuses Phase 2 `IpStatus`). */
 export interface TicketIpSummary {
   id: string;
   address: string;
@@ -104,7 +113,7 @@ export interface TicketIpSummary {
   notes?: string | null;
 }
 
-/** @preliminary Ticket-to-Router summary (read-only view inside ticket detail). */
+/** Ticket-to-Router summary (read-only view inside ticket detail). */
 export interface TicketRouterSummary {
   id: string;
   serialNumber: string;
@@ -112,15 +121,12 @@ export interface TicketRouterSummary {
   status: RouterStatus;
 }
 
-/** @preliminary Core ticket view model (`tickets`). */
+/** Core ticket view model derived from frozen `TicketDto` for prop-driven UI. */
 export interface TicketRow {
   id: string;
   ticketNumber: string;
   customerId: string;
-  customer: Pick<
-    CustomerStubRow,
-    "id" | "name" | "phone" | "address" | "gpsLat" | "gpsLng" | "status"
-  >;
+  customer: Pick<CustomerDto, "id" | "name" | "phone" | "address" | "gpsLat" | "gpsLng" | "status">;
   type: TicketType;
   priority: TicketPriority;
   status: TicketStatus;
@@ -149,40 +155,14 @@ export interface TicketDetailModel extends TicketRow {
   history: readonly TicketStatusHistoryItem[];
 }
 
-export interface TicketFilter {
-  search?: string;
-  status?: TicketStatus;
-  type?: TicketType;
-  priority?: TicketPriority;
-  assignedTechnicianId?: string;
-  customerId?: string;
-  from?: string;
-  to?: string;
-}
+export type TicketFilter = Omit<QueryTicketsDto, "page" | "limit">;
 
-/** @preliminary Client form values for `POST /tickets`. */
-export interface CreateTicketFormValues {
-  customerId: string;
-  type: TicketType;
+/**
+ * Form state for `POST /tickets`, aligned with frozen `CreateTicketDto`.
+ * Router/IP are never supplied at creation (`allocate-ip` & `complete` handle them later).
+ */
+export interface CreateTicketFormValues extends Omit<CreateTicketDto, "priority"> {
   priority: TicketPriority;
-  description: string;
-  /** Unresolved: whether router/IP can be linked at creation or only during assignment/close. */
-  assignedRouterId?: string;
-  assignedIpId?: string;
-}
-
-export interface AssignTicketInput {
-  technicianId: string;
-  notes?: string;
-}
-
-export interface CancelTicketInput {
-  reason: string;
-}
-
-export interface RateTicketInput {
-  rating: number;
-  feedback?: string;
 }
 
 export interface TicketCapabilities {
@@ -196,39 +176,27 @@ export interface TicketCapabilities {
   rate: boolean;
 }
 
-// ─── Technician Operations (M3a/M3b Dispatch View) ────────────────────────────
-
-/** @preliminary Documented attendance check-in state only (no invented scoring). */
-export const TECHNICIAN_CHECKIN_STATES = [
-  "CHECKED_IN",
-  "CHECKED_OUT",
-  "NOT_CHECKED_IN",
-  "UNKNOWN",
-] as const;
-
-export type TechnicianCheckInState = (typeof TECHNICIAN_CHECKIN_STATES)[number];
-
-/**
- * @preliminary Technician operational summary for dispatch/ticket views.
- * Availability strictly reflects `UserStatus` (`ACTIVE | ON_LEAVE | INACTIVE`) and
- * documented attendance check-in state—no invented workload formulas.
- */
-export interface TechnicianOperationRow {
-  id: string;
-  name: string;
-  photoUrl: string | null;
-  status: UserStatus;
-  assignedWarehouseId: string | null;
-  assignedWarehouseName: string | null;
-  checkInState: TechnicianCheckInState;
-  lastCheckInAt: string | null;
-  /** Read-only count supplied by backend; frontend never computes capacity rules. */
-  assignedTicketsCount: number;
-  inProgressTicketNumber: string | null;
+/** Per-action pending/error state so independent mutations never block or mask each other. */
+export interface TicketActionsState {
+  assign?: ActionState;
+  start?: ActionState;
+  complete?: ActionState;
+  cancel?: ActionState;
+  uploadPhoto?: ActionState;
+  rate?: ActionState;
 }
 
-export interface TechnicianDetailModel extends TechnicianOperationRow {
-  assignedTickets: readonly TicketRow[];
+// ─── M3a Technician Assignment Selector (Identity & Eligibility Only) ────────
+
+/**
+ * Minimal technician option required for M3a manual ticket assignment.
+ * M3b operational check-in and load metrics belong to Issue #158 / PR #167.
+ */
+export interface AssignableTechnicianOption {
+  id: string;
+  name: string;
+  status: UserStatus;
+  assignedWarehouseName?: string | null;
 }
 
 export type Phase3ProposalRole = Role;

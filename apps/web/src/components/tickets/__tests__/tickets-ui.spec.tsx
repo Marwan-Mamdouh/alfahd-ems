@@ -2,12 +2,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { IpStatus, TicketPriority, TicketStatus, TicketType } from "@alfahd/types";
+import { IpStatus, Role, TicketPriority, TicketStatus, TicketType } from "@alfahd/types";
 import {
+  PREVIEW_ASSIGNABLE_TECHNICIANS,
   PREVIEW_CUSTOMERS,
-  PREVIEW_TECHNICIANS,
   PREVIEW_TICKETS,
 } from "@/phase3-proposal/fixtures";
+import { getProposedTicketCapabilities } from "@/phase3-proposal/permissions-proposal";
 import {
   TicketAssignDialog,
   TicketCancelDialog,
@@ -99,7 +100,7 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       render(
         <TicketFilters
           filter={{ status: TicketStatus.PENDING }}
-          technicians={PREVIEW_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
           onFilterChange={onFilterChange}
           onReset={onReset}
         />
@@ -137,7 +138,7 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
             assignedTechnicianId: "tech-2",
             search: "TCK",
           }}
-          technicians={PREVIEW_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
           onFilterChange={onFilterChange}
         />
       );
@@ -161,7 +162,7 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
             status: TicketStatus.ASSIGNED,
             from: "2026-12-06",
           }}
-          technicians={PREVIEW_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
           onFilterChange={onFilterChange}
         />
       );
@@ -251,7 +252,7 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       await waitFor(() => expect(submitBtn.disabled).toBe(false));
     });
 
-    it("auto-defaults priority by ticket type, preserves manual override, and respects edit priority", async () => {
+    it("auto-defaults priority by ticket type, preserves manual override, and supports initial priority", async () => {
       const onSubmit = vi.fn(async () => {});
 
       const { unmount } = render(
@@ -322,45 +323,70 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect((screen.getByTestId("ticket-priority-select") as HTMLSelectElement).value).toBe(
         TicketPriority.HIGH
       );
+      expect(screen.getByText("إنشاء تذكرة ميدانية جديدة")).toBeDefined();
+      expect(screen.getByTestId("ticket-form-submit-btn").textContent).toContain("إنشاء التذكرة");
       unmountInitial();
 
-      // Editing existing ticket does not overwrite persisted priority
-      const onEditSubmit = vi.fn(async () => {});
+      // Explicit initialValues.priority is honored on mount
       render(
         <TicketForm
           isOpen={true}
-          mode="edit"
           customers={PREVIEW_CUSTOMERS}
           initialValues={{
             customerId: PREVIEW_CUSTOMERS[0].id,
             type: TicketType.TECHNICAL_ISSUE,
             priority: TicketPriority.LOW,
-            description: "تذكرة قائمة بأولوية منخفضة محفوظة",
+            description: "تذكرة مبدئية بأولوية محددة مسبقاً",
           }}
           onClose={vi.fn()}
-          onSubmit={onEditSubmit}
+          onSubmit={onSubmit}
         />
       );
-
       expect((screen.getByTestId("ticket-priority-select") as HTMLSelectElement).value).toBe(
         TicketPriority.LOW
       );
-      fireEvent.change(screen.getByTestId("ticket-type-select"), {
-        target: { value: TicketType.MAINTENANCE },
-      });
-      expect((screen.getByTestId("ticket-priority-select") as HTMLSelectElement).value).toBe(
-        TicketPriority.LOW
-      );
+    });
 
-      fireEvent.click(screen.getByTestId("ticket-form-submit-btn"));
-      await waitFor(() =>
-        expect(onEditSubmit).toHaveBeenCalledWith({
-          customerId: PREVIEW_CUSTOMERS[0].id,
-          type: TicketType.MAINTENANCE,
-          priority: TicketPriority.LOW,
-          description: "تذكرة قائمة بأولوية منخفضة محفوظة",
-        })
+    it("gates customer quick-create trigger by callback and permission and invokes callback", () => {
+      const onQuickCreate = vi.fn();
+
+      // 1. Omitted callback -> hidden
+      const { rerender } = render(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
       );
+      expect(screen.queryByTestId("ticket-quick-create-customer-btn")).toBeNull();
+
+      // 2. Callback provided but permission denied -> hidden
+      rerender(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          onQuickCreateCustomer={onQuickCreate}
+          canQuickCreateCustomer={false}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      expect(screen.queryByTestId("ticket-quick-create-customer-btn")).toBeNull();
+
+      // 3. Callback provided and authorized -> visible and triggers callback
+      rerender(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          onQuickCreateCustomer={onQuickCreate}
+          canQuickCreateCustomer={true}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.click(screen.getByTestId("ticket-quick-create-customer-btn"));
+      expect(onQuickCreate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -386,11 +412,46 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(completeBtn.disabled).toBe(true);
       expect(screen.getByTestId("ticket-history-timeline")).toBeDefined();
       expect(screen.getByTestId("ticket-ip-extension-card")).toBeDefined();
-      expect(screen.getByTestId("status-badge-free")).toBeDefined();
+      expect(screen.getByTestId("status-badge-reserved")).toBeDefined();
+      expect(screen.getByTestId("ticket-photos-empty")).toBeDefined();
     });
 
-    it("reuses Phase 2 IP badges inside TicketIpExtensionCard", () => {
-      render(
+    it("reflects frozen M3a IP allocation lifecycle wording inside TicketIpExtensionCard", () => {
+      // IN_PROGRESS installation ticket fixture uses IpStatus.RESERVED
+      expect(PREVIEW_TICKETS[0].assignedIp?.status).toBe(IpStatus.RESERVED);
+
+      const { rerender } = render(
+        <TicketIpExtensionCard
+          ticketType={TicketType.INSTALLATION}
+          ticketStatus={TicketStatus.IN_PROGRESS}
+          assignedRouter={PREVIEW_TICKETS[0].assignedRouter}
+          assignedIp={PREVIEW_TICKETS[0].assignedIp}
+        />
+      );
+
+      expect(screen.getByTestId("status-badge-reserved")).toBeDefined();
+      expect(screen.getByTestId("ticket-ip-lifecycle-badge").textContent).toContain(
+        "محجوز أثناء التنفيذ"
+      );
+      expect(screen.getByTestId("ticket-ip-lifecycle-note").textContent).toContain(
+        "UPDATE_METADATA"
+      );
+      expect(screen.queryByText(/يتحول إلى RESERVED/)).toBeNull();
+      expect(screen.queryByText(/يُربط تلقائياً عند الإغلاق/)).toBeNull();
+
+      // IN_PROGRESS installation without IP yet references allocate-ip
+      rerender(
+        <TicketIpExtensionCard
+          ticketType={TicketType.INSTALLATION}
+          ticketStatus={TicketStatus.IN_PROGRESS}
+          assignedRouter={PREVIEW_TICKETS[0].assignedRouter}
+          assignedIp={null}
+        />
+      );
+      expect(screen.getByText(/POST \/tickets\/:id\/allocate-ip/)).toBeDefined();
+
+      // COMPLETED installation with RESERVED IP
+      rerender(
         <TicketIpExtensionCard
           ticketType={TicketType.INSTALLATION}
           ticketStatus={TicketStatus.COMPLETED}
@@ -406,16 +467,19 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
 
       expect(screen.getByText("192.168.100.18")).toBeDefined();
       expect(screen.getByTestId("status-badge-reserved")).toBeDefined();
+      expect(screen.getByTestId("ticket-ip-lifecycle-badge").textContent).toContain(
+        "تم ربط العميل عند الإغلاق"
+      );
     });
 
-    it("excludes ON_LEAVE and INACTIVE technicians in TicketAssignDialog", async () => {
+    it("excludes ON_LEAVE and INACTIVE technicians and submits AssignTicketDto.reason in TicketAssignDialog", async () => {
       const onConfirm = vi.fn(async () => {});
 
       render(
         <TicketAssignDialog
           isOpen={true}
           ticket={PREVIEW_TICKETS[1]}
-          technicians={PREVIEW_TECHNICIANS}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
           onClose={vi.fn()}
           onConfirm={onConfirm}
         />
@@ -428,19 +492,22 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(select.textContent).not.toContain("مصطفى عادل فؤاد");
 
       fireEvent.change(select, { target: { value: "tech-1" } });
+      fireEvent.change(screen.getByTestId("ticket-assign-reason-input"), {
+        target: { value: "تعيين عاجل" },
+      });
       fireEvent.click(screen.getByTestId("ticket-assign-submit-btn"));
       await waitFor(() =>
         expect(onConfirm).toHaveBeenCalledWith({
           technicianId: "tech-1",
-          notes: undefined,
+          reason: "تعيين عاجل",
         })
       );
     });
 
-    it("requires non-blank reason in TicketCancelDialog", async () => {
+    it("requires non-blank reason (accepting short non-blank) and shows IP-only release warning in TicketCancelDialog", async () => {
       const onConfirm = vi.fn(async () => {});
 
-      render(
+      const { rerender } = render(
         <TicketCancelDialog
           isOpen={true}
           ticket={PREVIEW_TICKETS[0]}
@@ -449,19 +516,57 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
         />
       );
 
+      // IP-only release warning appears when assignedIp is set and explicitly keeps router custody
+      const warning = screen.getByTestId("ticket-cancel-ip-warning");
+      expect(warning.textContent).toContain("192.168.100.24");
+      expect(warning.textContent).toContain("فقط");
+      expect(warning.textContent).toContain("عهدة الفني");
+
+      // Empty reason rejected
       fireEvent.click(screen.getByTestId("ticket-cancel-submit-btn"));
       expect(screen.getByTestId("ticket-cancel-error")).toBeDefined();
       expect(onConfirm).not.toHaveBeenCalled();
 
+      // Whitespace-only reason rejected
+      fireEvent.change(screen.getByTestId("ticket-cancel-reason-input"), {
+        target: { value: "   " },
+      });
+      fireEvent.click(screen.getByTestId("ticket-cancel-submit-btn"));
+      expect(screen.getByTestId("ticket-cancel-error")).toBeDefined();
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      // Short valid non-blank reason accepted and trimmed
+      fireEvent.change(screen.getByTestId("ticket-cancel-reason-input"), {
+        target: { value: " لا " },
+      });
+      fireEvent.click(screen.getByTestId("ticket-cancel-submit-btn"));
+      await waitFor(() =>
+        expect(onConfirm).toHaveBeenLastCalledWith({
+          reason: "لا",
+        })
+      );
+
+      // Normal reason accepted
       fireEvent.change(screen.getByTestId("ticket-cancel-reason-input"), {
         target: { value: "إلغاء بناءً على طلب المشترك" },
       });
       fireEvent.click(screen.getByTestId("ticket-cancel-submit-btn"));
       await waitFor(() =>
-        expect(onConfirm).toHaveBeenCalledWith({
+        expect(onConfirm).toHaveBeenLastCalledWith({
           reason: "إلغاء بناءً على طلب المشترك",
         })
       );
+
+      // Ticket with router only (no IP) does NOT show the IP release warning
+      rerender(
+        <TicketCancelDialog
+          isOpen={true}
+          ticket={{ ...PREVIEW_TICKETS[0], assignedIp: null }}
+          onClose={vi.fn()}
+          onConfirm={onConfirm}
+        />
+      );
+      expect(screen.queryByTestId("ticket-cancel-ip-warning")).toBeNull();
     });
 
     it("supports accessible star radiogroup selection and validates rating in TicketRatingDialog", async () => {
@@ -593,13 +698,13 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       );
       expect(screen.queryByTestId("ticket-detail-assign-btn")).toBeNull();
 
-      // 6. TicketAssignDialog submits approved payload for IN_PROGRESS ticket with active tech
+      // 6. TicketAssignDialog submits approved AssignTicketDto for IN_PROGRESS ticket with active tech
       const onConfirm = vi.fn(async () => {});
       render(
         <TicketAssignDialog
           isOpen={true}
           ticket={inProgressTicket}
-          technicians={PREVIEW_TECHNICIANS}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
           onClose={vi.fn()}
           onConfirm={onConfirm}
         />
@@ -611,8 +716,258 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       await waitFor(() =>
         expect(onConfirm).toHaveBeenCalledWith({
           technicianId: "tech-2",
-          notes: undefined,
+          reason: undefined,
         })
+      );
+    });
+
+    it("opens, displays, and closes photo gallery lightbox and rejects unsafe URLs", async () => {
+      const ticketWithPhotos = {
+        ...PREVIEW_TICKETS[0],
+        photos: [
+          ...PREVIEW_TICKETS[0].photos,
+          {
+            id: "photo-unsafe",
+            ticketId: "tck-1",
+            photoUrl: "javascript:alert(1)",
+            mimeType: "image/png",
+            sizeBytes: 100,
+            uploadedBy: { id: "tech-1", name: null },
+            createdAt: "2026-12-08T09:10:00.000Z",
+          },
+        ],
+      };
+
+      render(<TicketDetail data={{ kind: "ready", value: ticketWithPhotos }} />);
+
+      // Unsafe URL is blocked from rendering as an img trigger
+      expect(screen.queryByTestId("ticket-photo-thumb-photo-unsafe")).toBeNull();
+      expect(screen.getByTestId("ticket-photo-unsafe-photo-unsafe")).toBeDefined();
+
+      // Open lightbox by clicking valid thumbnail
+      const thumbBtn = screen.getByTestId("ticket-photo-thumb-photo-1") as HTMLButtonElement;
+      thumbBtn.focus();
+      fireEvent.click(thumbBtn);
+
+      expect(screen.getByTestId("ticket-photo-lightbox")).toBeDefined();
+      const fullImg = screen.getByTestId("ticket-photo-lightbox-image") as HTMLImageElement;
+      expect(fullImg.getAttribute("src")).toBe(PREVIEW_TICKETS[0].photos[0].photoUrl);
+      expect(fullImg.getAttribute("alt")).toContain("TCK-20261208-0001");
+
+      // Close via accessible close button
+      fireEvent.click(screen.getByTestId("ticket-photo-lightbox-close"));
+      await waitFor(() => expect(screen.queryByTestId("ticket-photo-lightbox")).toBeNull());
+
+      // Re-open and close via Escape key
+      fireEvent.click(thumbBtn);
+      expect(screen.getByTestId("ticket-photo-lightbox")).toBeDefined();
+      fireEvent.keyDown(screen.getByTestId("ticket-photo-lightbox"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByTestId("ticket-photo-lightbox")).toBeNull());
+    });
+
+    it("unifies all unresolved HistoricalPerson fallbacks to 'اسم غير متاح'", () => {
+      const unresolvedTicket = {
+        ...PREVIEW_TICKETS[2],
+        status: TicketStatus.CANCELLED,
+        createdBy: { id: "u-1", name: null },
+        cancelledBy: { id: "u-2", name: null },
+        cancelledAt: "2026-12-07T14:00:00.000Z",
+        cancellationReason: "سبب للاختبار",
+        assignedTechnician: { id: "u-3", name: null },
+        photos: [
+          {
+            ...PREVIEW_TICKETS[2].photos[0],
+            uploadedBy: { id: "u-4", name: null },
+          },
+        ],
+        history: [
+          {
+            ...PREVIEW_TICKETS[2].history[0],
+            changedBy: { id: "u-5", name: null },
+          },
+        ],
+      };
+
+      const { rerender } = render(
+        <TicketDetail data={{ kind: "ready", value: unresolvedTicket }} />
+      );
+      // createdBy + cancelledBy + assignedTechnician + photo.uploadedBy + history.changedBy = 5 sites
+      expect(screen.getAllByText(/اسم غير متاح/).length).toBeGreaterThanOrEqual(5);
+      expect(screen.queryByText(/غير محدد/)).toBeNull();
+
+      // Also check ratedBy on COMPLETED ticket
+      const unresolvedRatedTicket = {
+        ...PREVIEW_TICKETS[2],
+        createdBy: { id: "u-1", name: null },
+        assignedTechnician: { id: "u-3", name: null },
+        ratedBy: { id: "u-6", name: null },
+        photos: [],
+        history: [],
+      };
+      rerender(<TicketDetail data={{ kind: "ready", value: unresolvedRatedTicket }} />);
+      expect(screen.getAllByText(/اسم غير متاح/).length).toBeGreaterThanOrEqual(3);
+      expect(screen.queryByText(/غير محدد/)).toBeNull();
+    });
+
+    it("isolates per-action ActionState pending and error states on TicketDetail and dialogs", () => {
+      render(
+        <TicketDetail
+          data={{ kind: "ready", value: PREVIEW_TICKETS[0] }}
+          capabilities={{ assign: true, cancel: true, uploadPhoto: true, complete: true }}
+          actions={{
+            assign: { pending: true, error: null },
+            cancel: { pending: false, error: "فشل إلغاء التذكرة" },
+            uploadPhoto: { pending: false, error: "فشل رفع الصورة" },
+          }}
+          onAssign={vi.fn()}
+          onCancel={vi.fn()}
+          onUploadPhoto={vi.fn()}
+          onComplete={vi.fn()}
+        />
+      );
+
+      // Only assign is disabled due to pending; cancel and uploadPhoto remain enabled
+      expect((screen.getByTestId("ticket-detail-assign-btn") as HTMLButtonElement).disabled).toBe(
+        true
+      );
+      expect((screen.getByTestId("ticket-detail-cancel-btn") as HTMLButtonElement).disabled).toBe(
+        false
+      );
+      expect(
+        (screen.getByTestId("ticket-detail-upload-photo-btn") as HTMLButtonElement).disabled
+      ).toBe(false);
+
+      // Independent errors do not mask each other
+      expect(screen.getByTestId("ticket-action-error-cancel").textContent).toContain(
+        "فشل إلغاء التذكرة"
+      );
+      expect(screen.getByTestId("ticket-action-error-uploadPhoto").textContent).toContain(
+        "فشل رفع الصورة"
+      );
+      expect(screen.queryByTestId("ticket-action-error-assign")).toBeNull();
+
+      // Dialog honors action.pending & action.error
+      render(
+        <TicketCancelDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[0]}
+          action={{ pending: true, error: "خطأ الخادم في الإلغاء" }}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      expect((screen.getByTestId("ticket-cancel-submit-btn") as HTMLButtonElement).disabled).toBe(
+        true
+      );
+      expect(screen.getByTestId("ticket-cancel-error").textContent).toContain(
+        "خطأ الخادم في الإلغاء"
+      );
+    });
+
+    it("enforces CS rating visibility by role, ticket status, capability, and existing rating", async () => {
+      const unratedCompleted = {
+        ...PREVIEW_TICKETS[2],
+        customerRating: null,
+        ratingFeedback: null,
+        ratedBy: null,
+        ratedAt: null,
+      };
+      const onRate = vi.fn();
+
+      // ADMIN on COMPLETED unrated ticket -> visible & clickable
+      const { rerender } = render(
+        <TicketDetail
+          data={{ kind: "ready", value: unratedCompleted }}
+          capabilities={getProposedTicketCapabilities(Role.ADMIN)}
+          onRate={onRate}
+        />
+      );
+      fireEvent.click(screen.getByTestId("ticket-detail-rate-btn"));
+      expect(onRate).toHaveBeenCalledTimes(1);
+
+      // CS on COMPLETED unrated ticket -> visible & clickable
+      rerender(
+        <TicketDetail
+          data={{ kind: "ready", value: unratedCompleted }}
+          capabilities={getProposedTicketCapabilities(Role.CS)}
+          onRate={onRate}
+        />
+      );
+      fireEvent.click(screen.getByTestId("ticket-detail-rate-btn"));
+      expect(onRate).toHaveBeenCalledTimes(2);
+
+      // TECHNICIAN on COMPLETED unrated ticket -> hidden
+      rerender(
+        <TicketDetail
+          data={{ kind: "ready", value: unratedCompleted }}
+          capabilities={getProposedTicketCapabilities(Role.TECHNICIAN)}
+          onRate={onRate}
+        />
+      );
+      expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+
+      // WAREHOUSE_STAFF on COMPLETED unrated ticket -> hidden
+      rerender(
+        <TicketDetail
+          data={{ kind: "ready", value: unratedCompleted }}
+          capabilities={getProposedTicketCapabilities(Role.WAREHOUSE_STAFF)}
+          onRate={onRate}
+        />
+      );
+      expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+
+      // Non-COMPLETED statuses -> hidden even for ADMIN/CS
+      for (const nonCompletedTicket of [
+        PREVIEW_TICKETS[0], // IN_PROGRESS
+        PREVIEW_TICKETS[1], // PENDING
+        PREVIEW_TICKETS[3], // CANCELLED
+        PREVIEW_TICKETS[4], // ASSIGNED
+      ]) {
+        rerender(
+          <TicketDetail
+            data={{ kind: "ready", value: nonCompletedTicket }}
+            capabilities={getProposedTicketCapabilities(Role.CS)}
+            onRate={onRate}
+          />
+        );
+        expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+      }
+
+      // Missing capabilities or callback -> hidden
+      rerender(<TicketDetail data={{ kind: "ready", value: unratedCompleted }} onRate={onRate} />);
+      expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+
+      rerender(
+        <TicketDetail
+          data={{ kind: "ready", value: unratedCompleted }}
+          capabilities={getProposedTicketCapabilities(Role.CS)}
+        />
+      );
+      expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+
+      // Already-rated COMPLETED ticket -> button hidden, rating card visible
+      rerender(
+        <TicketDetail
+          data={{ kind: "ready", value: PREVIEW_TICKETS[2] }}
+          capabilities={getProposedTicketCapabilities(Role.CS)}
+          onRate={onRate}
+        />
+      );
+      expect(screen.queryByTestId("ticket-detail-rate-btn")).toBeNull();
+      expect(screen.getByTestId("ticket-rating-card").textContent).toContain("5 / 5");
+
+      // TicketRatingDialog blocks rating on non-COMPLETED ticket
+      const onConfirm = vi.fn(async () => {});
+      render(
+        <TicketRatingDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[0]}
+          onClose={vi.fn()}
+          onConfirm={onConfirm}
+        />
+      );
+      expect((screen.getByTestId("ticket-rating-submit-btn") as HTMLButtonElement).disabled).toBe(
+        true
       );
     });
   });
@@ -688,6 +1043,76 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
         target: { value: "2026-12-06" },
       });
       expect(screen.getByText(/صفحة 1 من 2/)).toBeDefined();
+    });
+
+    it("clears assignedIp while preserving assignedRouter custody when cancelling in preview workspace", async () => {
+      render(<TicketsPreviewWorkspace />);
+
+      // Open tck-1 (IN_PROGRESS with RESERVED IP 192.168.100.24 and router SN-FH-2026-0091)
+      fireEvent.click(screen.getByTestId("ticket-open-tck-1"));
+      expect(screen.getByText("192.168.100.24")).toBeDefined();
+      expect(screen.getByText("SN-FH-2026-0091")).toBeDefined();
+
+      fireEvent.click(screen.getByTestId("ticket-detail-cancel-btn"));
+      expect(screen.getByTestId("ticket-cancel-ip-warning")).toBeDefined();
+
+      fireEvent.change(screen.getByTestId("ticket-cancel-reason-input"), {
+        target: { value: "إلغاء بطلب العميل" },
+      });
+      fireEvent.click(screen.getByTestId("ticket-cancel-submit-btn"));
+
+      await waitFor(() => expect(screen.queryByTestId("ticket-cancel-dialog")).toBeNull());
+      expect(screen.getByTestId("ticket-cancelled-banner")).toBeDefined();
+      // IP released, router custody preserved
+      expect(screen.queryByText("192.168.100.24")).toBeNull();
+      expect(screen.getByText("SN-FH-2026-0091")).toBeDefined();
+    });
+
+    it("preserves ticket form values and selects newly created customer during quick-create", async () => {
+      render(<TicketsPreviewWorkspace />);
+
+      fireEvent.click(screen.getByTestId("ticket-create-open-btn"));
+      fireEvent.change(screen.getByTestId("ticket-type-select"), {
+        target: { value: TicketType.TECHNICAL_ISSUE },
+      });
+      fireEvent.change(screen.getByTestId("ticket-priority-select"), {
+        target: { value: TicketPriority.URGENT },
+      });
+      fireEvent.change(screen.getByTestId("ticket-description-input"), {
+        target: { value: "عطل عاجل في خط عميل جديد تم إنشاؤه أثناء فتح التذكرة" },
+      });
+
+      // Open quick-create customer stub dialog
+      fireEvent.click(screen.getByTestId("ticket-quick-create-customer-btn"));
+      expect(screen.getByTestId("customer-form-dialog")).toBeDefined();
+      expect(screen.queryByText(/الرقم القومي/)).toBeNull();
+
+      fireEvent.change(screen.getByTestId("customer-name-input"), {
+        target: { value: "عميل سريع الاختبار" },
+      });
+      fireEvent.change(screen.getByTestId("customer-phone-input"), {
+        target: { value: "01055443322" },
+      });
+      fireEvent.change(screen.getByTestId("customer-address-input"), {
+        target: { value: "الجيزة - المهندسين - شارع جامعة الدول" },
+      });
+      fireEvent.click(screen.getByTestId("customer-form-submit-btn"));
+
+      await waitFor(() => expect(screen.queryByTestId("customer-form-dialog")).toBeNull());
+
+      // Ticket form stays open with all typed values preserved AND new customer selected
+      expect((screen.getByTestId("ticket-type-select") as HTMLSelectElement).value).toBe(
+        TicketType.TECHNICAL_ISSUE
+      );
+      expect((screen.getByTestId("ticket-priority-select") as HTMLSelectElement).value).toBe(
+        TicketPriority.URGENT
+      );
+      expect((screen.getByTestId("ticket-description-input") as HTMLTextAreaElement).value).toBe(
+        "عطل عاجل في خط عميل جديد تم إنشاؤه أثناء فتح التذكرة"
+      );
+      const customerSelect = screen.getByTestId("ticket-customer-select") as HTMLSelectElement;
+      const selectedOption = customerSelect.options[customerSelect.selectedIndex];
+      expect(selectedOption.textContent).toContain("عميل سريع الاختبار");
     });
   });
 });
