@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef, useState } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Camera,
@@ -12,12 +14,26 @@ import {
   Star,
   UserCheck,
   UserPlus,
+  X,
   XCircle,
 } from "lucide-react";
 import { TicketStatus, TicketType } from "@alfahd/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
-import type { Remote, TicketCapabilities, TicketDetailModel } from "@/phase3-proposal/contracts";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type {
+  Remote,
+  TicketActionsState,
+  TicketCapabilities,
+  TicketDetailModel,
+  TicketPhotoItem,
+} from "@/phase3-proposal/contracts";
 import {
   TicketPriorityBadge,
   TicketStatusBadge,
@@ -28,10 +44,35 @@ import {
 } from "./ticket-badges";
 import { TicketIpExtensionCard } from "./ticket-ip-extension-card";
 
+const ACTION_ERROR_LABELS: Record<keyof TicketActionsState, string> = {
+  assign: "تعيين الفني",
+  start: "بدء التنفيذ",
+  complete: "إكمال التذكرة",
+  cancel: "إلغاء التذكرة",
+  uploadPhoto: "رفع صورة الإثبات",
+  rate: "تقييم العميل",
+};
+
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;|,)/i;
+
+export function isSafePhotoUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (SAFE_IMAGE_DATA_URL.test(trimmed)) return true;
+  if (trimmed.startsWith("blob:")) return true;
+  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export interface TicketDetailProps {
   data: Remote<TicketDetailModel>;
   capabilities?: Partial<TicketCapabilities>;
-  actionPending?: boolean;
+  actions?: TicketActionsState;
   onBack?: () => void;
   onAssign?: (ticket: TicketDetailModel) => void;
   onStart?: (ticket: TicketDetailModel) => void;
@@ -44,7 +85,7 @@ export interface TicketDetailProps {
 export function TicketDetail({
   data,
   capabilities,
-  actionPending = false,
+  actions,
   onBack,
   onAssign,
   onStart,
@@ -53,6 +94,17 @@ export function TicketDetail({
   onUploadPhoto,
   onRate,
 }: TicketDetailProps) {
+  const [selectedPhoto, setSelectedPhoto] = useState<TicketPhotoItem | null>(null);
+  const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleCloseLightbox = () => {
+    const trigger = lastPhotoTriggerRef.current;
+    setSelectedPhoto(null);
+    if (trigger && typeof trigger.focus === "function") {
+      requestAnimationFrame(() => trigger.focus());
+    }
+  };
+
   if (data.kind === "loading") {
     return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
   }
@@ -102,6 +154,23 @@ export function TicketDetail({
     ticket.customerRating === null &&
     Boolean(onRate);
 
+  const assignPending = Boolean(actions?.assign?.pending);
+  const startPending = Boolean(actions?.start?.pending);
+  const uploadPhotoPending = Boolean(actions?.uploadPhoto?.pending);
+  const completePending = Boolean(actions?.complete?.pending);
+  const cancelPending = Boolean(actions?.cancel?.pending);
+  const ratePending = Boolean(actions?.rate?.pending);
+
+  const actionErrors = (Object.keys(ACTION_ERROR_LABELS) as Array<keyof TicketActionsState>)
+    .map((key) => ({ key, label: ACTION_ERROR_LABELS[key], error: actions?.[key]?.error ?? null }))
+    .filter((entry): entry is { key: keyof TicketActionsState; label: string; error: string } =>
+      Boolean(entry.error)
+    );
+
+  const selectedPhotoIndex = selectedPhoto
+    ? ticket.photos.findIndex((p) => p.id === selectedPhoto.id)
+    : -1;
+
   return (
     <div className="space-y-6" dir="rtl" data-testid="ticket-detail-view">
       {/* Header */}
@@ -133,7 +202,7 @@ export function TicketDetail({
               <TicketPriorityBadge priority={ticket.priority} />
             </div>
             <p className="text-xs text-muted-foreground">
-              أُنشئت بواسطة {ticket.createdBy.name ?? "غير محدد"} في{" "}
+              أُنشئت بواسطة {ticket.createdBy.name ?? "اسم غير متاح"} في{" "}
               {formatTicketDate(ticket.createdAt)}
             </p>
           </div>
@@ -145,7 +214,7 @@ export function TicketDetail({
             <Button
               type="button"
               size="sm"
-              disabled={actionPending}
+              disabled={assignPending}
               onClick={() => onAssign(ticket)}
               className="bg-teal-600 text-white hover:bg-teal-700"
               data-testid="ticket-detail-assign-btn"
@@ -159,7 +228,7 @@ export function TicketDetail({
             <Button
               type="button"
               size="sm"
-              disabled={actionPending}
+              disabled={startPending}
               onClick={() => onStart(ticket)}
               className="bg-indigo-600 text-white hover:bg-indigo-700"
               data-testid="ticket-detail-start-btn"
@@ -174,7 +243,7 @@ export function TicketDetail({
               type="button"
               variant="outline"
               size="sm"
-              disabled={actionPending}
+              disabled={uploadPhotoPending}
               onClick={() => onUploadPhoto(ticket)}
               data-testid="ticket-detail-upload-photo-btn"
             >
@@ -187,7 +256,7 @@ export function TicketDetail({
             <Button
               type="button"
               size="sm"
-              disabled={actionPending || requiresInstallPhoto}
+              disabled={completePending || requiresInstallPhoto}
               title={
                 requiresInstallPhoto
                   ? "تتطلب تذكرة التركيب صورة إثبات واحدة على الأقل قبل الإكمال"
@@ -207,7 +276,7 @@ export function TicketDetail({
               type="button"
               variant="outline"
               size="sm"
-              disabled={actionPending}
+              disabled={ratePending}
               onClick={() => onRate(ticket)}
               data-testid="ticket-detail-rate-btn"
             >
@@ -221,7 +290,7 @@ export function TicketDetail({
               type="button"
               variant="destructive"
               size="sm"
-              disabled={actionPending}
+              disabled={cancelPending}
               onClick={() => onCancel(ticket)}
               data-testid="ticket-detail-cancel-btn"
             >
@@ -231,6 +300,25 @@ export function TicketDetail({
           )}
         </div>
       </div>
+
+      {/* Per-Action Isolated Error Alerts */}
+      {actionErrors.length > 0 && (
+        <div className="space-y-2" data-testid="ticket-action-errors">
+          {actionErrors.map(({ key, label, error }) => (
+            <div
+              key={key}
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+              data-testid={`ticket-action-error-${key}`}
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>{label}:</strong> {error}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Mandatory Installation Photo Rule Warning */}
       {ticket.status === TicketStatus.IN_PROGRESS && requiresInstallPhoto && (
@@ -259,7 +347,7 @@ export function TicketDetail({
           <p className="font-semibold">تم إلغاء هذه التذكرة</p>
           <p className="mt-1">
             السبب: {ticket.cancellationReason || "لم يُذكر سبب"} • بواسطة:{" "}
-            {ticket.cancelledBy?.name ?? "غير محدد"} ({formatTicketDate(ticket.cancelledAt)})
+            {ticket.cancelledBy?.name ?? "اسم غير متاح"} ({formatTicketDate(ticket.cancelledAt)})
           </p>
         </div>
       )}
@@ -342,33 +430,142 @@ export function TicketDetail({
         </div>
 
         {ticket.photos.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
+          <p
+            className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground"
+            data-testid="ticket-photos-empty"
+          >
             لا توجد صور مرفوعة لهذه التذكرة حتى الآن.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {ticket.photos.map((photo) => (
-              <div
-                key={photo.id}
-                className="overflow-hidden rounded-xl border border-border bg-muted/20"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={photo.photoUrl}
-                  alt={`صورة إثبات التذكرة ${ticket.ticketNumber}`}
-                  className="h-40 w-full object-cover"
-                />
-                <div className="p-2.5 text-[11px] text-muted-foreground">
-                  <p className="font-medium text-foreground">
-                    {photo.uploadedBy.name ?? "غير محدد"}
-                  </p>
-                  <p>{formatTicketDate(photo.createdAt)}</p>
+          <div
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            data-testid="ticket-photos-gallery"
+          >
+            {ticket.photos.map((photo, index) => {
+              const safeUrl = isSafePhotoUrl(photo.photoUrl);
+              const altText = `صورة إثبات التذكرة ${ticket.ticketNumber} (${index + 1})`;
+              return (
+                <div
+                  key={photo.id}
+                  className="overflow-hidden rounded-xl border border-border bg-muted/20"
+                >
+                  {safeUrl ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        lastPhotoTriggerRef.current = e.currentTarget;
+                        setSelectedPhoto(photo);
+                      }}
+                      aria-label={`معاينة ${altText}`}
+                      className="block w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-inset"
+                      data-testid={`ticket-photo-thumb-${photo.id}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photo.photoUrl}
+                        alt={altText}
+                        className="h-40 w-full object-cover transition-transform duration-150 hover:scale-[1.02]"
+                      />
+                    </button>
+                  ) : (
+                    <div
+                      className="flex h-40 w-full items-center justify-center bg-muted px-3 text-center text-xs text-muted-foreground"
+                      data-testid={`ticket-photo-unsafe-${photo.id}`}
+                    >
+                      رابط الصورة غير صالح للمعاينة
+                    </div>
+                  )}
+                  <div className="p-2.5 text-[11px] text-muted-foreground">
+                    <p className="font-medium text-foreground">
+                      {photo.uploadedBy.name ?? "اسم غير متاح"}
+                    </p>
+                    <p>{formatTicketDate(photo.createdAt)}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Photo Gallery Lightbox */}
+      <Dialog
+        open={Boolean(selectedPhoto)}
+        onOpenChange={(open) => {
+          if (!open) handleCloseLightbox();
+        }}
+      >
+        <DialogContent
+          dir="rtl"
+          showCloseButton={false}
+          className="max-w-3xl rounded-2xl"
+          data-testid="ticket-photo-lightbox"
+        >
+          {selectedPhoto && (
+            <>
+              <DialogHeader className="flex flex-row items-start justify-between gap-4 text-start sm:text-start">
+                <div className="space-y-1">
+                  <DialogTitle>
+                    معاينة صورة إثبات التنفيذ
+                    {selectedPhotoIndex >= 0
+                      ? ` (${selectedPhotoIndex + 1} / ${ticket.photos.length})`
+                      : ""}
+                  </DialogTitle>
+                  <DialogDescription>
+                    التذكرة{" "}
+                    <span dir="ltr" className="font-mono font-semibold text-foreground">
+                      {ticket.ticketNumber}
+                    </span>{" "}
+                    • رُفعت بواسطة {selectedPhoto.uploadedBy.name ?? "اسم غير متاح"} في{" "}
+                    {formatTicketDate(selectedPhoto.createdAt)}
+                  </DialogDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={handleCloseLightbox}
+                  aria-label="إغلاق معاينة الصورة"
+                  data-testid="ticket-photo-lightbox-close"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </DialogHeader>
+
+              <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
+                {isSafePhotoUrl(selectedPhoto.photoUrl) ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={selectedPhoto.photoUrl}
+                    alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
+                    className="max-h-[70vh] w-full object-contain"
+                    data-testid="ticket-photo-lightbox-image"
+                  />
+                ) : (
+                  <p className="p-8 text-center text-sm text-muted-foreground">
+                    رابط الصورة غير صالح للمعاينة.
+                  </p>
+                )}
+              </div>
+
+              {(selectedPhoto.mimeType || selectedPhoto.sizeBytes !== null) && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  {selectedPhoto.mimeType && (
+                    <span dir="ltr" className="font-mono">
+                      {selectedPhoto.mimeType}
+                    </span>
+                  )}
+                  {selectedPhoto.sizeBytes !== null && (
+                    <span dir="ltr" className="font-mono">
+                      {(selectedPhoto.sizeBytes / 1024).toFixed(1)} KB
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* CS Satisfaction Rating */}
       {ticket.status === TicketStatus.COMPLETED && (
@@ -400,7 +597,7 @@ export function TicketDetail({
                 <p className="text-xs text-foreground">{ticket.ratingFeedback}</p>
               )}
               <p className="text-[11px] text-muted-foreground">
-                سُجّل بواسطة {ticket.ratedBy?.name ?? "غير محدد"} في{" "}
+                سُجّل بواسطة {ticket.ratedBy?.name ?? "اسم غير متاح"} في{" "}
                 {formatTicketDate(ticket.ratedAt)}
               </p>
             </div>
@@ -436,7 +633,8 @@ export function TicketDetail({
                   </span>
                 </div>
                 <p className="text-muted-foreground">
-                  بواسطة {item.changedBy.name ?? "غير محدد"} • {formatTicketDate(item.createdAt)}
+                  بواسطة {item.changedBy.name ?? "اسم غير متاح"} •{" "}
+                  {formatTicketDate(item.createdAt)}
                 </p>
                 {item.reason && <p className="text-foreground/90">السبب: {item.reason}</p>}
               </li>
