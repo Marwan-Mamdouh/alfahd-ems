@@ -6,6 +6,7 @@ import {
   PROPOSED_PHASE3_NAV_CATALOG,
   getProposedCustomerCapabilities,
   getProposedTicketCapabilities,
+  getProposedTrackingCapabilities,
   hasProposedPermission,
 } from "../permissions-proposal";
 import * as phase3Contracts from "../contracts";
@@ -23,6 +24,7 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(allHrefs).not.toContain("/technicians-preview");
     expect(allHrefs).not.toContain("/morning-assignment");
     expect(allHrefs).not.toContain("/morning-assignment-preview");
+    expect(allHrefs).not.toContain("/live-map");
     expect(allHrefs).not.toContain("/tracking");
     expect(allHrefs).not.toContain("/tracking-preview");
   });
@@ -84,10 +86,37 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(hasProposedPermission(null, "tickets.read")).toBe(false);
   });
 
-  it("derives preliminary customer capabilities safely", () => {
+  it("derives preliminary customer and tracking capabilities safely (fail-closed for non-ADMIN/CS)", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
-    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(2);
+    expect(hasProposedPermission(Role.CS, "tracking.view")).toBe(true);
+    expect(hasProposedPermission(Role.TECHNICIAN, "tracking.view")).toBe(false);
+
+    expect(getProposedTrackingCapabilities(Role.ADMIN)).toEqual({
+      view: true,
+      viewActiveTicket: true,
+      viewTicketRoute: true,
+    });
+    expect(getProposedTrackingCapabilities(Role.CS)).toEqual({
+      view: true,
+      viewActiveTicket: true,
+      viewTicketRoute: true,
+    });
+    expect(getProposedTrackingCapabilities(Role.TECHNICIAN)).toEqual({
+      view: false,
+      viewActiveTicket: true,
+      viewTicketRoute: false,
+    });
+    expect(getProposedTrackingCapabilities(null)).toEqual({
+      view: false,
+      viewActiveTicket: false,
+      viewTicketRoute: false,
+    });
+
+    expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(3);
+    const trackingNav = PROPOSED_PHASE3_NAV_CATALOG.find((item) => item.milestone === "M3c");
+    expect(trackingNav?.previewHref).toBe("/tracking-preview");
+    expect(trackingNav?.proposedProductionHref).toBe("/live-map");
   });
 
   it("excludes M3b dispatch check-in/load exports from M3a contracts and fixtures", () => {
