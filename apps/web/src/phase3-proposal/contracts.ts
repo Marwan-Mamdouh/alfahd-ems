@@ -9,18 +9,31 @@
 import type {
   AllocateTicketIpResponseDto,
   AssignTicketDto,
+  AssignmentBatchDto,
+  AssignmentBatchStatus,
+  AssignmentBatchType,
+  AssignmentSuggestionDto,
+  AssignmentSuggestionScoreDetailsDto,
+  AssignmentSuggestionStatus,
+  BatchSuggestionDecisionDto,
   CancelTicketDto,
   CompleteTicketDto,
+  ConfirmAssignmentBatchDto,
   CreateCustomerDto,
   CreateTicketDto,
   CustomerDto,
   CustomerStatus,
+  DecideAssignmentSuggestionDto,
   IpStatus,
+  MorningBatchSettingsDto,
+  QueryAssignmentBatchesDto,
   QueryCustomersDto,
   QueryTicketsDto,
+  RedistributionPreviewResponseDto,
   Role,
   RouterStatus,
   SubmitTicketRatingDto,
+  TechnicianBatchSnapshotDto,
   TicketDto,
   TicketPhotoDto,
   TicketPriority,
@@ -28,7 +41,16 @@ import type {
   TicketStatusHistoryDto,
   TicketType,
   UpdateCustomerDto,
+  UpdateMorningBatchSettingsDto,
   UserStatus,
+} from "@alfahd/types";
+import {
+  ASSIGNMENT_BATCH_STATUSES,
+  ASSIGNMENT_BATCH_TYPES,
+  ASSIGNMENT_SUGGESTION_STATUSES,
+  AssignmentBatchStatus as AssignmentBatchStatusEnum,
+  AssignmentBatchType as AssignmentBatchTypeEnum,
+  AssignmentSuggestionStatus as AssignmentSuggestionStatusEnum,
 } from "@alfahd/types";
 import type {
   ActionState,
@@ -39,27 +61,50 @@ import type {
   Remote,
 } from "@/phase2-handoff/interfaces";
 
+export {
+  ASSIGNMENT_BATCH_STATUSES,
+  ASSIGNMENT_BATCH_TYPES,
+  ASSIGNMENT_SUGGESTION_STATUSES,
+  AssignmentBatchStatusEnum as AssignmentBatchStatusValue,
+  AssignmentBatchTypeEnum as AssignmentBatchTypeValue,
+  AssignmentSuggestionStatusEnum as AssignmentSuggestionStatusValue,
+};
+
 export type {
   ActionState,
   AllocateTicketIpResponseDto,
   AssignTicketDto,
+  AssignmentBatchDto,
+  AssignmentBatchStatus,
+  AssignmentBatchType,
+  AssignmentSuggestionDto,
+  AssignmentSuggestionScoreDetailsDto,
+  AssignmentSuggestionStatus,
+  BatchSuggestionDecisionDto,
   CancelTicketDto,
   CompleteTicketDto,
+  ConfirmAssignmentBatchDto,
   CreateCustomerDto,
   CreateTicketDto,
   CustomerDto,
+  DecideAssignmentSuggestionDto,
   HistoricalPerson,
   ListProps,
+  MorningBatchSettingsDto,
   Mutation,
   Page,
+  QueryAssignmentBatchesDto,
   QueryCustomersDto,
   QueryTicketsDto,
+  RedistributionPreviewResponseDto,
   Remote,
   SubmitTicketRatingDto,
+  TechnicianBatchSnapshotDto,
   TicketDto,
   TicketPhotoDto,
   TicketStatusHistoryDto,
   UpdateCustomerDto,
+  UpdateMorningBatchSettingsDto,
 };
 
 // ─── M3a Customer Stub (Strictly Stub-Only; M4 CRM fields prohibited) ──────────
@@ -197,6 +242,109 @@ export interface AssignableTechnicianOption {
   name: string;
   status: UserStatus;
   assignedWarehouseName?: string | null;
+}
+
+// ─── M3b Technician Operations (Issue #158 / PR #167 Dispatch View) ───────────
+
+/** Documented attendance check-in state for M3b dispatch eligibility context. */
+export const TECHNICIAN_CHECKIN_STATES = [
+  "CHECKED_IN",
+  "CHECKED_OUT",
+  "NOT_CHECKED_IN",
+  "UNKNOWN",
+] as const;
+
+export type TechnicianCheckInState = (typeof TECHNICIAN_CHECKIN_STATES)[number];
+
+/**
+ * M3b technician operational summary for dispatch and redistribution views.
+ * Kept separate from M3a's minimal `AssignableTechnicianOption`.
+ */
+export interface TechnicianOperationRow {
+  id: string;
+  name: string;
+  photoUrl: string | null;
+  status: UserStatus;
+  assignedWarehouseId: string | null;
+  assignedWarehouseName: string | null;
+  checkInState: TechnicianCheckInState;
+  lastCheckInAt: string | null;
+  /** Read-only count supplied by backend; frontend never computes capacity rules. */
+  assignedTicketsCount: number;
+  inProgressTicketNumber: string | null;
+}
+
+export interface TechnicianDetailModel extends TechnicianOperationRow {
+  assignedTickets: readonly TicketRow[];
+}
+
+export interface TechnicianFilter {
+  search?: string;
+  status?: UserStatus;
+  warehouseId?: string;
+}
+
+export interface TechnicianCapabilities {
+  read: boolean;
+  assignTicket: boolean;
+  redistribute: boolean;
+}
+
+// ─── M3b Morning Batch, Intraday & Redistribution (over Frozen `@alfahd/types`) ──
+
+/** Presentation enrichment over frozen `AssignmentSuggestionDto`. */
+export interface AssignmentSuggestionItem extends AssignmentSuggestionDto {
+  /** Optional hydrated ticket context supplied by container/preview (never fabricated). */
+  ticket?: TicketRow;
+}
+
+/** Presentation enrichment over frozen `AssignmentBatchDto` (keeps `suggestions` optional). */
+export interface MorningAssignmentBatch extends Omit<
+  AssignmentBatchDto,
+  "unplacedTicketIds" | "suggestions"
+> {
+  triggeredByName?: string | null;
+  unplacedTicketIds: readonly string[];
+  /** Optional supplied ticket details matching `unplacedTicketIds` (never fabricated). */
+  unplacedTickets?: readonly TicketRow[];
+  suggestions?: readonly AssignmentSuggestionItem[];
+}
+
+export interface OverrideSuggestionInput {
+  suggestionId: string;
+  overrideTechnicianId: string;
+  overrideReason: string;
+}
+
+/** Form values matching frozen `MorningBatchSettingsDto`. */
+export type MorningBatchSettings = MorningBatchSettingsDto;
+
+/** Save payload matching frozen `UpdateMorningBatchSettingsDto` (all settings required on save). */
+export interface UpdateMorningBatchSettingsInput extends MorningBatchSettingsDto {
+  reason: string;
+}
+
+/** Presentation enrichment over frozen `RedistributionPreviewResponseDto`. */
+export interface RedistributionPreviewModel extends Omit<
+  RedistributionPreviewResponseDto,
+  "batch"
+> {
+  sourceTechnicianName?: string | null;
+  batch: MorningAssignmentBatch;
+  affectedTickets?: readonly TicketRow[];
+}
+
+export interface MorningAssignmentCapabilities {
+  view: boolean;
+  runBatch: boolean;
+  confirmBatch: boolean;
+  overrideSuggestion: boolean;
+  rejectSuggestion: boolean;
+}
+
+export interface DispatchSettingsCapabilities {
+  view: boolean;
+  edit: boolean;
 }
 
 export type Phase3ProposalRole = Role;
