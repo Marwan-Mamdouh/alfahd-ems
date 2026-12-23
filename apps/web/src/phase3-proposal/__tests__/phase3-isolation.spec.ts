@@ -8,6 +8,8 @@ import {
   getProposedTicketCapabilities,
   hasProposedPermission,
 } from "../permissions-proposal";
+import * as phase3Contracts from "../contracts";
+import * as phase3Fixtures from "../fixtures";
 
 describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
   it("keeps production NAV_SECTIONS free of incomplete Phase 3 routes", () => {
@@ -86,5 +88,11 @@ describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
     expect(getProposedCustomerCapabilities(Role.CS).create).toBe(true);
     expect(getProposedCustomerCapabilities(Role.TECHNICIAN).read).toBe(false);
     expect(PROPOSED_PHASE3_NAV_CATALOG).toHaveLength(2);
+  });
+
+  it("excludes M3b dispatch check-in/load exports from M3a contracts and fixtures", () => {
+    expect("TECHNICIAN_CHECKIN_STATES" in phase3Contracts).toBe(false);
+    expect("PREVIEW_TECHNICIANS" in phase3Fixtures).toBe(false);
+    expect("PREVIEW_ASSIGNABLE_TECHNICIANS" in phase3Fixtures).toBe(true);
   });
 });

@@ -11,11 +11,7 @@ import {
   TicketType,
   UserStatus,
 } from "@alfahd/types";
-import type {
-  CustomerStubRow,
-  TechnicianDetailModel,
-  TicketDetailModel,
-} from "./contracts";
+import type { AssignableTechnicianOption, CustomerStubRow, TicketDetailModel } from "./contracts";
 
 export const PREVIEW_CUSTOMERS: readonly CustomerStubRow[] = [
   {
@@ -96,9 +92,10 @@ export const PREVIEW_TICKETS: readonly TicketDetailModel[] = [
     assignedIp: {
       id: "ip-1",
       address: "192.168.100.24",
-      status: IpStatus.FREE,
+      status: IpStatus.RESERVED,
       isArchived: false,
-      notes: "عنوان مخصص لتركيب مدينة نصر (يُحجز تلقائياً عند الإغلاق)",
+      notes:
+        "محجوز بواسطة الفني أثناء التنفيذ عبر allocate-ip؛ يُربط بالعميل عند الإغلاق (UPDATE_METADATA).",
     },
     assignedAt: "2026-12-08T07:30:00.000Z",
     startedAt: "2026-12-08T08:45:00.000Z",
@@ -213,7 +210,7 @@ export const PREVIEW_TICKETS: readonly TicketDetailModel[] = [
       address: "192.168.100.18",
       status: IpStatus.RESERVED,
       isArchived: false,
-      notes: "محجوز عند إغلاق التذكرة TCK-20261207-0014",
+      notes: "محجوز ومربوط بالعميل عند إغلاق التذكرة TCK-20261207-0014 (UPDATE_METADATA).",
     },
     assignedAt: "2026-12-07T08:15:00.000Z",
     startedAt: "2026-12-07T09:20:00.000Z",
@@ -367,57 +364,29 @@ export const PREVIEW_TICKETS: readonly TicketDetailModel[] = [
   },
 ];
 
-export const PREVIEW_TECHNICIANS: readonly TechnicianDetailModel[] = [
+export const PREVIEW_ASSIGNABLE_TECHNICIANS: readonly AssignableTechnicianOption[] = [
   {
     id: "tech-1",
     name: "أحمد حسن محمود",
-    photoUrl: null,
     status: UserStatus.ACTIVE,
-    assignedWarehouseId: "wh-1",
     assignedWarehouseName: "مخزن مدينة نصر الرئيسي",
-    checkInState: "CHECKED_IN",
-    lastCheckInAt: "2026-12-08T08:30:00.000Z",
-    assignedTicketsCount: 1,
-    inProgressTicketNumber: "TCK-20261208-0001",
-    assignedTickets: [PREVIEW_TICKETS[0]],
   },
   {
     id: "tech-2",
     name: "كريم طارق إبراهيم",
-    photoUrl: null,
     status: UserStatus.ACTIVE,
-    assignedWarehouseId: "wh-2",
     assignedWarehouseName: "مخزن المعادي",
-    checkInState: "CHECKED_IN",
-    lastCheckInAt: "2026-12-08T08:42:00.000Z",
-    assignedTicketsCount: 1,
-    inProgressTicketNumber: null,
-    assignedTickets: [PREVIEW_TICKETS[4]],
   },
   {
     id: "tech-3",
     name: "يوسف علاء الدين",
-    photoUrl: null,
     status: UserStatus.ON_LEAVE,
-    assignedWarehouseId: "wh-1",
     assignedWarehouseName: "مخزن مدينة نصر الرئيسي",
-    checkInState: "NOT_CHECKED_IN",
-    lastCheckInAt: null,
-    assignedTicketsCount: 0,
-    inProgressTicketNumber: null,
-    assignedTickets: [],
   },
   {
     id: "tech-4",
     name: "مصطفى عادل فؤاد",
-    photoUrl: null,
     status: UserStatus.INACTIVE,
-    assignedWarehouseId: null,
     assignedWarehouseName: null,
-    checkInState: "UNKNOWN",
-    lastCheckInAt: null,
-    assignedTicketsCount: 0,
-    inProgressTicketNumber: null,
-    assignedTickets: [],
   },
 ];

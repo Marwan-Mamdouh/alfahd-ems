@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, Loader2, Save, X } from "lucide-react";
+import { AlertCircle, Loader2, Save, UserPlus, X } from "lucide-react";
 import { CustomerStatus, TicketPriority, TicketType } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,16 +13,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import type { CreateTicketFormValues, CustomerStubRow } from "@/phase3-proposal/contracts";
+import type {
+  ActionState,
+  CreateTicketFormValues,
+  CustomerStubRow,
+} from "@/phase3-proposal/contracts";
 import { ticketPriorityLabel, ticketTypeLabel } from "./ticket-badges";
 
 export interface TicketFormProps {
   isOpen: boolean;
   customers: readonly CustomerStubRow[];
-  mode?: "create" | "edit";
   initialValues?: Partial<CreateTicketFormValues>;
-  isSubmitting?: boolean;
-  errorMessage?: string | null;
+  selectedCustomerId?: string;
+  onCustomerChange?: (customerId: string) => void;
+  onQuickCreateCustomer?: () => void;
+  canQuickCreateCustomer?: boolean;
+  action?: ActionState;
   onClose: () => void;
   onSubmit: (values: CreateTicketFormValues) => Promise<void>;
 }
@@ -79,10 +85,12 @@ export function validateCreateTicketForm(
 export function TicketForm({
   isOpen,
   customers,
-  mode = "create",
   initialValues,
-  isSubmitting = false,
-  errorMessage = null,
+  selectedCustomerId,
+  onCustomerChange,
+  onQuickCreateCustomer,
+  canQuickCreateCustomer = true,
+  action,
   onClose,
   onSubmit,
 }: TicketFormProps) {
@@ -104,14 +112,21 @@ export function TicketForm({
 
   if (!isOpen) return null;
 
-  const busy = isSubmitting || localSubmitting;
-  const activeError = errorMessage || localError;
+  const effectiveCustomerId =
+    selectedCustomerId !== undefined ? selectedCustomerId : values.customerId;
+  const effectiveValues: CreateTicketFormValues = {
+    ...values,
+    customerId: effectiveCustomerId,
+  };
+  const busy = Boolean(action?.pending) || localSubmitting;
+  const activeError = action?.error || localError;
+  const showQuickCreate = Boolean(onQuickCreateCustomer) && canQuickCreateCustomer;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
 
-    const validationErrors = validateCreateTicketForm(values);
+    const validationErrors = validateCreateTicketForm(effectiveValues);
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
       return;
@@ -121,10 +136,10 @@ export function TicketForm({
       setLocalSubmitting(true);
       setLocalError(null);
       await onSubmit({
-        customerId: values.customerId.trim(),
-        type: values.type,
-        priority: values.priority,
-        description: values.description.trim(),
+        customerId: effectiveValues.customerId.trim(),
+        type: effectiveValues.type,
+        priority: effectiveValues.priority,
+        description: effectiveValues.description.trim(),
       });
     } catch (err) {
       setLocalError(
@@ -158,14 +173,32 @@ export function TicketForm({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="ticket-customer-id">العميل *</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="ticket-customer-id">العميل *</Label>
+              {showQuickCreate && onQuickCreateCustomer && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={onQuickCreateCustomer}
+                  className="h-7 px-2 text-xs text-teal-700 hover:text-teal-800 dark:text-teal-400"
+                  data-testid="ticket-quick-create-customer-btn"
+                >
+                  <UserPlus className="me-1 size-3.5" aria-hidden="true" />
+                  عميل جديد
+                </Button>
+              )}
+            </div>
             <select
               id="ticket-customer-id"
-              value={values.customerId}
+              value={effectiveCustomerId}
               disabled={busy}
               aria-invalid={Boolean(fieldErrors.customerId)}
               onChange={(e) => {
-                setValues((prev) => ({ ...prev, customerId: e.target.value }));
+                const nextId = e.target.value;
+                setValues((prev) => ({ ...prev, customerId: nextId }));
+                onCustomerChange?.(nextId);
                 setFieldErrors((prev) => ({ ...prev, customerId: undefined }));
               }}
               className={SELECT_CLASS}
@@ -199,7 +232,7 @@ export function TicketForm({
                   setValues((prev) => ({
                     ...prev,
                     type: nextType,
-                    priority: mode === "edit" ? prev.priority : getDefaultTicketPriority(nextType),
+                    priority: getDefaultTicketPriority(nextType),
                   }));
                 }}
                 className={SELECT_CLASS}
@@ -262,8 +295,8 @@ export function TicketForm({
 
           {values.type === TicketType.INSTALLATION && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-900 dark:border-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
-              ملاحظة تشغيلية (M3a): يتطلب إغلاق تذكرة التركيب رفع صورة إثبات واحدة على الأقل، مع
-              تحديث حالة الراوتر وعنوان IP في نفس المعاملة الذرية.
+              ملاحظة تشغيلية (M3a): يحجز الفني عنوان IP أثناء التنفيذ (allocate-ip)، ويتطلب إغلاق
+              تذكرة التركيب رفع صورة إثبات واحدة على الأقل مع ربط الراوتر والعميل ذرياً عند الإكمال.
             </div>
           )}
 

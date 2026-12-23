@@ -42,8 +42,15 @@ export function TicketIpExtensionCard({
           </h3>
         </div>
         {isInstall && (
-          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-950/40 dark:text-teal-300">
-            {isCompleted ? "تم الترحيل الذري عند الإغلاق" : "يُربط تلقائياً عند الإغلاق"}
+          <span
+            className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-950/40 dark:text-teal-300"
+            data-testid="ticket-ip-lifecycle-badge"
+          >
+            {isCompleted
+              ? "تم ربط العميل عند الإغلاق"
+              : assignedIp?.status === IpStatus.RESERVED
+                ? "محجوز أثناء التنفيذ — يُربط بالعميل عند الإغلاق"
+                : "يُحجز بواسطة الفني أثناء التنفيذ"}
           </span>
         )}
       </div>
@@ -91,15 +98,29 @@ export function TicketIpExtensionCard({
               {assignedIp.notes && (
                 <p className="text-[11px] text-muted-foreground">{assignedIp.notes}</p>
               )}
-              {isInstall && assignedIp.status === IpStatus.FREE && !isCompleted && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                  مقترح مبدئي: يتحول إلى RESERVED مع سجل RESERVE عند إتمام التركيب.
+              {isInstall && assignedIp.status === IpStatus.RESERVED && !isCompleted && (
+                <p
+                  className="text-[11px] text-teal-700 dark:text-teal-300"
+                  data-testid="ticket-ip-lifecycle-note"
+                >
+                  تم حجز العنوان (RESERVED) بواسطة الفني أثناء التنفيذ عبر طلب التخصيص؛ عند الإغلاق
+                  يربط الخادم معرّف العميل بهذا الحجز (UPDATE_METADATA).
+                </p>
+              )}
+              {isInstall && assignedIp.status === IpStatus.RESERVED && isCompleted && (
+                <p
+                  className="text-[11px] text-emerald-700 dark:text-emerald-300"
+                  data-testid="ticket-ip-lifecycle-note"
+                >
+                  العنوان محجوز (RESERVED) ومربوط بالعميل عند إغلاق التذكرة (UPDATE_METADATA).
                 </p>
               )}
             </>
           ) : (
             <p className="text-xs text-muted-foreground">
-              لا يوجد عنوان IPv4 مرتبط بهذه التذكرة حالياً.
+              {isInstall && !isCompleted
+                ? "لا يوجد عنوان IPv4 محجوز بعد؛ يحجز الفني العنوان (RESERVED) أثناء التنفيذ عبر POST /tickets/:id/allocate-ip."
+                : "لا يوجد عنوان IPv4 مرتبط بهذه التذكرة حالياً."}
             </p>
           )}
         </div>
