@@ -22,11 +22,13 @@ import type {
 import {
   PREVIEW_ASSIGNABLE_TECHNICIANS,
   PREVIEW_CUSTOMERS,
+  PREVIEW_TICKET_ROUTES,
   PREVIEW_TICKETS,
 } from "@/phase3-proposal/fixtures";
 import {
   getProposedCustomerCapabilities,
   getProposedTicketCapabilities,
+  getProposedTrackingCapabilities,
 } from "@/phase3-proposal/permissions-proposal";
 import {
   TicketAssignDialog,
@@ -80,6 +82,10 @@ export function TicketsPreviewWorkspace() {
   const capabilities = useMemo(() => getProposedTicketCapabilities(previewRole), [previewRole]);
   const customerCapabilities = useMemo(
     () => getProposedCustomerCapabilities(previewRole),
+    [previewRole]
+  );
+  const trackingCapabilities = useMemo(
+    () => getProposedTrackingCapabilities(previewRole),
     [previewRole]
   );
 
@@ -482,9 +488,17 @@ export function TicketsPreviewWorkspace() {
 
       {selectedTicket ? (
         <TicketDetail
+          key={selectedTicket.id}
           data={{ kind: "ready", value: selectedTicket }}
           capabilities={capabilities}
           actions={actions}
+          canViewRoute={trackingCapabilities.viewTicketRoute}
+          routeState={
+            PREVIEW_TICKET_ROUTES[selectedTicket.id] &&
+            PREVIEW_TICKET_ROUTES[selectedTicket.id].length > 0
+              ? { kind: "ready", value: PREVIEW_TICKET_ROUTES[selectedTicket.id] }
+              : { kind: "empty" }
+          }
           onBack={() => setSelectedTicketId(null)}
           onAssign={(t) => setAssignTarget(t)}
           onStart={handleStartTicket}
