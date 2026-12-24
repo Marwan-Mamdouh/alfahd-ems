@@ -340,4 +340,90 @@ describe("Technician Operations UI Components (Phase 3 Proposal)", () => {
     resolveDeferred();
     await waitFor(() => expect(rejectBtn.disabled).toBe(false));
   });
+
+  it("allows redistribute trigger for ON_LEAVE technicians with open tickets only", () => {
+    const onLeaveWithTickets = {
+      ...PREVIEW_TECHNICIANS[2],
+      id: "tech-on-leave-open",
+      status: "ON_LEAVE" as const,
+      assignedTicketsCount: 2,
+      assignedTickets: PREVIEW_TECHNICIANS[0].assignedTickets,
+    };
+    const onLeaveEmpty = {
+      ...PREVIEW_TECHNICIANS[2],
+      id: "tech-on-leave-empty",
+      status: "ON_LEAVE" as const,
+      assignedTicketsCount: 0,
+      assignedTickets: [],
+    };
+
+    const { rerender } = render(
+      <TechnicianTable
+        data={{
+          kind: "ready",
+          value: { items: [onLeaveWithTickets, onLeaveEmpty], total: 2, page: 1, pageSize: 20 },
+        }}
+        capabilities={{ redistribute: true }}
+        onRedistribute={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId("technician-redistribute-btn-tech-on-leave-open")).toBeDefined();
+    expect(screen.queryByTestId("technician-redistribute-btn-tech-on-leave-empty")).toBeNull();
+
+    rerender(
+      <TechnicianDetail
+        data={{ kind: "ready", value: onLeaveWithTickets }}
+        capabilities={{ redistribute: true }}
+        onRedistribute={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("technician-detail-redistribute-btn")).toBeDefined();
+
+    rerender(
+      <TechnicianDetail
+        data={{ kind: "ready", value: onLeaveEmpty }}
+        capabilities={{ redistribute: true }}
+        onRedistribute={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId("technician-detail-redistribute-btn")).toBeNull();
+  });
+
+  it("keeps batch confirm button out of spinning state while rejecting a single row", async () => {
+    let resolveReject!: () => void;
+    const onRejectSuggestion = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveReject = resolve;
+        })
+    );
+
+    render(
+      <TechnicianRedistributionDialog
+        isOpen={true}
+        technician={PREVIEW_TECHNICIANS[0]}
+        previewState={{ kind: "ready", value: PREVIEW_REDISTRIBUTION_PREVIEW }}
+        availableTechnicians={PREVIEW_TECHNICIANS}
+        capabilities={{ redistribute: true }}
+        onClose={vi.fn()}
+        onConfirmRedistribution={vi.fn(async () => {})}
+        onRejectSuggestion={onRejectSuggestion}
+      />
+    );
+
+    const rejectBtn = screen.getByTestId("redistribution-reject-sug-redist-1") as HTMLButtonElement;
+    const confirmBtn = screen.getByTestId("redistribution-confirm-btn") as HTMLButtonElement;
+
+    fireEvent.click(rejectBtn);
+    await waitFor(() => expect(onRejectSuggestion).toHaveBeenCalledTimes(1));
+
+    expect(rejectBtn.disabled).toBe(true);
+    expect(confirmBtn.disabled).toBe(true);
+    expect(confirmBtn.textContent).toContain("تأكيد إعادة التوزيع");
+    expect(confirmBtn.textContent).not.toContain("جارٍ التنفيذ...");
+
+    resolveReject();
+    await waitFor(() => expect(rejectBtn.disabled).toBe(false));
+  });
 });
