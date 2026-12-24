@@ -4,67 +4,191 @@ on:
   pull_request:
     branches: [master]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ci:
-    name: Lint, Build, Test
+  changes:
+    name: Detect Changed Paths
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+      types: ${{ steps.filter.outputs.types }}
+      root: ${{ steps.filter.outputs.root }}
+      contracts: ${{ steps.filter.outputs.contracts }}
+      hooks: ${{ steps.filter.outputs.hooks }}
+      deps: ${{ steps.filter.outputs.deps }}
+    steps:
+      - name: Detect changed paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            api:
+              - 'apps/api/**'
+            web:
+              - 'apps/web/**'
+            types:
+              - 'packages/types/**'
+            root:
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig.base.json'
+              - '.github/workflows/ci.yml'
+              - '.github/actions/**'
+            contracts:
+              - 'docs/contracts/**'
+            hooks:
+              - 'scripts/pre-commit.mjs'
+              - 'scripts/pre-commit.test.mjs'
+            deps:
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'apps/*/package.json'
+              - 'packages/*/package.json'
+
+  api:
+    name: API (Typecheck, Lint, Build, Test, E2E)
+    needs: changes
+    if: >-
+      needs.changes.outputs.api == 'true' ||
+      needs.changes.outputs.types == 'true' ||
+      needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Copy API environment config
+        run: cp apps/api/.env.example apps/api/.env
+
+      - name: Build types
+        run: pnpm --filter @alfahd/types build
+
+      - name: Typecheck API
+        run: pnpm --filter @alfahd/api typecheck
+
+      - name: Lint API
+        run: pnpm --filter @alfahd/api lint
+
+      - name: Build API
+        run: pnpm --filter @alfahd/api build
+
+      - name: Test API
+        run: pnpm --filter @alfahd/api test
+
+      - name: E2E Test API
+        run: pnpm --filter @alfahd/api test:e2e
+
+  web:
+    name: Web (Typecheck, Lint, Build, Test)
+    needs: changes
+    if: >-
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.types == 'true' ||
+      needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
+      # `apps/web/.env.local` is gitignored, so a fresh checkout has no API_URL.
+      # `next.config.ts` throws without it, which fails the `Build` step below.
+      - name: Write Web environment config
+        run: |
+          echo "API_URL=http://localhost:3000" >> apps/web/.env.local
+          echo "PORT=3001" >> apps/web/.env.local
+
+      - name: Build types
+        run: pnpm --filter @alfahd/types build
+
+      - name: Typecheck Web
+        run: pnpm --filter fahd-dashboard typecheck
+
+      - name: Lint Web
+        run: pnpm --filter fahd-dashboard lint
+
+      - name: Build Web
+        run: pnpm --filter fahd-dashboard build
+
+      - name: Test Web
+        run: pnpm --filter fahd-dashboard test
+
+  contracts-and-scripts:
+    name: Contracts & Scripts
+    needs: changes
+    if: >-
+      needs.changes.outputs.contracts == 'true' ||
+      needs.changes.outputs.api == 'true' ||
+      needs.changes.outputs.hooks == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: '24'
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Verify Phase 2 OpenAPI snapshot
+        if: needs.changes.outputs.contracts == 'true' || needs.changes.outputs.api == 'true'
+        run: node --test docs/contracts/phase-2-openapi.test.mjs
 
-      - name: Setup pnpm cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
+      - name: Test pre-commit hook script
+        if: needs.changes.outputs.hooks == 'true'
+        run: node --test scripts/pre-commit.test.mjs
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+  audit:
+    name: Dependency Audit
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
 
-      # `apps/web/.env.local` is gitignored, so a fresh checkout has no API_URL.
-      # `next.config.ts` throws without it, which fails the `Build` step below
-      # (and `pnpm dev` for any new contributor) unless it is set here.
-      - name: Build environment configs
-        run: |
-          echo "API_URL=http://localhost:3000" >> apps/web/.env.local
-          echo "PORT=3001" >> apps/web/.env.local
-          cp apps/api/.env.example apps/api/.env
+      - uses: ./.github/actions/setup-workspace
 
       - name: Audit dependencies
         run: pnpm audit --audit-level=high
         continue-on-error: true
 
-      - name: Build types
-        run: pnpm --filter @alfahd/types build
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Build
-        run: pnpm build
-
-      - name: Test
-        run: pnpm test
-
-      - name: Verify Phase 2 OpenAPI snapshot
-        run: node --test docs/contracts/phase-2-openapi.test.mjs
-
-      - name: E2E Test
-        run: pnpm --filter @alfahd/api test:e2e
+  ci-gate:
+    name: CI Gate
+    needs: [changes, api, web, contracts-and-scripts]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate upstream job results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          API_RESULT: ${{ needs.api.result }}
+          WEB_RESULT: ${{ needs.web.result }}
+          CONTRACTS_RESULT: ${{ needs.contracts-and-scripts.result }}
+        run: |
+          echo "changes=${CHANGES_RESULT}"
+          echo "api=${API_RESULT}"
+          echo "web=${WEB_RESULT}"
+          echo "contracts-and-scripts=${CONTRACTS_RESULT}"
+          for result in "$CHANGES_RESULT" "$API_RESULT" "$WEB_RESULT" "$CONTRACTS_RESULT"; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+              echo "::error::An upstream CI job ended with status: $result"
+              exit 1
+            fi
+          done
+          echo "All required CI jobs succeeded or were skipped."
