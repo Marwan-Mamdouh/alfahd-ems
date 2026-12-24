@@ -173,6 +173,7 @@ jobs:
     needs: [changes, api, web, contracts-and-scripts]
     if: always()
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Evaluate upstream job results
         env:
