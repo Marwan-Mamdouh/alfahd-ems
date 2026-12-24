@@ -11,7 +11,7 @@
     "start:dev": "nest start --watch -b swc",
     "dev": "pnpm run start:dev",
     "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main.js",
+    "start:prod": "node dist/database/migrate.cli.js && node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -22,6 +22,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:prod": "node dist/database/migrate.cli.js --force",
     "db:seed": "node src/database/seed.ts",
     "db:studio": "drizzle-kit studio",
     "openapi:generate": "node scripts/generate-openapi-snapshot.mjs"
