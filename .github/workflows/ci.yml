@@ -106,9 +106,7 @@ jobs:
       # `apps/web/.env.local` is gitignored, so a fresh checkout has no API_URL.
       # `next.config.ts` throws without it, which fails the `Build` step below.
       - name: Write Web environment config
-        run: |
-          echo "API_URL=http://localhost:3000" >> apps/web/.env.local
-          echo "PORT=3001" >> apps/web/.env.local
+        run: echo "API_URL=http://localhost:3000" >> apps/web/.env.local
 
       - name: Build types
         run: pnpm --filter @alfahd/types build
@@ -158,7 +156,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
@@ -187,7 +184,7 @@ jobs:
           echo "web=${WEB_RESULT}"
           echo "contracts-and-scripts=${CONTRACTS_RESULT}"
           for result in "$CHANGES_RESULT" "$API_RESULT" "$WEB_RESULT" "$CONTRACTS_RESULT"; do
-            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::An upstream CI job ended with status: $result"
               exit 1
             fi
