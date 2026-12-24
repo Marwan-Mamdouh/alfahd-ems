@@ -127,18 +127,21 @@ export function TechnicianTable({
                 <UserPlus className="size-4 text-teal-600" aria-hidden="true" />
               </Button>
             )}
-            {canRedistribute && row.status === UserStatus.ACTIVE && onRedistribute && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={`إعادة توزيع تذاكر ${row.name}`}
-                onClick={() => onRedistribute(row)}
-                data-testid={`technician-redistribute-btn-${row.id}`}
-              >
-                <ArrowLeftRight className="size-4 text-amber-600" aria-hidden="true" />
-              </Button>
-            )}
+            {canRedistribute &&
+              (row.status === UserStatus.ACTIVE ||
+                (row.status === UserStatus.ON_LEAVE && row.assignedTicketsCount > 0)) &&
+              onRedistribute && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`إعادة توزيع تذاكر ${row.name}`}
+                  onClick={() => onRedistribute(row)}
+                  data-testid={`technician-redistribute-btn-${row.id}`}
+                >
+                  <ArrowLeftRight className="size-4 text-amber-600" aria-hidden="true" />
+                </Button>
+              )}
           </div>
         ),
       },

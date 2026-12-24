@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -62,21 +62,37 @@ function TechnicianRedistributionDialogBody({
   capabilities,
   confirmAction,
   onClose,
+  onBusyChange,
   onConfirmRedistribution,
   onOverrideSuggestion,
   onRejectSuggestion,
 }: Omit<TechnicianRedistributionDialogProps, "isOpen" | "technician"> & {
   technician: TechnicianOperationRow;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [explicitAck, setExplicitAck] = useState(false);
   const [overrideTarget, setOverrideTarget] = useState<AssignmentSuggestionItem | null>(null);
-  const [localPending, setLocalPending] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const submittingRef = useRef(false);
+  const [localConfirmPending, setLocalConfirmPending] = useState(false);
+  const [localConfirmError, setLocalConfirmError] = useState<string | null>(null);
+  const [rejectingSuggestionId, setRejectingSuggestionId] = useState<string | null>(null);
+  const [localRejectError, setLocalRejectError] = useState<string | null>(null);
+  const confirmInFlightRef = useRef(false);
+  const rejectInFlightRef = useRef(false);
 
   const canRedistribute = capabilities?.redistribute === true;
-  const busy = Boolean(confirmAction?.pending) || localPending;
-  const activeError = localError ?? confirmAction?.conflict ?? confirmAction?.error ?? null;
+  const isConfirming = Boolean(confirmAction?.pending) || localConfirmPending;
+  const anyBusy = isConfirming || rejectingSuggestionId !== null;
+  const activeError =
+    localConfirmError ??
+    localRejectError ??
+    confirmAction?.conflict ??
+    confirmAction?.error ??
+    null;
+
+  useEffect(() => {
+    onBusyChange(anyBusy);
+    return () => onBusyChange(false);
+  }, [anyBusy, onBusyChange]);
 
   const readyPreview = previewState.kind === "ready" ? previewState.value : null;
   const suggestions = readyPreview?.batch.suggestions ?? [];
@@ -87,35 +103,36 @@ function TechnicianRedistributionDialogBody({
     Boolean(onConfirmRedistribution) &&
     Boolean(readyPreview) &&
     explicitAck &&
-    !busy;
+    !anyBusy;
 
   const handleConfirm = async () => {
-    if (!canConfirm || !readyPreview || !onConfirmRedistribution || submittingRef.current) return;
+    if (!canConfirm || !readyPreview || !onConfirmRedistribution || confirmInFlightRef.current)
+      return;
     try {
-      submittingRef.current = true;
-      setLocalPending(true);
-      setLocalError(null);
+      confirmInFlightRef.current = true;
+      setLocalConfirmPending(true);
+      setLocalConfirmError(null);
       await onConfirmRedistribution(technician.id, readyPreview.batch.id);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : "تعذر تأكيد إعادة توزيع التذاكر.");
+      setLocalConfirmError(err instanceof Error ? err.message : "تعذر تأكيد إعادة توزيع التذاكر.");
     } finally {
-      submittingRef.current = false;
-      setLocalPending(false);
+      confirmInFlightRef.current = false;
+      setLocalConfirmPending(false);
     }
   };
 
   const handleReject = async (suggestionId: string) => {
-    if (!canRedistribute || !onRejectSuggestion || busy || submittingRef.current) return;
+    if (!canRedistribute || !onRejectSuggestion || anyBusy || rejectInFlightRef.current) return;
     try {
-      submittingRef.current = true;
-      setLocalPending(true);
-      setLocalError(null);
+      rejectInFlightRef.current = true;
+      setRejectingSuggestionId(suggestionId);
+      setLocalRejectError(null);
       await onRejectSuggestion(suggestionId);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : "تعذر استبعاد المقترح.");
+      setLocalRejectError(err instanceof Error ? err.message : "تعذر استبعاد المقترح.");
     } finally {
-      submittingRef.current = false;
-      setLocalPending(false);
+      rejectInFlightRef.current = false;
+      setRejectingSuggestionId(null);
     }
   };
 
@@ -257,7 +274,7 @@ function TechnicianRedistributionDialogBody({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                disabled={busy}
+                                disabled={anyBusy}
                                 onClick={() => setOverrideTarget(item)}
                                 data-testid={`redistribution-override-${item.id}`}
                               >
@@ -270,11 +287,11 @@ function TechnicianRedistributionDialogBody({
                                 type="button"
                                 size="sm"
                                 variant="destructive"
-                                disabled={busy}
+                                disabled={anyBusy}
                                 onClick={() => void handleReject(item.id)}
                                 data-testid={`redistribution-reject-${item.id}`}
                               >
-                                {busy ? (
+                                {rejectingSuggestionId === item.id ? (
                                   <Loader2
                                     className="me-1 size-3.5 animate-spin"
                                     aria-hidden="true"
@@ -315,7 +332,7 @@ function TechnicianRedistributionDialogBody({
                 <input
                   type="checkbox"
                   checked={explicitAck}
-                  disabled={busy}
+                  disabled={anyBusy}
                   onChange={(e) => setExplicitAck(e.target.checked)}
                   className="mt-0.5 size-4 accent-teal-600"
                   data-testid="redistribution-explicit-ack"
@@ -333,7 +350,7 @@ function TechnicianRedistributionDialogBody({
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={anyBusy}
             onClick={onClose}
             data-testid="redistribution-cancel-btn"
           >
@@ -348,12 +365,12 @@ function TechnicianRedistributionDialogBody({
               className="bg-teal-600 text-white hover:bg-teal-700"
               data-testid="redistribution-confirm-btn"
             >
-              {busy ? (
+              {isConfirming ? (
                 <Loader2 className="me-1.5 size-4 animate-spin" aria-hidden="true" />
               ) : (
                 <CheckCircle2 className="me-1.5 size-4" aria-hidden="true" />
               )}
-              {busy ? "جارٍ التنفيذ..." : "تأكيد إعادة التوزيع"}
+              {isConfirming ? "جارٍ التنفيذ..." : "تأكيد إعادة التوزيع"}
             </Button>
           )}
         </DialogFooter>
@@ -363,7 +380,7 @@ function TechnicianRedistributionDialogBody({
         isOpen={Boolean(overrideTarget)}
         suggestion={overrideTarget}
         technicians={availableTechnicians.filter((t) => t.id !== technician.id)}
-        isSubmitting={busy}
+        isSubmitting={anyBusy}
         onClose={() => setOverrideTarget(null)}
         onSubmit={async (input) => {
           if (!onOverrideSuggestion) return;
@@ -380,14 +397,25 @@ export function TechnicianRedistributionDialog({
   technician,
   ...rest
 }: TechnicianRedistributionDialogProps) {
+  const bodyBusyRef = useRef(false);
+
   if (!isOpen || !technician) return null;
 
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) => !open && !rest.confirmAction?.pending && rest.onClose()}
+      onOpenChange={(open) =>
+        !open && !rest.confirmAction?.pending && !bodyBusyRef.current && rest.onClose()
+      }
     >
-      <TechnicianRedistributionDialogBody key={technician.id} technician={technician} {...rest} />
+      <TechnicianRedistributionDialogBody
+        key={technician.id}
+        technician={technician}
+        onBusyChange={(nextBusy) => {
+          bodyBusyRef.current = nextBusy;
+        }}
+        {...rest}
+      />
     </Dialog>
   );
 }

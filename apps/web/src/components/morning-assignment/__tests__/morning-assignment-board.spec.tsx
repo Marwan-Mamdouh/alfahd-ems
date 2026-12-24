@@ -645,4 +645,43 @@ describe("Admin-Only MorningBatchSettingsPanel (#158)", () => {
     resolvePending();
     await waitFor(() => expect(submitBtn.disabled).toBe(false));
   });
+
+  it("renders 'اسم غير متاح' instead of raw IDs or fabricated labels when names are missing", () => {
+    const batchWithMissingNames = {
+      ...PREVIEW_MORNING_BATCH,
+      triggeredBy: "user-uuid-999",
+      triggeredByName: null,
+      technicianSnapshots: {
+        "unknown-tech-id-123": {
+          monthlyCompletedInstalls: 1,
+          activeLoadAtRun: 0,
+          warehouseId: "wh-1",
+        },
+      },
+      suggestions: [
+        {
+          ...PREVIEW_MORNING_BATCH.suggestions![0],
+          id: "sug-missing-name",
+          suggestedTechnicianId: "unknown-tech-id-123",
+          suggestedTechnicianName: null,
+          confirmedTechnicianId: "unknown-confirmed-id-456",
+          confirmedTechnicianName: null,
+        },
+      ],
+    };
+
+    render(
+      <MorningAssignmentBoard
+        data={{ kind: "ready", value: batchWithMissingNames }}
+        technicians={PREVIEW_TECHNICIANS}
+      />
+    );
+
+    const boardText = screen.getByTestId("morning-assignment-board").textContent ?? "";
+    expect(boardText).toContain("اسم غير متاح");
+    expect(boardText).not.toContain("user-uuid-999");
+    expect(boardText).not.toContain("unknown-tech-id-123");
+    expect(boardText).not.toContain("unknown-confirmed-id-456");
+    expect(boardText).not.toContain("فني (unknown-tech-id-123)");
+  });
 });

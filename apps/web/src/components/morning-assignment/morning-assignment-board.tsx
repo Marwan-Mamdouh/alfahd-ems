@@ -272,7 +272,7 @@ export function MorningAssignmentBoard({
           </div>
           <p className="text-xs text-muted-foreground">
             وقت التوليد: {formatTicketDate(batch.createdAt)} • المُشغّل:{" "}
-            {batch.triggeredByName ?? (batch.triggeredBy ? batch.triggeredBy : "جدولة تلقائية")}
+            {batch.triggeredByName ?? (batch.triggeredBy ? "اسم غير متاح" : "جدولة تلقائية")}
           </p>
         </div>
 
@@ -398,7 +398,7 @@ export function MorningAssignmentBoard({
                   data-testid={`fairness-snapshot-${techId}`}
                 >
                   <p className="text-xs font-bold text-foreground">
-                    {tech?.name ?? `فني (${techId})`}
+                    {tech?.name ?? "اسم غير متاح"}
                   </p>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                     <span>
@@ -510,12 +510,12 @@ function SuggestionRowCard({
   const suggestedTechName =
     item.suggestedTechnicianName ??
     technicians.find((t) => t.id === item.suggestedTechnicianId)?.name ??
-    item.suggestedTechnicianId;
+    "اسم غير متاح";
 
   const confirmedTechName = item.confirmedTechnicianId
     ? (item.confirmedTechnicianName ??
       technicians.find((t) => t.id === item.confirmedTechnicianId)?.name ??
-      item.confirmedTechnicianId)
+      "اسم غير متاح")
     : null;
 
   return (
