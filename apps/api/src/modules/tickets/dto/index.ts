@@ -4,3 +4,4 @@ export * from './assign-ticket.dto.js';
 export * from './cancel-ticket.dto.js';
 export * from './complete-ticket.dto.js';
 export * from './ticket-response.dto.js';
+export * from './ticket-photo-response.dto.js';

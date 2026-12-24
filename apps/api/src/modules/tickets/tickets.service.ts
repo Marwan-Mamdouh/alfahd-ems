@@ -31,6 +31,8 @@ import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { getLocalWorkDate } from '../../common/services/clock.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
+import { StorageService } from '../../storage/storage.interface.js';
+import { getImageMimeTypeFromBuffer } from '../../common/utils/file.utils.js';
 import { isEligibleTechnician } from '../../users/user-eligibility.js';
 import { UsersService } from '../../users/users.service.js';
 import type {
@@ -41,6 +43,9 @@ import type {
   QueryTicketsDto,
   TicketListResponseDto,
 } from './dto/index.js';
+
+export const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_PHOTO_MIMES = new Set(['image/jpeg', 'image/png']);
 
 /** Resolves the default priority when omitted on creation (`HIGH` for outages/maintenance, `MEDIUM` otherwise). */
 export function resolveDefaultPriority(type: TicketType): TicketPriority {
@@ -143,6 +148,7 @@ export class TicketsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly notifications: NotificationsService,
+    private readonly storage: StorageService,
     private readonly customersService: CustomersService,
     private readonly usersService: UsersService,
   ) {}
@@ -517,6 +523,89 @@ export class TicketsService {
     return toTicketDto(updated);
   }
 
+  /** Uploads a validated completion proof photo (JPEG/PNG, max 5 MB) for an `IN_PROGRESS` ticket. */
+  async uploadPhoto(
+    ticketId: string,
+    file: Express.Multer.File | undefined,
+    currentUser: JwtUser,
+  ): Promise<TicketPhotoDto> {
+    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, ticketId)).limit(1);
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    if (
+      currentUser.role === Role.TECHNICIAN &&
+      ticket.assignedTechnicianId !== currentUser.userId
+    ) {
+      throw new ForbiddenException('Only the assigned technician can upload photos');
+    }
+
+    if (ticket.status !== 'IN_PROGRESS') {
+      throw new BadRequestException('Photos can only be uploaded while ticket is IN_PROGRESS');
+    }
+
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('Photo file is required');
+    }
+
+    if (file.size > MAX_PHOTO_SIZE_BYTES || file.buffer.length > MAX_PHOTO_SIZE_BYTES) {
+      throw new BadRequestException({
+        code: 'FILE_TOO_LARGE',
+        message: 'Photo exceeds maximum allowed size of 5 MB',
+      });
+    }
+
+    if (!ALLOWED_PHOTO_MIMES.has(file.mimetype)) {
+      throw new BadRequestException('Only JPEG and PNG images are allowed');
+    }
+
+    const detectedMime = getImageMimeTypeFromBuffer(file.buffer);
+    if (!detectedMime || detectedMime !== file.mimetype) {
+      throw new BadRequestException('Invalid image content or mismatched MIME type');
+    }
+
+    const upload = await this.storage.uploadFile(
+      file.buffer,
+      `tickets/${ticketId}/photos`,
+      detectedMime,
+    );
+
+    try {
+      const [saved] = await this.db
+        .insert(ticketPhotos)
+        .values({
+          ticketId: ticket.id,
+          photoUrl: upload.url,
+          storageKey: upload.publicId,
+          mimeType: detectedMime,
+          sizeBytes: file.buffer.length,
+          uploadedBy: currentUser.userId,
+        })
+        .returning();
+
+      return toPhotoDto(saved);
+    } catch (error) {
+      await this.storage.deleteFile(upload.publicId).catch((cleanupError: unknown) => {
+        this.logger.warn(
+          `Failed to clean up orphaned photo ${upload.publicId}: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        );
+      });
+      throw error;
+    }
+  }
+
+  /** Counts completion photos attached to a ticket inside the optional transaction. */
+  async countByTicketId(ticketId: string, tx: DbOrTx = this.db): Promise<number> {
+    const [{ total }] = await tx
+      .select({ total: count() })
+      .from(ticketPhotos)
+      .where(eq(ticketPhotos.ticketId, ticketId));
+    return Number(total);
+  }
+
   /** Transitions an `IN_PROGRESS` ticket to `COMPLETED` (shared entry point extended by A3 photo guard and A5 install close). */
   async complete(id: string, dto: CompleteTicketDto, currentUser: JwtUser): Promise<TicketDto> {
     const updated = await this.db.transaction(async (tx) => {
@@ -533,11 +622,8 @@ export class TicketsService {
       }
 
       if (ticket.type === 'INSTALLATION') {
-        const [{ total }] = await tx
-          .select({ total: count() })
-          .from(ticketPhotos)
-          .where(eq(ticketPhotos.ticketId, ticket.id));
-        if (Number(total) === 0) {
+        const photoCount = await this.countByTicketId(ticket.id, tx);
+        if (photoCount === 0) {
           throw new BadRequestException({
             code: 'PHOTO_REQUIRED_FOR_INSTALLATION',
             message:

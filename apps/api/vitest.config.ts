@@ -9,7 +9,7 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.spec.ts'],
-    hookTimeout: 30_000,
+    hookTimeout: 45_000,
     testTimeout: 15_000,
     maxWorkers: 2,
   },

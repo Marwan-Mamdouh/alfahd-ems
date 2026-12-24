@@ -8,12 +8,17 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@alfahd/types';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiExtraModels,
   ApiForbiddenResponse,
@@ -25,7 +30,7 @@ import {
   ApiUnauthorizedResponse,
   getSchemaPath,
 } from '@nestjs/swagger';
-import { TicketsService } from './tickets.service.js';
+import { MAX_PHOTO_SIZE_BYTES, TicketsService } from './tickets.service.js';
 import { routes } from '../../common/constants/routes.constants.js';
 import {
   AssignTicketDto,
@@ -34,6 +39,7 @@ import {
   CreateTicketDto,
   QueryTicketsDto,
   TicketListResponseDto,
+  TicketPhotoResponseDto,
   TicketResponseDto,
 } from './dto/index.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
@@ -42,7 +48,7 @@ import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 
 @ApiTags('tickets')
 @ApiBearerAuth()
-@ApiExtraModels(TicketResponseDto, TicketListResponseDto)
+@ApiExtraModels(TicketResponseDto, TicketListResponseDto, TicketPhotoResponseDto)
 @Controller(routes.tickets.root)
 export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
@@ -212,6 +218,52 @@ export class TicketsController {
     @CurrentUser() user: JwtUser,
   ): Promise<TicketResponseDto> {
     return this.ticketsService.unassign(id, user);
+  }
+
+  @Post(routes.tickets.photos)
+  @Roles(Role.TECHNICIAN, Role.ADMIN)
+  @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PHOTO_SIZE_BYTES } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+          description: 'JPEG or PNG completion photo (max 5 MB)',
+        },
+      },
+    },
+  })
+  @ApiOperation({
+    summary: 'Upload a completion proof photo for an IN_PROGRESS ticket',
+    description:
+      'Accepts multipart JPEG/PNG up to 5 MB while the ticket is IN_PROGRESS; assigned technician or Admin only.',
+  })
+  @ApiParam({ name: 'id', description: 'Ticket UUID' })
+  @ApiCreatedResponse({
+    description: 'Photo uploaded and recorded',
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(TicketPhotoResponseDto) } },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid status, missing file, >5 MB (FILE_TOO_LARGE), or invalid JPEG/PNG',
+  })
+  @ApiUnauthorizedResponse({ description: 'Unauthorized' })
+  @ApiForbiddenResponse({ description: 'Only the assigned technician or Admin can upload photos' })
+  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  async uploadPhoto(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.ticketsService.uploadPhoto(id, file, user);
   }
 
   @Post(routes.tickets.complete)

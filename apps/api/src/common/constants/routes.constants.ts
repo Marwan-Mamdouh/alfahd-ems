@@ -71,6 +71,8 @@ export const routes = {
     completeById: (id: string) => `tickets/${id}/complete`,
     cancel: ':id/cancel',
     cancelById: (id: string) => `tickets/${id}/cancel`,
+    photos: ':id/photos',
+    photosById: (id: string) => `tickets/${id}/photos`,
   },
   inventory: {
     root: 'inventory',
