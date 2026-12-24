@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const envSchema = z
   .object({
     DATABASE_URL: z.string().url(),
+    MIGRATION_DATABASE_URL: z.string().url().optional(),
+    RUN_MIGRATIONS_ON_BOOT: z.enum(['true', 'false']).optional(),
+    DRIZZLE_MIGRATIONS_FOLDER: z.string().min(1).optional(),
     REDIS_URL: z.string().url().optional(),
     REDIS_HOST: z.string().optional(),
     REDIS_PORT: z.coerce.number().int().positive().optional(),
