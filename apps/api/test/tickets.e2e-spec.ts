@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
@@ -8,6 +9,7 @@ import { envelopeData } from './utils/supertest.util.js';
 import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
 import { DRIZZLE, DRIZZLE_POOL, type Db } from '../src/database/database.module.js';
 import { NotificationsService } from '../src/notifications/notifications.service.js';
+import { StorageService } from '../src/storage/storage.interface.js';
 import { eq } from 'drizzle-orm';
 import {
   assignmentBatches,
@@ -31,6 +33,11 @@ describe('Tickets (e2e, PGLite)', () => {
   const TECH_2_ID = '33333333-3333-4333-8333-333333333333';
   const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444';
   const enqueuePushSpy = vi.fn(async () => undefined);
+  const uploadFileSpy = vi.fn(async (_buf: Buffer, folder: string) => ({
+    publicId: `${folder}/${randomUUID()}`,
+    url: `https://cdn.example.com/${folder}/photo.png`,
+  }));
+  const deleteFileSpy = vi.fn(async () => undefined);
 
   beforeAll(async () => {
     testDb = await createPgliteTestDb();
@@ -39,6 +46,14 @@ describe('Tickets (e2e, PGLite)', () => {
         { provide: DRIZZLE, useValue: testDb.db },
         { provide: DRIZZLE_POOL, useValue: { end: async () => undefined } },
         { provide: NotificationsService, useValue: { enqueuePush: enqueuePushSpy } },
+        {
+          provide: StorageService,
+          useValue: {
+            uploadFile: uploadFileSpy,
+            deleteFile: deleteFileSpy,
+            getOptimizedUrl: (id: string) => `https://cdn.example.com/${id}`,
+          },
+        },
       ],
     });
     app = setup.app;
@@ -47,6 +62,8 @@ describe('Tickets (e2e, PGLite)', () => {
 
   beforeEach(async () => {
     enqueuePushSpy.mockClear();
+    uploadFileSpy.mockClear();
+    deleteFileSpy.mockClear();
     await testDb.reset();
 
     const db = testDb.db as unknown as Db;
@@ -225,6 +242,131 @@ describe('Tickets (e2e, PGLite)', () => {
     expect(listData.items[0].id).toBe(t1.id);
 
     await request(app.getHttpServer()).get(`/tickets/${t2.id}`).set(tech1Header).expect(403);
+  });
+
+  it('enforces PHOTO_REQUIRED_FOR_INSTALLATION, photo guards, and multi-photo upload (A3)', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const adminHeader = getAuthHeader(jwtService, Role.ADMIN, ADMIN_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const tech2Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_2_ID);
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+    const installRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' })
+      .expect(201);
+    const install = envelopeData<TicketDto>(installRes);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    // Upload on non-IN_PROGRESS (ASSIGNED) ticket -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'p.png', contentType: 'image/png' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+
+    // Non-assigned technician -> 403
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech2Header)
+      .attach('file', validPng, { filename: 'p.png', contentType: 'image/png' })
+      .expect(403);
+
+    // CS role forbidden from uploading completion photos -> 403
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(csHeader)
+      .attach('file', validPng, { filename: 'p.png', contentType: 'image/png' })
+      .expect(403);
+
+    // > 5 MB file -> 400 FILE_TOO_LARGE
+    const tooLargeRes = await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech1Header)
+      .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), {
+        filename: 'big.png',
+        contentType: 'image/png',
+      })
+      .expect(400);
+    expect(tooLargeRes.body.error?.code ?? tooLargeRes.body.code).toBe('FILE_TOO_LARGE');
+
+    // Spoofed MIME / invalid magic bytes -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech1Header)
+      .attach('file', Buffer.from('not-a-png'), { filename: 'fake.png', contentType: 'image/png' })
+      .expect(400);
+    expect(uploadFileSpy).not.toHaveBeenCalled();
+
+    // INSTALLATION complete with 0 photos -> 400 PHOTO_REQUIRED_FOR_INSTALLATION
+    const blockedRes = await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(400);
+    expect(blockedRes.body.error?.code ?? blockedRes.body.code).toBe(
+      'PHOTO_REQUIRED_FOR_INSTALLATION',
+    );
+
+    // Upload 2 valid PNGs as assigned technician + 1 valid JPEG as Admin -> INSTALLATION complete returns 200
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'p1.png', contentType: 'image/png' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'p2.png', contentType: 'image/png' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/photos`)
+      .set(adminHeader)
+      .attach('file', validJpeg, { filename: 'p-admin.jpg', contentType: 'image/jpeg' })
+      .expect(201);
+    expect(uploadFileSpy).toHaveBeenCalledTimes(3);
+
+    const completedInstallRes = await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(200);
+    expect(envelopeData<TicketDto>(completedInstallRes).status).toBe('COMPLETED');
+
+    // MAINTENANCE completes with 0 photos -> 200
+    const maintRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Fix' })
+      .expect(201);
+    const maint = envelopeData<TicketDto>(maintRes);
+    await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+    const completedMaintRes = await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(200);
+    expect(envelopeData<TicketDto>(completedMaintRes).status).toBe('COMPLETED');
   });
 
   it('covers unassign, complete, ownership 403, assign errors, push payloads, and composable filters', async () => {

@@ -14,6 +14,7 @@ import { CustomersService } from '../customers/customers.service.js';
 import type { EmailService } from '../../email/email.service.js';
 import type { NotificationsService } from '../../notifications/notifications.service.js';
 import type { SessionService } from '../../redis/session.service.js';
+import type { StorageService } from '../../storage/storage.interface.js';
 import { UsersService } from '../../users/users.service.js';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
@@ -50,12 +51,18 @@ describe('TicketsService (PGLite)', () => {
   let testDb: PgliteTestDb;
   let service: TicketsService;
   const enqueuePush = vi.fn();
+  const storage = {
+    uploadFile: vi.fn(),
+    deleteFile: vi.fn(),
+    getOptimizedUrl: vi.fn(),
+  };
 
   beforeAll(async () => {
     testDb = await createPgliteTestDb();
     service = new TicketsService(
       testDb.db as unknown as Db,
       { enqueuePush } as unknown as NotificationsService,
+      storage as unknown as StorageService,
       new CustomersService(testDb.db as unknown as Db),
       new UsersService(testDb.db as unknown as Db, {} as EmailService, {} as SessionService),
     );
@@ -284,5 +291,195 @@ describe('TicketsService (PGLite)', () => {
       expect.objectContaining({ recipientUserId: TECH_1.userId, type: 'TICKET_REASSIGNED_OUT' }),
       expect.objectContaining({ recipientUserId: TECH_2.userId, type: 'TICKET_REASSIGNED_IN' }),
     ]);
+  });
+
+  describe('completion photos & INSTALLATION guard (A3)', () => {
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    it('rejects files >5 MB, spoofed MIME, and non-assigned technician without calling storage', async () => {
+      const created = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(created.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(created.id, TECH_1);
+
+      await expect(
+        service.uploadPhoto(
+          created.id,
+          {
+            buffer: Buffer.alloc(16),
+            mimetype: 'image/png',
+            size: 5 * 1024 * 1024 + 1,
+          } as Express.Multer.File,
+          TECH_1,
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'FILE_TOO_LARGE' }),
+      });
+
+      await expect(
+        service.uploadPhoto(
+          created.id,
+          {
+            buffer: Buffer.from('not-an-image'),
+            mimetype: 'image/png',
+            size: 12,
+          } as Express.Multer.File,
+          TECH_1,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.uploadPhoto(
+          created.id,
+          {
+            buffer: validPng,
+            mimetype: 'image/png',
+            size: validPng.length,
+          } as Express.Multer.File,
+          TECH_2,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(storage.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('enforces PHOTO_REQUIRED_FOR_INSTALLATION on INSTALLATION and allows MAINTENANCE with 0 photos', async () => {
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(install.id, TECH_1);
+
+      await expect(service.complete(install.id, {}, TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PHOTO_REQUIRED_FOR_INSTALLATION' }),
+      });
+
+      const maint = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Fix' },
+        CS_USER,
+      );
+      await service.assign(maint.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(maint.id, TECH_1);
+
+      const completed = await service.complete(maint.id, {}, TECH_1);
+      expect(completed.status).toBe('COMPLETED');
+    });
+
+    it('supports valid multi-photo upload (PNG + JPEG) and allows INSTALLATION completion after upload', async () => {
+      const validJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+      vi.mocked(storage.uploadFile)
+        .mockResolvedValueOnce({ url: 'https://cdn.example.com/p1.png', publicId: 'tickets/p1' })
+        .mockResolvedValueOnce({ url: 'https://cdn.example.com/p2.jpg', publicId: 'tickets/p2' });
+
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(install.id, TECH_1);
+
+      const photo1 = await service.uploadPhoto(
+        install.id,
+        { buffer: validPng, mimetype: 'image/png', size: validPng.length } as Express.Multer.File,
+        TECH_1,
+      );
+      const photo2 = await service.uploadPhoto(
+        install.id,
+        {
+          buffer: validJpeg,
+          mimetype: 'image/jpeg',
+          size: validJpeg.length,
+        } as Express.Multer.File,
+        TECH_1,
+      );
+      expect(photo1.mimeType).toBe('image/png');
+      expect(photo2.mimeType).toBe('image/jpeg');
+      expect(photo2.sizeBytes).toBe(validJpeg.length);
+      expect(await service.countByTicketId(install.id)).toBe(2);
+
+      const completed = await service.complete(install.id, {}, TECH_1);
+      expect(completed.status).toBe('COMPLETED');
+    });
+
+    it('rejects upload on non-IN_PROGRESS ticket and allows TECHNICAL_ISSUE / COMPLAINT with 0 photos', async () => {
+      const pending = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'TECHNICAL_ISSUE', description: 'Outage' },
+        CS_USER,
+      );
+      await service.assign(pending.id, { technicianId: TECH_1.userId }, CS_USER);
+      await expect(
+        service.uploadPhoto(
+          pending.id,
+          { buffer: validPng, mimetype: 'image/png', size: validPng.length } as Express.Multer.File,
+          TECH_1,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await service.start(pending.id, TECH_1);
+      expect((await service.complete(pending.id, {}, TECH_1)).status).toBe('COMPLETED');
+
+      const complaint = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'COMPLAINT', description: 'Slow' },
+        CS_USER,
+      );
+      await service.assign(complaint.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(complaint.id, TECH_1);
+      expect((await service.complete(complaint.id, {}, TECH_1)).status).toBe('COMPLETED');
+    });
+
+    it('cleans up uploaded storage object when DB insert fails', async () => {
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(install.id, TECH_1);
+
+      vi.mocked(storage.uploadFile).mockResolvedValueOnce({
+        url: 'https://cdn.example.com/orphan.png',
+        publicId: 'tickets/orphan',
+      });
+      vi.mocked(storage.deleteFile).mockResolvedValueOnce(undefined);
+      const db = testDb.db as unknown as Db;
+      const insertSpy = vi.spyOn(db, 'insert').mockImplementationOnce(() => {
+        throw new Error('DB insert failed');
+      });
+
+      await expect(
+        service.uploadPhoto(
+          install.id,
+          { buffer: validPng, mimetype: 'image/png', size: validPng.length } as Express.Multer.File,
+          TECH_1,
+        ),
+      ).rejects.toThrow('DB insert failed');
+
+      expect(storage.deleteFile).toHaveBeenCalledWith('tickets/orphan');
+      insertSpy.mockRestore();
+    });
+
+    it('leaves zero ticket_photos rows and skips deleteFile when storage upload fails', async () => {
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(install.id, TECH_1);
+
+      vi.mocked(storage.uploadFile).mockRejectedValueOnce(new Error('Storage unavailable'));
+
+      await expect(
+        service.uploadPhoto(
+          install.id,
+          { buffer: validPng, mimetype: 'image/png', size: validPng.length } as Express.Multer.File,
+          TECH_1,
+        ),
+      ).rejects.toThrow('Storage unavailable');
+
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+      expect(await service.countByTicketId(install.id)).toBe(0);
+    });
   });
 });
