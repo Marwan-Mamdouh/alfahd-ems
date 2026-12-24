@@ -8,6 +8,9 @@
 import type { Role } from "@alfahd/types";
 import type {
   CustomerStubCapabilities,
+  DispatchSettingsCapabilities,
+  MorningAssignmentCapabilities,
+  TechnicianCapabilities,
   TicketCapabilities,
 } from "./contracts";
 
@@ -27,6 +30,19 @@ export const PROPOSED_PHASE3_PERMISSIONS = {
   "customers.create": ["ADMIN", "CS"],
   "customers.edit": ["ADMIN", "CS"],
   "customers.status": ["ADMIN", "CS"],
+
+  // M3a/M3b Technician Dispatch View
+  "technicians.read": ["ADMIN", "CS"],
+
+  // M3b Morning Batch, Intraday & Redistribution (`suggestion-contract.md` §4 & Issue #158)
+  "assignments.review": ["ADMIN", "CS"],
+  "assignments.run": ["ADMIN", "CS"],
+  "assignments.confirm": ["ADMIN", "CS"],
+  "assignments.override": ["ADMIN", "CS"],
+  "assignments.reject": ["ADMIN", "CS"],
+  "assignments.redistribute": ["ADMIN", "CS"],
+  "dispatch.settings.read": ["ADMIN"],
+  "dispatch.settings.manage": ["ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type ProposedPhase3Permission = keyof typeof PROPOSED_PHASE3_PERMISSIONS;
@@ -61,6 +77,35 @@ export function getProposedCustomerCapabilities(role?: Role | null): CustomerStu
   };
 }
 
+export function getProposedTechnicianCapabilities(role?: Role | null): TechnicianCapabilities {
+  return {
+    read: hasProposedPermission(role, "technicians.read"),
+    assignTicket: hasProposedPermission(role, "tickets.assign"),
+    redistribute: hasProposedPermission(role, "assignments.redistribute"),
+  };
+}
+
+export function getProposedMorningAssignmentCapabilities(
+  role?: Role | null
+): MorningAssignmentCapabilities {
+  return {
+    view: hasProposedPermission(role, "assignments.review"),
+    runBatch: hasProposedPermission(role, "assignments.run"),
+    confirmBatch: hasProposedPermission(role, "assignments.confirm"),
+    overrideSuggestion: hasProposedPermission(role, "assignments.override"),
+    rejectSuggestion: hasProposedPermission(role, "assignments.reject"),
+  };
+}
+
+export function getProposedDispatchSettingsCapabilities(
+  role?: Role | null
+): DispatchSettingsCapabilities {
+  return {
+    view: hasProposedPermission(role, "dispatch.settings.read"),
+    edit: hasProposedPermission(role, "dispatch.settings.manage"),
+  };
+}
+
 export interface ProposedNavEntry {
   label: string;
   previewHref: string;
@@ -84,5 +129,19 @@ export const PROPOSED_PHASE3_NAV_CATALOG: readonly ProposedNavEntry[] = [
     proposedProductionHref: "/customers",
     permission: "customers.read",
     milestone: "M3a",
+  },
+  {
+    label: "الفنيون والتوزيع",
+    previewHref: "/technicians-preview",
+    proposedProductionHref: "/technicians",
+    permission: "technicians.read",
+    milestone: "M3a",
+  },
+  {
+    label: "التوزيع الصباحي المقترح",
+    previewHref: "/morning-assignment-preview",
+    proposedProductionHref: "/morning-assignment",
+    permission: "assignments.review",
+    milestone: "M3b",
   },
 ];
