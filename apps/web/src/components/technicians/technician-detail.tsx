@@ -53,7 +53,8 @@ export function TechnicianDetail({
     Boolean(onAssignTicket);
   const canRedistribute =
     capabilities?.redistribute === true &&
-    tech.status === UserStatus.ACTIVE &&
+    (tech.status === UserStatus.ACTIVE ||
+      (tech.status === UserStatus.ON_LEAVE && tech.assignedTicketsCount > 0)) &&
     Boolean(onRedistribute);
 
   return (

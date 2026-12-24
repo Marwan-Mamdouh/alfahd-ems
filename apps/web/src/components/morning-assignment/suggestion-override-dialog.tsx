@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, UserCheck, X } from "lucide-react";
 import { UserStatus } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
@@ -35,9 +35,11 @@ function SuggestionOverrideDialogBody({
   isSubmitting = false,
   errorMessage = null,
   onClose,
+  onBusyChange,
   onSubmit,
 }: Omit<SuggestionOverrideDialogProps, "isOpen" | "suggestion"> & {
   suggestion: AssignmentSuggestionItem;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const activeTechnicians = technicians.filter((t) => t.status === UserStatus.ACTIVE);
   const [technicianId, setTechnicianId] = useState<string>("");
@@ -49,6 +51,11 @@ function SuggestionOverrideDialogBody({
 
   const busy = isSubmitting || localPending;
   const activeError = validationError ?? localError ?? errorMessage;
+
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -200,13 +207,21 @@ export function SuggestionOverrideDialog({
   suggestion,
   ...rest
 }: SuggestionOverrideDialogProps) {
+  const bodyBusyRef = useRef(false);
+
   if (!isOpen || !suggestion) return null;
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && !rest.isSubmitting && rest.onClose()}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => !open && !rest.isSubmitting && !bodyBusyRef.current && rest.onClose()}
+    >
       <SuggestionOverrideDialogBody
         key={`${suggestion.id}-${suggestion.suggestedTechnicianId}`}
         suggestion={suggestion}
+        onBusyChange={(nextBusy) => {
+          bodyBusyRef.current = nextBusy;
+        }}
         {...rest}
       />
     </Dialog>
