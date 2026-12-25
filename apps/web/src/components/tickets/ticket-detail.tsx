@@ -98,11 +98,7 @@ export function TicketDetail({
   const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseLightbox = () => {
-    const trigger = lastPhotoTriggerRef.current;
     setSelectedPhoto(null);
-    if (trigger && typeof trigger.focus === "function") {
-      requestAnimationFrame(() => trigger.focus());
-    }
   };
 
   if (data.kind === "loading") {
@@ -161,10 +157,27 @@ export function TicketDetail({
   const cancelPending = Boolean(actions?.cancel?.pending);
   const ratePending = Boolean(actions?.rate?.pending);
 
-  const actionErrors = (Object.keys(ACTION_ERROR_LABELS) as Array<keyof TicketActionsState>)
-    .map((key) => ({ key, label: ACTION_ERROR_LABELS[key], error: actions?.[key]?.error ?? null }))
-    .filter((entry): entry is { key: keyof TicketActionsState; label: string; error: string } =>
-      Boolean(entry.error)
+  const actionFeedback = (Object.keys(ACTION_ERROR_LABELS) as Array<keyof TicketActionsState>)
+    .map((key) => {
+      const state = actions?.[key];
+      const conflict = state?.conflict?.trim() || null;
+      const error = conflict ? null : state?.error?.trim() || null;
+      return {
+        key,
+        label: ACTION_ERROR_LABELS[key],
+        conflict,
+        error,
+      };
+    })
+    .filter(
+      (
+        entry
+      ): entry is {
+        key: keyof TicketActionsState;
+        label: string;
+        conflict: string | null;
+        error: string | null;
+      } => Boolean(entry.conflict || entry.error)
     );
 
   const selectedPhotoIndex = selectedPhoto
@@ -301,22 +314,41 @@ export function TicketDetail({
         </div>
       </div>
 
-      {/* Per-Action Isolated Error Alerts */}
-      {actionErrors.length > 0 && (
+      {/* Per-Action Isolated Error & 409 Conflict Alerts */}
+      {actionFeedback.length > 0 && (
         <div className="space-y-2" data-testid="ticket-action-errors">
-          {actionErrors.map(({ key, label, error }) => (
-            <div
-              key={key}
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid={`ticket-action-error-${key}`}
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>
-                <strong>{label}:</strong> {error}
-              </span>
-            </div>
-          ))}
+          {actionFeedback.map(({ key, label, conflict, error }) =>
+            conflict ? (
+              <div
+                key={key}
+                role="alert"
+                data-variant="conflict"
+                className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                data-testid={`ticket-action-conflict-${key}`}
+              >
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  <strong>{label} (تعارض):</strong> {conflict}
+                </span>
+              </div>
+            ) : (
+              <div
+                key={key}
+                role="alert"
+                data-variant="error"
+                className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+                data-testid={`ticket-action-error-${key}`}
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong>{label}:</strong> {error}
+                </span>
+              </div>
+            )
+          )}
         </div>
       )}
 
@@ -329,10 +361,9 @@ export function TicketDetail({
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
           <div>
-            <p className="font-semibold">قاعدة إثبات التركيب الإلزامي (M3a §6)</p>
+            <p className="font-semibold">قاعدة إثبات التركيب الإلزامي</p>
             <p className="mt-0.5">
-              لا يمكن تحويل تذكرة التركيب (INSTALLATION) إلى مكتملة قبل رفع صورة إثبات واحدة على
-              الأقل.
+              لا يمكن تحويل تذكرة التركيب إلى مكتملة قبل رفع صورة إثبات واحدة على الأقل.
             </p>
           </div>
         </div>
@@ -506,6 +537,7 @@ export function TicketDetail({
         <DialogContent
           dir="rtl"
           showCloseButton={false}
+          finalFocus={lastPhotoTriggerRef}
           className="max-w-3xl rounded-2xl"
           data-testid="ticket-photo-lightbox"
         >

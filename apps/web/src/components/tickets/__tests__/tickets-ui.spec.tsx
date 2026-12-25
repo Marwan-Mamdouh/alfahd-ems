@@ -236,6 +236,51 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       fireEvent.click(screen.getByTestId("ticket-filters-reset"));
       expect(onFilterChange).toHaveBeenLastCalledWith({});
     });
+
+    it("supports optional customerId filtering, fallback option, and clearable chip without customer options", () => {
+      const onFilterChange = vi.fn();
+
+      // 1. With customer options supplied -> renders select and updates customerId
+      const { rerender } = render(
+        <TicketFilters
+          filter={{}}
+          customers={PREVIEW_CUSTOMERS.map((c) => ({ id: c.id, name: c.name }))}
+          onFilterChange={onFilterChange}
+        />
+      );
+      expect(screen.queryByTestId("ticket-filters-reset")).toBeNull();
+      fireEvent.change(screen.getByTestId("ticket-filter-customer"), {
+        target: { value: "cust-101" },
+      });
+      expect(onFilterChange).toHaveBeenLastCalledWith({ customerId: "cust-101" });
+
+      // 2. Unknown customerId stays visible and clearable when options are supplied
+      rerender(
+        <TicketFilters
+          filter={{ customerId: "cust-external-999" }}
+          customers={PREVIEW_CUSTOMERS.map((c) => ({ id: c.id, name: c.name }))}
+          onFilterChange={onFilterChange}
+        />
+      );
+      expect((screen.getByTestId("ticket-filter-customer") as HTMLSelectElement).value).toBe(
+        "cust-external-999"
+      );
+      expect(screen.getByTestId("ticket-filters-reset")).toBeDefined();
+
+      // 3. Without customer options -> active customerId renders clearable chip and reset button
+      rerender(
+        <TicketFilters
+          filter={{ customerId: "cust-external-999" }}
+          onFilterChange={onFilterChange}
+        />
+      );
+      expect(screen.queryByTestId("ticket-filter-customer")).toBeNull();
+      expect(screen.getByTestId("ticket-filter-customer-chip").textContent).toContain(
+        "cust-external-999"
+      );
+      fireEvent.click(screen.getByTestId("ticket-filter-customer-clear"));
+      expect(onFilterChange).toHaveBeenLastCalledWith({});
+    });
   });
 
   describe("TicketForm Validation & Duplicate Submission Prevention", () => {
@@ -438,6 +483,9 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       );
 
       expect(screen.getByTestId("ticket-install-photo-guard-banner")).toBeDefined();
+      expect(screen.getByTestId("ticket-install-photo-guard-banner").textContent).not.toContain(
+        "M3a §6"
+      );
       const completeBtn = screen.getByTestId("ticket-detail-complete-btn") as HTMLButtonElement;
       expect(completeBtn.disabled).toBe(true);
       expect(screen.getByTestId("ticket-history-timeline")).toBeDefined();
@@ -464,12 +512,16 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
         "محجوز أثناء التنفيذ"
       );
       expect(screen.getByTestId("ticket-ip-lifecycle-note").textContent).toContain(
+        "ربط هذا الحجز بحساب العميل"
+      );
+      expect(screen.getByTestId("ticket-ip-lifecycle-note").textContent).not.toContain(
         "UPDATE_METADATA"
       );
+      expect(screen.getByTestId("ticket-ip-lifecycle-note").textContent).not.toContain("RESERVED");
       expect(screen.queryByText(/يتحول إلى RESERVED/)).toBeNull();
       expect(screen.queryByText(/يُربط تلقائياً عند الإغلاق/)).toBeNull();
 
-      // IN_PROGRESS installation without IP yet references allocate-ip
+      // IN_PROGRESS installation without IP uses plain Arabic copy (no raw API routes)
       rerender(
         <TicketIpExtensionCard
           ticketType={TicketType.INSTALLATION}
@@ -478,7 +530,8 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
           assignedIp={null}
         />
       );
-      expect(screen.getByText(/POST \/tickets\/:id\/allocate-ip/)).toBeDefined();
+      expect(screen.getByText(/يحجز الفني العنوان أثناء تنفيذ التركيب/)).toBeDefined();
+      expect(screen.queryByText(/allocate-ip/)).toBeNull();
 
       // COMPLETED installation with RESERVED IP
       rerender(
@@ -819,15 +872,17 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(fullImg.getAttribute("src")).toBe(PREVIEW_TICKETS[0].photos[0].photoUrl);
       expect(fullImg.getAttribute("alt")).toContain("TCK-20261208-0001");
 
-      // Close via accessible close button
+      // Close via accessible close button and verify Base UI finalFocus restores trigger focus
       fireEvent.click(screen.getByTestId("ticket-photo-lightbox-close"));
       await waitFor(() => expect(screen.queryByTestId("ticket-photo-lightbox")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(thumbBtn));
 
-      // Re-open and close via Escape key
+      // Re-open and close via Escape key and verify focus restoration
       fireEvent.click(thumbBtn);
       expect(screen.getByTestId("ticket-photo-lightbox")).toBeDefined();
       fireEvent.keyDown(screen.getByTestId("ticket-photo-lightbox"), { key: "Escape" });
       await waitFor(() => expect(screen.queryByTestId("ticket-photo-lightbox")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(thumbBtn));
     });
 
     it("unifies all unresolved HistoricalPerson fallbacks to 'اسم غير متاح'", () => {
@@ -927,6 +982,223 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(screen.getByTestId("ticket-cancel-error").textContent).toContain(
         "خطأ الخادم في الإلغاء"
       );
+    });
+
+    it("surfaces HTTP 409 ActionState.conflict distinctly and prioritizes it over generic errors", () => {
+      render(
+        <TicketDetail
+          data={{ kind: "ready", value: PREVIEW_TICKETS[0] }}
+          capabilities={{ assign: true, cancel: true }}
+          actions={{
+            assign: {
+              pending: false,
+              conflict: "تم تعيين التذكرة بالفعل لفني آخر",
+              error: "خطأ عام لا يجب ظهوره",
+            },
+            cancel: {
+              pending: false,
+              conflict: "   ",
+              error: "فشل إلغاء التذكرة",
+            },
+          }}
+          onAssign={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+
+      const assignConflict = screen.getByTestId("ticket-action-conflict-assign");
+      expect(assignConflict.getAttribute("data-variant")).toBe("conflict");
+      expect(assignConflict.textContent).toContain("تم تعيين التذكرة بالفعل لفني آخر");
+      expect(assignConflict.textContent).not.toContain("خطأ عام لا يجب ظهوره");
+      expect(screen.queryByTestId("ticket-action-error-assign")).toBeNull();
+
+      // Whitespace conflict falls back cleanly to standard error banner
+      const cancelError = screen.getByTestId("ticket-action-error-cancel");
+      expect(cancelError.getAttribute("data-variant")).toBe("error");
+      expect(cancelError.textContent).toContain("فشل إلغاء التذكرة");
+
+      // Form and action dialogs also prioritize conflict over error
+      render(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          action={{ pending: false, conflict: "تعارض إنشاء التذكرة", error: "خطأ إنشاء" }}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      const formBanner = screen.getByTestId("ticket-form-error");
+      expect(formBanner.getAttribute("data-variant")).toBe("conflict");
+      expect(formBanner.textContent).toContain("تعارض إنشاء التذكرة");
+      expect(formBanner.textContent).not.toContain("خطأ إنشاء");
+
+      render(
+        <TicketAssignDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[1]}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
+          action={{ pending: false, conflict: "تعارض تعيين الفني", error: "خطأ تعيين" }}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      const assignDialogBanner = screen.getByTestId("ticket-assign-error");
+      expect(assignDialogBanner.getAttribute("data-variant")).toBe("conflict");
+      expect(assignDialogBanner.textContent).toContain("تعارض تعيين الفني");
+      expect(assignDialogBanner.textContent).not.toContain("خطأ تعيين");
+    });
+
+    it("resets TicketForm and action dialogs across close/reopen and ticket switches without external keys", async () => {
+      // 1. TicketForm resets on close/reopen and preserves input across ordinary rerenders
+      const { rerender: rerenderForm, unmount: unmountForm } = render(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.change(screen.getByTestId("ticket-description-input"), {
+        target: { value: "وصف مؤقت قبل الإغلاق" },
+      });
+      rerenderForm(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          action={{ pending: false, error: null, conflict: "تعارض مؤقت" }}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      expect((screen.getByTestId("ticket-description-input") as HTMLTextAreaElement).value).toBe(
+        "وصف مؤقت قبل الإغلاق"
+      );
+      rerenderForm(
+        <TicketForm
+          isOpen={false}
+          customers={PREVIEW_CUSTOMERS}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      rerenderForm(
+        <TicketForm
+          isOpen={true}
+          customers={PREVIEW_CUSTOMERS}
+          onClose={vi.fn()}
+          onSubmit={vi.fn(async () => {})}
+        />
+      );
+      expect((screen.getByTestId("ticket-description-input") as HTMLTextAreaElement).value).toBe(
+        ""
+      );
+      unmountForm();
+
+      // 2. TicketCancelDialog resets on ticket switch and close/reopen
+      const { rerender: rerenderCancel, unmount: unmountCancel } = render(
+        <TicketCancelDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[0]}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.change(screen.getByTestId("ticket-cancel-reason-input"), {
+        target: { value: "سبب قديم" },
+      });
+      rerenderCancel(
+        <TicketCancelDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[1]}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      expect((screen.getByTestId("ticket-cancel-reason-input") as HTMLTextAreaElement).value).toBe(
+        ""
+      );
+      unmountCancel();
+
+      // 3. TicketAssignDialog resets on ticket switch
+      const { rerender: rerenderAssign, unmount: unmountAssign } = render(
+        <TicketAssignDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[0]}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.change(screen.getByTestId("ticket-assign-reason-input"), {
+        target: { value: "ملاحظة قديمة" },
+      });
+      rerenderAssign(
+        <TicketAssignDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[1]}
+          technicians={PREVIEW_ASSIGNABLE_TECHNICIANS}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      expect((screen.getByTestId("ticket-assign-reason-input") as HTMLTextAreaElement).value).toBe(
+        ""
+      );
+      expect((screen.getByTestId("ticket-assign-select") as HTMLSelectElement).value).toBe("");
+      unmountAssign();
+
+      // 4. TicketRatingDialog resets on ticket switch
+      const { rerender: rerenderRating, unmount: unmountRating } = render(
+        <TicketRatingDialog
+          isOpen={true}
+          ticket={{ ...PREVIEW_TICKETS[2], customerRating: null, ratingFeedback: null }}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.click(screen.getByTestId("ticket-rating-star-5"));
+      fireEvent.change(screen.getByTestId("ticket-rating-feedback-input"), {
+        target: { value: "تعليق قديم" },
+      });
+      rerenderRating(
+        <TicketRatingDialog
+          isOpen={true}
+          ticket={{
+            ...PREVIEW_TICKETS[2],
+            id: "tck-other",
+            customerRating: null,
+            ratingFeedback: null,
+          }}
+          onClose={vi.fn()}
+          onConfirm={vi.fn(async () => {})}
+        />
+      );
+      expect(
+        (screen.getByTestId("ticket-rating-feedback-input") as HTMLTextAreaElement).value
+      ).toBe("");
+      expect(screen.getByTestId("ticket-rating-star-5").getAttribute("aria-checked")).toBe("false");
+      unmountRating();
+
+      // 5. TicketPhotoUploadDialog clears validation error and selected file on ticket switch
+      const { rerender: rerenderPhoto } = render(
+        <TicketPhotoUploadDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[0]}
+          onClose={vi.fn()}
+          onUpload={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.click(screen.getByTestId("ticket-photo-submit-btn"));
+      expect(screen.getByTestId("ticket-photo-error")).toBeDefined();
+      rerenderPhoto(
+        <TicketPhotoUploadDialog
+          isOpen={true}
+          ticket={PREVIEW_TICKETS[1]}
+          onClose={vi.fn()}
+          onUpload={vi.fn(async () => {})}
+        />
+      );
+      expect(screen.queryByTestId("ticket-photo-error")).toBeNull();
     });
 
     it("enforces CS rating visibility by role, ticket status, capability, and existing rating", async () => {

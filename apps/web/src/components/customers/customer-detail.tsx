@@ -59,9 +59,7 @@ export function CustomerDetail({
               <h2 className="text-xl font-bold text-foreground">{customer.name}</h2>
               <CustomerStatusBadge status={customer.status} />
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              سجل عميل مبدئي (M3a Customer Stub)
-            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">سجل عميل مبدئي</p>
           </div>
         </div>
 
@@ -80,11 +78,11 @@ export function CustomerDetail({
       >
         <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden="true" />
         <div>
-          <p className="font-semibold">حدود سجل العميل المبدئي في المرحلة الثالثة (M3a)</p>
+          <p className="font-semibold">حدود سجل العميل المبدئي</p>
           <p className="mt-0.5">
             الحقول المعروضة تقتصر على الاسم والهاتف والعنوان وإحداثيات الموقع والحالة. بيانات الرقم
-            القومي وباقات الاشتراك والفواتير والتحرير التلقائي لعنوان IP مؤجلة إلى{" "}
-            <strong>M4 CRM</strong> وفق <code>PLAN.md</code>.
+            القومي وباقات الاشتراك والفواتير والتحرير التلقائي لعنوان IP مؤجلة إلى المرحلة التالية
+            من إدارة العملاء.
           </p>
         </div>
       </div>

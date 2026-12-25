@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, Loader2, Save, UserPlus, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, Loader2, Save, UserPlus, X } from "lucide-react";
 import { CustomerStatus, TicketPriority, TicketType } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,7 +82,21 @@ export function validateCreateTicketForm(
   return errors;
 }
 
-export function TicketForm({
+export function TicketForm(props: TicketFormProps) {
+  if (!props.isOpen) return null;
+
+  const init = props.initialValues;
+  const formKey = [
+    init?.customerId ?? "",
+    init?.type ?? "",
+    init?.priority ?? "",
+    init?.description ?? "",
+  ].join("\0");
+
+  return <TicketFormBody key={formKey} {...props} />;
+}
+
+function TicketFormBody({
   isOpen,
   customers,
   initialValues,
@@ -110,8 +124,6 @@ export function TicketForm({
   const [localSubmitting, setLocalSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const effectiveCustomerId =
     selectedCustomerId !== undefined ? selectedCustomerId : values.customerId;
   const effectiveValues: CreateTicketFormValues = {
@@ -119,7 +131,9 @@ export function TicketForm({
     customerId: effectiveCustomerId,
   };
   const busy = Boolean(action?.pending) || localSubmitting;
-  const activeError = action?.error || localError;
+  const conflictMessage = action?.conflict?.trim() || null;
+  const activeError = conflictMessage || action?.error?.trim() || localError;
+  const isConflict = Boolean(conflictMessage);
   const showQuickCreate = Boolean(onQuickCreateCustomer) && canQuickCreateCustomer;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -156,7 +170,7 @@ export function TicketForm({
         <DialogHeader className="text-start sm:text-start">
           <DialogTitle>إنشاء تذكرة ميدانية جديدة</DialogTitle>
           <DialogDescription>
-            سجّل بيانات التذكرة المبدئية (تبدأ التذكرة بحالة قيد الانتظار PENDING وفق مسار M3a).
+            سجّل بيانات التذكرة المبدئية (تبدأ التذكرة بحالة قيد الانتظار).
           </DialogDescription>
         </DialogHeader>
 
@@ -164,11 +178,26 @@ export function TicketForm({
           {activeError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+              data-variant={isConflict ? "conflict" : "error"}
+              className={
+                isConflict
+                  ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+              }
               data-testid="ticket-form-error"
             >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
+              {isConflict ? (
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+              ) : (
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {isConflict && <strong>تعارض في البيانات: </strong>}
+                {activeError}
+              </span>
             </div>
           )}
 
@@ -295,8 +324,8 @@ export function TicketForm({
 
           {values.type === TicketType.INSTALLATION && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-900 dark:border-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
-              ملاحظة تشغيلية (M3a): يحجز الفني عنوان IP أثناء التنفيذ (allocate-ip)، ويتطلب إغلاق
-              تذكرة التركيب رفع صورة إثبات واحدة على الأقل مع ربط الراوتر والعميل ذرياً عند الإكمال.
+              ملاحظة تشغيلية: يحجز الفني عنوان IP أثناء التنفيذ، ويتطلب إغلاق تذكرة التركيب رفع صورة
+              إثبات واحدة على الأقل مع ربط الراوتر والعميل عند الإكمال.
             </div>
           )}
 

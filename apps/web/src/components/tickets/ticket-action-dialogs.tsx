@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, Loader2, Star, Upload, UserCheck, X, XCircle } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Loader2,
+  Star,
+  Upload,
+  UserCheck,
+  X,
+  XCircle,
+} from "lucide-react";
 import { TicketStatus, UserStatus } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +31,48 @@ import type {
   TicketRow,
 } from "@/phase3-proposal/contracts";
 
+function DialogFeedbackBanner({
+  action,
+  localError,
+  testId,
+}: {
+  action?: ActionState;
+  localError: string | null;
+  testId: string;
+}) {
+  const conflictMessage = action?.conflict?.trim() || null;
+  const message = conflictMessage || action?.error?.trim() || localError;
+  if (!message) return null;
+
+  const isConflict = Boolean(conflictMessage);
+
+  return (
+    <div
+      role="alert"
+      data-variant={isConflict ? "conflict" : "error"}
+      className={
+        isConflict
+          ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+          : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+      }
+      data-testid={testId}
+    >
+      {isConflict ? (
+        <AlertTriangle
+          className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+          aria-hidden="true"
+        />
+      ) : (
+        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      )}
+      <span>
+        {isConflict && <strong>تعارض في البيانات: </strong>}
+        {message}
+      </span>
+    </div>
+  );
+}
+
 // ─── Assign Technician Dialog ─────────────────────────────────────────────────
 
 export interface TicketAssignDialogProps {
@@ -33,24 +84,26 @@ export interface TicketAssignDialogProps {
   onConfirm: (input: AssignTicketDto) => Promise<void>;
 }
 
-export function TicketAssignDialog({
+export function TicketAssignDialog(props: TicketAssignDialogProps) {
+  if (!props.isOpen || !props.ticket) return null;
+  return <TicketAssignDialogBody key={props.ticket.id} {...props} ticket={props.ticket} />;
+}
+
+function TicketAssignDialogBody({
   isOpen,
   ticket,
   technicians,
   action,
   onClose,
   onConfirm,
-}: TicketAssignDialogProps) {
+}: Omit<TicketAssignDialogProps, "ticket"> & { ticket: TicketRow }) {
   const eligibleTechnicians = technicians.filter((t) => t.status === UserStatus.ACTIVE);
-  const [technicianId, setTechnicianId] = useState<string>(ticket?.assignedTechnician?.id ?? "");
+  const [technicianId, setTechnicianId] = useState<string>(ticket.assignedTechnician?.id ?? "");
   const [reason, setReason] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [localPending, setLocalPending] = useState(false);
 
-  if (!isOpen || !ticket) return null;
-
   const busy = Boolean(action?.pending) || localPending;
-  const activeError = action?.error || validationError;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -89,16 +142,11 @@ export function TicketAssignDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ticket-assign-error"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
-            </div>
-          )}
+          <DialogFeedbackBanner
+            action={action}
+            localError={validationError}
+            testId="ticket-assign-error"
+          />
 
           <div className="space-y-1.5">
             <Label htmlFor="assign-ticket-tech">الفني *</Label>
@@ -174,21 +222,23 @@ export interface TicketCancelDialogProps {
   onConfirm: (input: CancelTicketDto) => Promise<void>;
 }
 
-export function TicketCancelDialog({
+export function TicketCancelDialog(props: TicketCancelDialogProps) {
+  if (!props.isOpen || !props.ticket) return null;
+  return <TicketCancelDialogBody key={props.ticket.id} {...props} ticket={props.ticket} />;
+}
+
+function TicketCancelDialogBody({
   isOpen,
   ticket,
   action,
   onClose,
   onConfirm,
-}: TicketCancelDialogProps) {
+}: Omit<TicketCancelDialogProps, "ticket"> & { ticket: TicketRow }) {
   const [reason, setReason] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [localPending, setLocalPending] = useState(false);
 
-  if (!isOpen || !ticket) return null;
-
   const busy = Boolean(action?.pending) || localPending;
-  const activeError = action?.error || validationError;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -225,24 +275,19 @@ export function TicketCancelDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ticket-cancel-error"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
-            </div>
-          )}
+          <DialogFeedbackBanner
+            action={action}
+            localError={validationError}
+            testId="ticket-cancel-error"
+          />
 
           {ticket.assignedIp && (
             <div
               className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
               data-testid="ticket-cancel-ip-warning"
             >
-              تنبيه M3a: إلغاء هذه التذكرة يحرر عنوان IP المحجوز ({ticket.assignedIp.address}) فقط
-              ويعيده إلى حالة متاح (FREE).
+              تنبيه: إلغاء هذه التذكرة يحرر عنوان IP المحجوز ({ticket.assignedIp.address}) فقط
+              ويعيده إلى حالة متاح.
               {ticket.assignedRouter
                 ? ` يبقى جهاز الراوتر (${ticket.assignedRouter.serialNumber}) في عهدة الفني.`
                 : " الأجهزة تبقى في عهدة الفني."}
@@ -301,22 +346,24 @@ export interface TicketRatingDialogProps {
   onConfirm: (input: SubmitTicketRatingDto) => Promise<void>;
 }
 
-export function TicketRatingDialog({
+export function TicketRatingDialog(props: TicketRatingDialogProps) {
+  if (!props.isOpen || !props.ticket) return null;
+  return <TicketRatingDialogBody key={props.ticket.id} {...props} ticket={props.ticket} />;
+}
+
+function TicketRatingDialogBody({
   isOpen,
   ticket,
   action,
   onClose,
   onConfirm,
-}: TicketRatingDialogProps) {
-  const [rating, setRating] = useState<number>(ticket?.customerRating ?? 0);
-  const [feedback, setFeedback] = useState(ticket?.ratingFeedback ?? "");
+}: Omit<TicketRatingDialogProps, "ticket"> & { ticket: TicketRow }) {
+  const [rating, setRating] = useState<number>(ticket.customerRating ?? 0);
+  const [feedback, setFeedback] = useState(ticket.ratingFeedback ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [localPending, setLocalPending] = useState(false);
 
-  if (!isOpen || !ticket) return null;
-
   const busy = Boolean(action?.pending) || localPending;
-  const activeError = action?.error || validationError;
   const isEligible = ticket.status === TicketStatus.COMPLETED;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -360,16 +407,11 @@ export function TicketRatingDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ticket-rating-error"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
-            </div>
-          )}
+          <DialogFeedbackBanner
+            action={action}
+            localError={validationError}
+            testId="ticket-rating-error"
+          />
 
           <div className="space-y-2">
             <Label>التقييم *</Label>
@@ -469,21 +511,23 @@ export interface TicketPhotoUploadDialogProps {
   onUpload: (file: File) => Promise<void>;
 }
 
-export function TicketPhotoUploadDialog({
+export function TicketPhotoUploadDialog(props: TicketPhotoUploadDialogProps) {
+  if (!props.isOpen || !props.ticket) return null;
+  return <TicketPhotoUploadDialogBody key={props.ticket.id} {...props} ticket={props.ticket} />;
+}
+
+function TicketPhotoUploadDialogBody({
   isOpen,
   ticket,
   action,
   onClose,
   onUpload,
-}: TicketPhotoUploadDialogProps) {
+}: Omit<TicketPhotoUploadDialogProps, "ticket"> & { ticket: TicketRow }) {
   const [file, setFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [localPending, setLocalPending] = useState(false);
 
-  if (!isOpen || !ticket) return null;
-
   const busy = Boolean(action?.pending) || localPending;
-  const activeError = action?.error || validationError;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -524,16 +568,11 @@ export function TicketPhotoUploadDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ticket-photo-error"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
-            </div>
-          )}
+          <DialogFeedbackBanner
+            action={action}
+            localError={validationError}
+            testId="ticket-photo-error"
+          />
 
           <div className="space-y-1.5">
             <Label htmlFor="ticket-photo-file">ملف الصورة *</Label>

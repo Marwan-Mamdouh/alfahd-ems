@@ -100,6 +100,9 @@ export function TicketsPreviewWorkspace() {
       if (filter.status && ticket.status !== filter.status) return false;
       if (filter.type && ticket.type !== filter.type) return false;
       if (filter.priority && ticket.priority !== filter.priority) return false;
+      if (filter.customerId && ticket.customerId !== filter.customerId) {
+        return false;
+      }
       if (
         filter.assignedTechnicianId &&
         ticket.assignedTechnician?.id !== filter.assignedTechnicianId
@@ -548,6 +551,7 @@ export function TicketsPreviewWorkspace() {
           <TicketFilters
             filter={filter}
             technicians={PREVIEW_ASSIGNABLE_TECHNICIANS.map((t) => ({ id: t.id, name: t.name }))}
+            customers={customers.map((c) => ({ id: c.id, name: c.name }))}
             onFilterChange={(next) => {
               setFilter(next);
               setPage(1);

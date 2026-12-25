@@ -227,6 +227,134 @@ describe("Customer Stub UI Components (M3a Proposal)", () => {
     );
 
     expect(screen.getByTestId("customer-m3a-boundary-banner")).toBeDefined();
+    expect(screen.getByTestId("customer-m3a-boundary-banner").textContent).not.toContain("PLAN.md");
     expect(screen.getByText("TCK-20261208-0001")).toBeDefined();
+  });
+
+  it("prioritizes ActionState.conflict (409) over error without duplicating messages and preserves form values", async () => {
+    const { rerender } = render(
+      <CustomerForm
+        isOpen={true}
+        mode="create"
+        action={{
+          pending: false,
+          conflict: "رقم الهاتف مسجل لعميل آخر بالفعل",
+          error: "خطأ عام لا يجب عرضه",
+        }}
+        onClose={vi.fn()}
+        onSubmit={vi.fn(async () => {})}
+      />
+    );
+
+    const banner = screen.getByTestId("customer-form-error");
+    expect(banner.getAttribute("data-variant")).toBe("conflict");
+    expect(banner.textContent).toContain("رقم الهاتف مسجل لعميل آخر بالفعل");
+    expect(banner.textContent).not.toContain("خطأ عام لا يجب عرضه");
+
+    // Whitespace conflict falls back cleanly to generic error
+    rerender(
+      <CustomerForm
+        isOpen={true}
+        mode="create"
+        action={{
+          pending: false,
+          conflict: "   ",
+          error: "خطأ صلاحيات",
+        }}
+        onClose={vi.fn()}
+        onSubmit={vi.fn(async () => {})}
+      />
+    );
+    expect(screen.getByTestId("customer-form-error").getAttribute("data-variant")).toBe("error");
+    expect(screen.getByTestId("customer-form-error").textContent).toContain("خطأ صلاحيات");
+  });
+
+  it("resets CustomerForm state across close/reopen, mode switch, and target change without an external key", async () => {
+    const onSubmitCreate = vi.fn(async () => {
+      throw new Error("فشل مؤقت من الخادم");
+    });
+
+    const { rerender } = render(
+      <CustomerForm isOpen={true} mode="create" onClose={vi.fn()} onSubmit={onSubmitCreate} />
+    );
+
+    fireEvent.change(screen.getByTestId("customer-name-input"), {
+      target: { value: "عميل مؤقت" },
+    });
+    fireEvent.change(screen.getByTestId("customer-phone-input"), {
+      target: { value: "01011223344" },
+    });
+    fireEvent.change(screen.getByTestId("customer-address-input"), {
+      target: { value: "القاهرة - المعادي - شارع 9" },
+    });
+    fireEvent.click(screen.getByTestId("customer-form-submit-btn"));
+    await waitFor(() =>
+      expect(screen.getByTestId("customer-form-error").textContent).toContain("فشل مؤقت من الخادم")
+    );
+
+    // Ordinary rerender with updated action preserves typed input
+    rerender(
+      <CustomerForm
+        isOpen={true}
+        mode="create"
+        action={{ pending: false, error: null, conflict: "تعارض بيانات" }}
+        onClose={vi.fn()}
+        onSubmit={onSubmitCreate}
+      />
+    );
+    expect((screen.getByTestId("customer-name-input") as HTMLInputElement).value).toBe("عميل مؤقت");
+
+    // Close and reopen clears stale values and local errors
+    rerender(
+      <CustomerForm isOpen={false} mode="create" onClose={vi.fn()} onSubmit={onSubmitCreate} />
+    );
+    rerender(
+      <CustomerForm isOpen={true} mode="create" onClose={vi.fn()} onSubmit={onSubmitCreate} />
+    );
+    expect((screen.getByTestId("customer-name-input") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByTestId("customer-form-error")).toBeNull();
+
+    // Switch mode from create -> edit with customer A, then edit customer B
+    const customerA = PREVIEW_CUSTOMERS[0];
+    const customerB = PREVIEW_CUSTOMERS[1];
+    rerender(
+      <CustomerForm
+        isOpen={true}
+        mode="edit"
+        initialValues={{
+          name: customerA.name,
+          phone: customerA.phone,
+          address: customerA.address,
+          gpsLat: customerA.gpsLat,
+          gpsLng: customerA.gpsLng,
+          status: customerA.status,
+        }}
+        onClose={vi.fn()}
+        onSubmit={vi.fn(async () => {})}
+      />
+    );
+    expect((screen.getByTestId("customer-name-input") as HTMLInputElement).value).toBe(
+      customerA.name
+    );
+
+    rerender(
+      <CustomerForm
+        isOpen={true}
+        mode="edit"
+        initialValues={{
+          name: customerB.name,
+          phone: customerB.phone,
+          address: customerB.address,
+          gpsLat: customerB.gpsLat,
+          gpsLng: customerB.gpsLng,
+          status: customerB.status,
+        }}
+        onClose={vi.fn()}
+        onSubmit={vi.fn(async () => {})}
+      />
+    );
+    expect((screen.getByTestId("customer-name-input") as HTMLInputElement).value).toBe(
+      customerB.name
+    );
   });
 });

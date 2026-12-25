@@ -7,10 +7,8 @@
  * Only presentation-specific view models and seam types live in this file.
  */
 import type {
-  AllocateTicketIpResponseDto,
   AssignTicketDto,
   CancelTicketDto,
-  CompleteTicketDto,
   CreateCustomerDto,
   CreateTicketDto,
   CustomerDto,
@@ -18,7 +16,6 @@ import type {
   IpStatus,
   QueryCustomersDto,
   QueryTicketsDto,
-  Role,
   RouterStatus,
   SubmitTicketRatingDto,
   TicketDto,
@@ -27,30 +24,18 @@ import type {
   TicketStatus,
   TicketStatusHistoryDto,
   TicketType,
-  UpdateCustomerDto,
   UserStatus,
 } from "@alfahd/types";
-import type {
-  ActionState,
-  HistoricalPerson,
-  ListProps,
-  Mutation,
-  Page,
-  Remote,
-} from "@/phase2-handoff/interfaces";
+import type { ActionState, HistoricalPerson, Page, Remote } from "@/phase2-handoff/interfaces";
 
 export type {
   ActionState,
-  AllocateTicketIpResponseDto,
   AssignTicketDto,
   CancelTicketDto,
-  CompleteTicketDto,
   CreateCustomerDto,
   CreateTicketDto,
   CustomerDto,
   HistoricalPerson,
-  ListProps,
-  Mutation,
   Page,
   QueryCustomersDto,
   QueryTicketsDto,
@@ -59,7 +44,6 @@ export type {
   TicketDto,
   TicketPhotoDto,
   TicketStatusHistoryDto,
-  UpdateCustomerDto,
 };
 
 // ─── M3a Customer Stub (Strictly Stub-Only; M4 CRM fields prohibited) ──────────
@@ -198,5 +182,3 @@ export interface AssignableTechnicianOption {
   status: UserStatus;
   assignedWarehouseName?: string | null;
 }
-
-export type Phase3ProposalRole = Role;

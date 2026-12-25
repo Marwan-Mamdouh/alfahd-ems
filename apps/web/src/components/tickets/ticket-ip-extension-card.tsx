@@ -37,9 +37,7 @@ export function TicketIpExtensionCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Network className="size-4 text-teal-600" aria-hidden="true" />
-          <h3 className="text-sm font-bold text-foreground">
-            الأصول المرتبطة وامتداد عناوين IP (M2b ↔ M3a)
-          </h3>
+          <h3 className="text-sm font-bold text-foreground">الأصول المرتبطة وعناوين IP</h3>
         </div>
         {isInstall && (
           <span
@@ -118,8 +116,8 @@ export function TicketIpExtensionCard({
                   className="text-[11px] text-teal-700 dark:text-teal-300"
                   data-testid="ticket-ip-lifecycle-note"
                 >
-                  تم حجز العنوان (RESERVED) بواسطة الفني أثناء التنفيذ عبر طلب التخصيص؛ عند الإغلاق
-                  يربط الخادم معرّف العميل بهذا الحجز (UPDATE_METADATA).
+                  تم حجز العنوان بواسطة الفني أثناء التنفيذ؛ عند إغلاق التذكرة سيتم ربط هذا الحجز
+                  بحساب العميل.
                 </p>
               )}
               {isInstall && assignedIp.status === IpStatus.RESERVED && isCompleted && (
@@ -127,14 +125,14 @@ export function TicketIpExtensionCard({
                   className="text-[11px] text-emerald-700 dark:text-emerald-300"
                   data-testid="ticket-ip-lifecycle-note"
                 >
-                  العنوان محجوز (RESERVED) ومربوط بالعميل عند إغلاق التذكرة (UPDATE_METADATA).
+                  العنوان محجوز ومربوط بحساب العميل بعد إغلاق التذكرة.
                 </p>
               )}
             </>
           ) : (
             <p className="text-xs text-muted-foreground">
               {isInstall && !isCompleted
-                ? "لا يوجد عنوان IPv4 محجوز بعد؛ يحجز الفني العنوان (RESERVED) أثناء التنفيذ عبر POST /tickets/:id/allocate-ip."
+                ? "لا يوجد عنوان IPv4 محجوز بعد؛ يحجز الفني العنوان أثناء تنفيذ التركيب."
                 : "لا يوجد عنوان IPv4 مرتبط بهذه التذكرة حالياً."}
             </p>
           )}
