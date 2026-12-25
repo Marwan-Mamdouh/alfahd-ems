@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { AlertCircle, Loader2, Save, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, Loader2, Save, X } from "lucide-react";
 import { CustomerStatus, type CreateCustomerDto } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -84,6 +84,25 @@ export function validateCustomerStubForm(values: {
 }
 
 export function CustomerForm(props: CustomerFormProps) {
+  if (!props.isOpen) return null;
+
+  const init = props.initialValues;
+  const statusKey =
+    props.mode === "edit" ? (props.initialValues?.status ?? CustomerStatus.ACTIVE) : "";
+  const formKey = [
+    props.mode,
+    init?.name ?? "",
+    init?.phone ?? "",
+    init?.address ?? "",
+    init?.gpsLat ?? "",
+    init?.gpsLng ?? "",
+    statusKey,
+  ].join("\0");
+
+  return <CustomerFormBody key={formKey} {...props} />;
+}
+
+function CustomerFormBody(props: CustomerFormProps) {
   const { isOpen, mode, initialValues, action, onClose } = props;
   const [name, setName] = useState(initialValues?.name ?? "");
   const [phone, setPhone] = useState(initialValues?.phone ?? "");
@@ -108,10 +127,10 @@ export function CustomerForm(props: CustomerFormProps) {
   const [localError, setLocalError] = useState<string | null>(null);
   const submittingRef = useRef(false);
 
-  if (!isOpen) return null;
-
   const busy = Boolean(action?.pending) || localPending;
-  const activeError = action?.error || localError;
+  const conflictMessage = action?.conflict?.trim() || null;
+  const activeError = conflictMessage || action?.error?.trim() || localError;
+  const isConflict = Boolean(conflictMessage);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -164,13 +183,11 @@ export function CustomerForm(props: CustomerFormProps) {
     <Dialog open={isOpen} onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent dir="rtl" className="max-w-lg rounded-2xl" data-testid="customer-form-dialog">
         <DialogHeader className="text-start sm:text-start">
-          <DialogTitle>
-            {mode === "create" ? "إضافة عميل جديد (M3a Stub)" : "تعديل بيانات العميل (M3a Stub)"}
-          </DialogTitle>
+          <DialogTitle>{mode === "create" ? "إضافة عميل جديد" : "تعديل بيانات العميل"}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "نطاق M3a المبدئي يقتصر على الاسم والهاتف والعنوان والإحداثيات فقط (بدون حقول M4 CRM)؛ يُنشأ العميل بالحالة الافتراضية ACTIVE من الخادم."
-              : "نطاق M3a المبدئي يقتصر على الاسم والهاتف والعنوان والإحداثيات والحالة فقط (بدون حقول M4 CRM)."}
+              ? "يقتصر التسجيل المبدئي على الاسم والهاتف والعنوان والإحداثيات فقط؛ وتُعيَّن الحالة الافتراضية «نشط» تلقائياً."
+              : "تقتصر بيانات العميل المبدئية على الاسم والهاتف والعنوان والإحداثيات والحالة فقط."}
           </DialogDescription>
         </DialogHeader>
 
@@ -178,11 +195,26 @@ export function CustomerForm(props: CustomerFormProps) {
           {activeError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+              data-variant={isConflict ? "conflict" : "error"}
+              className={
+                isConflict
+                  ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+              }
               data-testid="customer-form-error"
             >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{activeError}</span>
+              {isConflict ? (
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+              ) : (
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {isConflict && <strong>تعارض في البيانات: </strong>}
+                {activeError}
+              </span>
             </div>
           )}
 
