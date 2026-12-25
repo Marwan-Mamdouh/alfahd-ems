@@ -1,0 +1,497 @@
+import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Role, type TicketDto } from '@alfahd/types';
+import { setupTestApp, getAuthHeader } from './test-utils.js';
+import { envelopeData } from './utils/supertest.util.js';
+import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
+import { DRIZZLE, DRIZZLE_POOL, type Db } from '../src/database/database.module.js';
+import { NotificationsService } from '../src/notifications/notifications.service.js';
+import { eq } from 'drizzle-orm';
+import {
+  assignmentBatches,
+  assignmentSuggestions,
+  customers,
+  ipAddresses,
+  tickets,
+  users,
+  warehouses,
+} from '../src/database/schema/index.js';
+
+describe('Tickets (e2e, PGLite)', () => {
+  let app: INestApplication;
+  let jwtService: JwtService;
+  let testDb: PgliteTestDb;
+
+  const CS_ID = 'aaaa1111-1111-4111-8111-111111111111';
+  const ADMIN_ID = 'aaaa2222-2222-4222-8222-222222222222';
+  const CUSTOMER_ID = '11111111-1111-4111-8111-111111111111';
+  const TECH_1_ID = '22222222-2222-4222-8222-222222222222';
+  const TECH_2_ID = '33333333-3333-4333-8333-333333333333';
+  const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444';
+  const enqueuePushSpy = vi.fn(async () => undefined);
+
+  beforeAll(async () => {
+    testDb = await createPgliteTestDb();
+    const setup = await setupTestApp({
+      overrideProviders: [
+        { provide: DRIZZLE, useValue: testDb.db },
+        { provide: DRIZZLE_POOL, useValue: { end: async () => undefined } },
+        { provide: NotificationsService, useValue: { enqueuePush: enqueuePushSpy } },
+      ],
+    });
+    app = setup.app;
+    jwtService = setup.moduleFixture.get(JwtService);
+  });
+
+  beforeEach(async () => {
+    enqueuePushSpy.mockClear();
+    await testDb.reset();
+
+    const db = testDb.db as unknown as Db;
+    await db.insert(warehouses).values({
+      id: WAREHOUSE_ID,
+      name: 'Main Warehouse',
+      isActive: true,
+    });
+
+    await db.insert(users).values([
+      {
+        id: ADMIN_ID,
+        name: 'Admin',
+        email: 'admin@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.ADMIN,
+        department: 'MANAGEMENT',
+        status: 'ACTIVE',
+        isActive: true,
+      },
+      {
+        id: CS_ID,
+        name: 'CS User',
+        email: 'cs@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.CS,
+        department: 'CUSTOMER_SERVICE',
+        status: 'ACTIVE',
+        isActive: true,
+      },
+      {
+        id: TECH_1_ID,
+        name: 'Tech 1',
+        email: 'tech1@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: WAREHOUSE_ID,
+      },
+      {
+        id: TECH_2_ID,
+        name: 'Tech 2',
+        email: 'tech2@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: WAREHOUSE_ID,
+      },
+    ]);
+
+    await db.insert(customers).values({
+      id: CUSTOMER_ID,
+      name: 'Ahmed Hassan',
+      phone: '+201001234567',
+      address: '15 Tahrir St, Cairo',
+      gpsLat: 30.0444,
+      gpsLng: 31.2357,
+      status: 'ACTIVE',
+    });
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await testDb?.close();
+  });
+
+  it('runs create -> assign -> start -> cancel flow and records status history', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const adminHeader = getAuthHeader(jwtService, Role.ADMIN, ADMIN_ID);
+
+    // Rejects whitespace-only description
+    await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'TECHNICAL_ISSUE', description: '   ' })
+      .expect(400);
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'TECHNICAL_ISSUE', description: 'Fiber outage' })
+      .expect(201);
+
+    const created = envelopeData<TicketDto>(createRes);
+    expect(created.priority).toBe('HIGH');
+    expect(created.status).toBe('PENDING');
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/start`)
+      .set(adminHeader)
+      .expect(400);
+
+    const assignRes = await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    expect(envelopeData<TicketDto>(assignRes).status).toBe('ASSIGNED');
+
+    const startRes = await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/start`)
+      .set(adminHeader)
+      .expect(200);
+    expect(envelopeData<TicketDto>(startRes).status).toBe('IN_PROGRESS');
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/cancel`)
+      .set(csHeader)
+      .send({ reason: '   ' })
+      .expect(400);
+
+    const cancelRes = await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/cancel`)
+      .set(csHeader)
+      .send({ reason: 'Customer moved' })
+      .expect(200);
+    expect(envelopeData<TicketDto>(cancelRes).status).toBe('CANCELLED');
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${created.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_2_ID })
+      .expect(400);
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/tickets/${created.id}`)
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<TicketDto>(detailRes).statusHistory).toHaveLength(4);
+  });
+
+  it('auto-scopes GET /tickets for TECHNICIAN and rejects missing JWT / WAREHOUSE_STAFF', async () => {
+    await request(app.getHttpServer()).get('/tickets').expect(401);
+    await request(app.getHttpServer())
+      .get('/tickets')
+      .set(getAuthHeader(jwtService, Role.WAREHOUSE_STAFF))
+      .expect(403);
+
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+
+    const t1Res = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Tech 1 job' })
+      .expect(201);
+    const t1 = envelopeData<TicketDto>(t1Res);
+    await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    const t2Res = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Tech 2 job' })
+      .expect(201);
+    const t2 = envelopeData<TicketDto>(t2Res);
+    await request(app.getHttpServer())
+      .post(`/tickets/${t2.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_2_ID })
+      .expect(200);
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/tickets?assignedTechnicianId=${TECH_2_ID}`)
+      .set(tech1Header)
+      .expect(200);
+    const listData = envelopeData<{ items: TicketDto[]; total: number }>(listRes);
+    expect(listData.total).toBe(1);
+    expect(listData.items[0].id).toBe(t1.id);
+
+    await request(app.getHttpServer()).get(`/tickets/${t2.id}`).set(tech1Header).expect(403);
+  });
+
+  it('covers unassign, complete, ownership 403, assign errors, push payloads, and composable filters', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const tech2Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_2_ID);
+    const db = testDb.db as unknown as Db;
+
+    // Seed a technician missing assignedWarehouseId
+    const noWarehouseTechId = '55555555-5555-4555-8555-555555555555';
+    await db.insert(users).values({
+      id: noWarehouseTechId,
+      name: 'No WH Tech',
+      email: 'nowh@alfahd.local',
+      passwordHash: 'hash',
+      role: Role.TECHNICIAN,
+      department: 'TECHNICAL',
+      status: 'ACTIVE',
+      isActive: true,
+    });
+
+    // Create URGENT MAINTENANCE ticket
+    const urgentRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({
+        customerId: CUSTOMER_ID,
+        type: 'MAINTENANCE',
+        priority: 'URGENT',
+        description: 'Urgent outage repair',
+      })
+      .expect(201);
+    const urgent = envelopeData<TicketDto>(urgentRes);
+
+    // assign error: non-TECHNICIAN -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: CS_ID })
+      .expect(400);
+
+    // assign error: missing assignedWarehouseId -> 409
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: noWarehouseTechId })
+      .expect(409);
+
+    // Assign URGENT ticket -> URGENT_ASSIGNED push payload
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    expect(enqueuePushSpy).toHaveBeenCalledWith([
+      expect.objectContaining({
+        recipientUserId: TECH_1_ID,
+        type: 'URGENT_ASSIGNED',
+        data: expect.objectContaining({
+          type: 'URGENT_ASSIGNED',
+          priority: 'URGENT',
+          deepLink: `alfahd://tickets/${urgent.id}`,
+        }),
+      }),
+    ]);
+
+    // Self-assign -> 409
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(409);
+
+    // unassign (ASSIGNED -> PENDING)
+    const unassignedRes = await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/unassign`)
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<TicketDto>(unassignedRes).status).toBe('PENDING');
+
+    // Re-assign to TECH_1 and start
+    enqueuePushSpy.mockClear();
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    // Ownership 403 on start
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/start`)
+      .set(tech2Header)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+
+    // Ownership 403 on complete
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/complete`)
+      .set(tech2Header)
+      .send({})
+      .expect(403);
+
+    // Seed an assignedIpId + PROPOSED suggestion before IN_PROGRESS reassign
+    const [seededIp] = await db
+      .insert(ipAddresses)
+      .values({ address: '10.99.0.1', status: 'RESERVED', isArchived: false })
+      .returning({ id: ipAddresses.id });
+    await db.update(tickets).set({ assignedIpId: seededIp.id }).where(eq(tickets.id, urgent.id));
+    const [batch] = await db
+      .insert(assignmentBatches)
+      .values({
+        type: 'MORNING',
+        runDate: '2026-12-25',
+        status: 'DRAFT',
+        triggeredBy: ADMIN_ID,
+      })
+      .returning({ id: assignmentBatches.id });
+    const [suggestion] = await db
+      .insert(assignmentSuggestions)
+      .values({
+        batchId: batch.id,
+        ticketId: urgent.id,
+        suggestedTechnicianId: TECH_1_ID,
+        status: 'PROPOSED',
+        scoreDetails: {
+          rule: 'test',
+          monthlyInstalls: 0,
+          activeLoad: 0,
+          distanceKm: 1.0,
+          warehouseFallback: false,
+        },
+      })
+      .returning({ id: assignmentSuggestions.id });
+
+    // IN_PROGRESS reassign -> dual push with alfahd://tickets on TICKET_REASSIGNED_OUT
+    enqueuePushSpy.mockClear();
+    const reassignedRes = await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_2_ID })
+      .expect(200);
+    expect(envelopeData<TicketDto>(reassignedRes).assignedIpId).toBe(seededIp.id);
+    const [updatedSuggestion] = await db
+      .select({ status: assignmentSuggestions.status })
+      .from(assignmentSuggestions)
+      .where(eq(assignmentSuggestions.id, suggestion.id));
+    expect(updatedSuggestion.status).toBe('SUPERSEDED');
+    expect(enqueuePushSpy).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          recipientUserId: TECH_1_ID,
+          type: 'TICKET_REASSIGNED_OUT',
+          data: expect.objectContaining({ deepLink: 'alfahd://tickets' }),
+        }),
+        expect.objectContaining({
+          recipientUserId: TECH_2_ID,
+          type: 'TICKET_REASSIGNED_IN',
+          data: expect.objectContaining({ deepLink: `alfahd://tickets/${urgent.id}` }),
+        }),
+      ]),
+    );
+
+    // TECH_2 starts and completes MAINTENANCE ticket
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/start`)
+      .set(tech2Header)
+      .expect(200);
+    const completedRes = await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/complete`)
+      .set(tech2Header)
+      .send({ notes: 'Fixed' })
+      .expect(200);
+    expect(envelopeData<TicketDto>(completedRes).status).toBe('COMPLETED');
+
+    // Terminal COMPLETED rejects further mutations (400)
+    await request(app.getHttpServer())
+      .post(`/tickets/${urgent.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(400);
+
+    // Composable filters on GET /tickets (including from/to date range)
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const filterRes = await request(app.getHttpServer())
+      .get(
+        `/tickets?status=COMPLETED&type=MAINTENANCE&priority=URGENT&customerId=${CUSTOMER_ID}&search=outage&from=${todayIso}T00:00:00.000Z&to=${todayIso}T23:59:59.999Z`,
+      )
+      .set(csHeader)
+      .expect(200);
+    const filtered = envelopeData<{ items: TicketDto[]; total: number }>(filterRes);
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].id).toBe(urgent.id);
+
+    const emptyRangeRes = await request(app.getHttpServer())
+      .get('/tickets?from=2020-01-01T00:00:00.000Z&to=2020-01-02T00:00:00.000Z')
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<{ items: TicketDto[]; total: number }>(emptyRangeRes).total).toBe(0);
+  });
+
+  it('enforces INSTALLATION zero-photo 400, RBAC 403 denials, and 404 on unknown ticket ID', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const unknownId = '99999999-9999-4999-8999-999999999999';
+
+    // 404 on unknown ticket ID
+    await request(app.getHttpServer()).get(`/tickets/${unknownId}`).set(csHeader).expect(404);
+
+    // TECHNICIAN RBAC 403 denials
+    await request(app.getHttpServer())
+      .post('/tickets')
+      .set(tech1Header)
+      .send({ customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Denied' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/tickets/${unknownId}/assign`)
+      .set(tech1Header)
+      .send({ technicianId: TECH_1_ID })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/tickets/${unknownId}/unassign`)
+      .set(tech1Header)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/tickets/${unknownId}/cancel`)
+      .set(tech1Header)
+      .send({ reason: 'Denied' })
+      .expect(403);
+
+    // CS RBAC 403 denials on /start and /complete
+    await request(app.getHttpServer())
+      .post(`/tickets/${unknownId}/start`)
+      .set(csHeader)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/tickets/${unknownId}/complete`)
+      .set(csHeader)
+      .send({})
+      .expect(403);
+
+    // INSTALLATION complete with 0 photos -> 400 PHOTO_REQUIRED_FOR_INSTALLATION
+    const installRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'No photo install' })
+      .expect(201);
+    const install = envelopeData<TicketDto>(installRes);
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+    const blockedRes = await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(400);
+    expect(blockedRes.body.error?.code ?? blockedRes.body.code).toBe(
+      'PHOTO_REQUIRED_FOR_INSTALLATION',
+    );
+  });
+});

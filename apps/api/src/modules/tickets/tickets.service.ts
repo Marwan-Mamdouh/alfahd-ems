@@ -1,0 +1,644 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, count, desc, eq, gte, ilike, like, lte, or, sql, type SQL } from 'drizzle-orm';
+import {
+  Role,
+  type SendPushJobPayload,
+  type TicketDto,
+  type TicketPhotoDto,
+  type TicketPriority,
+  type TicketStatusHistoryDto,
+  type TicketType,
+} from '@alfahd/types';
+import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
+import {
+  assignmentSuggestions,
+  ticketPhotos,
+  tickets,
+  ticketStatusHistory,
+  users,
+  type Customer,
+  type Ticket,
+  type TicketPhoto,
+  type TicketStatusHistory,
+} from '../../database/schema/index.js';
+import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
+import { CustomersService } from '../customers/customers.service.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
+import { isEligibleTechnician, validateActiveTechnician } from '../../users/user-eligibility.js';
+import type {
+  AssignTicketDto,
+  CancelTicketDto,
+  CompleteTicketDto,
+  CreateTicketDto,
+  QueryTicketsDto,
+  TicketListResponseDto,
+} from './dto/index.js';
+
+/** Resolves the default priority when omitted on creation (`HIGH` for outages/maintenance, `MEDIUM` otherwise). */
+export function resolveDefaultPriority(type: TicketType): TicketPriority {
+  if (type === 'TECHNICAL_ISSUE' || type === 'MAINTENANCE') {
+    return 'HIGH';
+  }
+  return 'MEDIUM';
+}
+
+/** Formats the `TCK-YYYYMMDD-` ticket number prefix using the `Africa/Cairo` calendar date. */
+export function formatCairoTicketDatePrefix(date: Date = new Date()): string {
+  const formatted = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+  return `TCK-${formatted.replaceAll('-', '')}-`;
+}
+
+/** Maps a `ticket_status_history` database row to its API DTO. */
+function toStatusHistoryDto(row: TicketStatusHistory): TicketStatusHistoryDto {
+  return {
+    id: row.id,
+    ticketId: row.ticketId,
+    fromStatus: row.fromStatus,
+    toStatus: row.toStatus,
+    changedBy: row.changedBy,
+    reason: row.reason,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** Maps a `ticket_photos` database row to its API DTO. */
+function toPhotoDto(row: TicketPhoto): TicketPhotoDto {
+  return {
+    id: row.id,
+    ticketId: row.ticketId,
+    photoUrl: row.photoUrl,
+    storageKey: row.storageKey,
+    mimeType: row.mimeType,
+    sizeBytes: row.sizeBytes,
+    uploadedBy: row.uploadedBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** Maps a `tickets` database row (plus optional customer, history, and photo extras) to its API DTO. */
+function toTicketDto(
+  row: Ticket,
+  extras?: {
+    customer?: Customer | null;
+    statusHistory?: TicketStatusHistory[];
+    photos?: TicketPhoto[];
+  },
+): TicketDto {
+  return {
+    id: row.id,
+    ticketNumber: row.ticketNumber,
+    customerId: row.customerId,
+    ...(extras?.customer !== undefined
+      ? {
+          customer: extras.customer
+            ? {
+                id: extras.customer.id,
+                name: extras.customer.name,
+                phone: extras.customer.phone,
+                address: extras.customer.address,
+                gpsLat: extras.customer.gpsLat,
+                gpsLng: extras.customer.gpsLng,
+              }
+            : null,
+        }
+      : {}),
+    type: row.type,
+    priority: row.priority,
+    status: row.status,
+    description: row.description,
+    assignedTechnicianId: row.assignedTechnicianId,
+    assignedRouterId: row.assignedRouterId,
+    assignedIpId: row.assignedIpId,
+    assignedAt: row.assignedAt ? row.assignedAt.toISOString() : null,
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+    cancellationReason: row.cancellationReason,
+    cancelledBy: row.cancelledBy,
+    customerRating: row.customerRating,
+    ratingFeedback: row.ratingFeedback,
+    ratedBy: row.ratedBy,
+    ratedAt: row.ratedAt ? row.ratedAt.toISOString() : null,
+    createdByUserId: row.createdByUserId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    ...(extras?.statusHistory !== undefined
+      ? { statusHistory: extras.statusHistory.map(toStatusHistoryDto) }
+      : {}),
+    ...(extras?.photos !== undefined ? { photos: extras.photos.map(toPhotoDto) } : {}),
+  };
+}
+
+@Injectable()
+export class TicketsService {
+  private readonly logger = new Logger(TicketsService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Db,
+    private readonly notifications: NotificationsService,
+    private readonly customersService: CustomersService,
+  ) {}
+
+  /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
+  private async getNextTicketSequenceForDatePrefix(prefix: string, tx: DbOrTx): Promise<number> {
+    const [latest] = await tx
+      .select({ ticketNumber: tickets.ticketNumber })
+      .from(tickets)
+      .where(like(tickets.ticketNumber, `${prefix}%`))
+      .orderBy(sql`length(${tickets.ticketNumber}) DESC`, desc(tickets.ticketNumber))
+      .limit(1);
+
+    if (!latest) return 1;
+
+    const suffix = latest.ticketNumber.slice(prefix.length);
+    const parsed = Number.parseInt(suffix, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed + 1 : 1;
+  }
+
+  /** Fetches a single ticket by ID with a `FOR UPDATE` row lock for safe status transitions. */
+  private async findByIdForUpdate(id: string, tx: DbOrTx): Promise<Ticket | null> {
+    const [row] = await tx.select().from(tickets).where(eq(tickets.id, id)).for('update').limit(1);
+    return row ?? null;
+  }
+
+  /** Marks any open `PROPOSED` assignment suggestions for the ticket as `SUPERSEDED`. */
+  private async supersedeOpenSuggestionsForTicket(ticketId: string, tx: DbOrTx): Promise<void> {
+    await tx
+      .update(assignmentSuggestions)
+      .set({ status: 'SUPERSEDED' })
+      .where(
+        and(
+          eq(assignmentSuggestions.ticketId, ticketId),
+          eq(assignmentSuggestions.status, 'PROPOSED'),
+        ),
+      );
+  }
+
+  /** Creates a `PENDING` ticket with a collision-free `TCK-YYYYMMDD-XXXX` number and initial audit entry. */
+  async createTicket(dto: CreateTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+    const customer = await this.customersService.findById(dto.customerId);
+
+    const priority = dto.priority ?? resolveDefaultPriority(dto.type);
+    const prefix = formatCairoTicketDatePrefix(new Date());
+
+    const created = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${prefix}, 0))`);
+      const seq = await this.getNextTicketSequenceForDatePrefix(prefix, tx);
+      const ticketNumber = `${prefix}${String(seq).padStart(4, '0')}`;
+
+      const [ticket] = await tx
+        .insert(tickets)
+        .values({
+          ticketNumber,
+          customerId: dto.customerId,
+          type: dto.type,
+          priority,
+          status: 'PENDING',
+          description: dto.description,
+          createdByUserId: currentUser.userId,
+        })
+        .returning();
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: 'PENDING',
+        toStatus: 'PENDING',
+        changedBy: currentUser.userId,
+        reason: 'Ticket created',
+      });
+
+      return ticket;
+    });
+
+    return toTicketDto(created, {
+      customer: {
+        ...customer,
+        createdAt: new Date(customer.createdAt),
+        updatedAt: new Date(customer.updatedAt),
+      } as Customer,
+    });
+  }
+
+  /** Lists tickets with pagination and filters, automatically scoping `TECHNICIAN` callers to their own tickets. */
+  async findAll(query: QueryTicketsDto, currentUser: JwtUser): Promise<TicketListResponseDto> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const offset = (page - 1) * limit;
+
+    const assignedTechnicianId =
+      currentUser.role === Role.TECHNICIAN ? currentUser.userId : query.assignedTechnicianId;
+
+    const conditions: SQL[] = [];
+    if (query.status) conditions.push(eq(tickets.status, query.status));
+    if (query.type) conditions.push(eq(tickets.type, query.type));
+    if (query.priority) conditions.push(eq(tickets.priority, query.priority));
+    if (assignedTechnicianId) {
+      conditions.push(eq(tickets.assignedTechnicianId, assignedTechnicianId));
+    }
+    if (query.customerId) conditions.push(eq(tickets.customerId, query.customerId));
+    if (query.from) conditions.push(gte(tickets.createdAt, new Date(query.from)));
+    if (query.to) conditions.push(lte(tickets.createdAt, new Date(query.to)));
+    if (query.search && query.search.trim().length > 0) {
+      const escaped = query.search.trim().replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      conditions.push(
+        or(ilike(tickets.ticketNumber, pattern), ilike(tickets.description, pattern))!,
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [{ total }] = await this.db.select({ total: count() }).from(tickets).where(whereClause);
+    const items = await this.db
+      .select()
+      .from(tickets)
+      .where(whereClause)
+      .orderBy(desc(tickets.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    return {
+      items: items.map((row) => toTicketDto(row)),
+      total: Number(total),
+    };
+  }
+
+  /** Returns full ticket details, customer stub summary, status history, and photo metadata (with tech ownership check). */
+  async findById(id: string, currentUser: JwtUser): Promise<TicketDto> {
+    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, id)).limit(1);
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    if (
+      currentUser.role === Role.TECHNICIAN &&
+      ticket.assignedTechnicianId !== currentUser.userId
+    ) {
+      throw new ForbiddenException('Technicians can only view tickets assigned to them');
+    }
+
+    const [customer, statusHistory, photos] = await Promise.all([
+      this.customersService.findById(ticket.customerId).catch((err: unknown) => {
+        if (err instanceof NotFoundException) return null;
+        throw err;
+      }),
+      this.db
+        .select()
+        .from(ticketStatusHistory)
+        .where(eq(ticketStatusHistory.ticketId, ticket.id))
+        .orderBy(asc(ticketStatusHistory.createdAt)),
+      this.db
+        .select()
+        .from(ticketPhotos)
+        .where(eq(ticketPhotos.ticketId, ticket.id))
+        .orderBy(asc(ticketPhotos.createdAt)),
+    ]);
+
+    return toTicketDto(ticket, {
+      customer: customer
+        ? ({
+            ...customer,
+            createdAt: new Date(customer.createdAt),
+            updatedAt: new Date(customer.updatedAt),
+          } as Customer)
+        : null,
+      statusHistory,
+      photos,
+    });
+  }
+
+  /** Assigns or reassigns a ticket (including resetting `IN_PROGRESS` to `ASSIGNED`), supersedes open suggestions, and enqueues push notifications. */
+  async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+    const [targetUser] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, dto.technicianId))
+      .limit(1);
+    validateActiveTechnician(targetUser, dto.technicianId, 'assign tickets');
+    if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
+      throw new ConflictException(
+        `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
+      );
+    }
+
+    const pushJobs: SendPushJobPayload[] = [];
+
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
+        throw new BadRequestException(`Cannot assign ticket in ${ticket.status} status`);
+      }
+
+      if (ticket.assignedTechnicianId === dto.technicianId) {
+        throw new ConflictException('Ticket is already assigned to this technician');
+      }
+
+      const previousTechnicianId = ticket.assignedTechnicianId;
+      const isReassign = previousTechnicianId !== null && previousTechnicianId !== dto.technicianId;
+      const wasInProgress = ticket.status === 'IN_PROGRESS';
+
+      const [result] = await tx
+        .update(tickets)
+        .set({
+          status: 'ASSIGNED',
+          assignedTechnicianId: dto.technicianId,
+          assignedAt: new Date(),
+          ...(wasInProgress ? { startedAt: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      const customReason = dto.reason?.trim();
+      const historyReason = isReassign
+        ? `Reassigned from ${previousTechnicianId} to ${dto.technicianId}${customReason ? `: ${customReason}` : ''}`
+        : customReason || 'Ticket assigned';
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: ticket.status,
+        toStatus: 'ASSIGNED',
+        changedBy: currentUser.userId,
+        reason: historyReason,
+      });
+
+      await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
+      if (isReassign) {
+        pushJobs.push(
+          {
+            recipientUserId: previousTechnicianId,
+            type: 'TICKET_REASSIGNED_OUT',
+            title: 'تم إعادة تعيين التذكرة',
+            body: `تم نقل التذكرة ${ticket.ticketNumber} إلى فني آخر`,
+            data: {
+              type: 'TICKET_REASSIGNED_OUT',
+              ticketId: ticket.id,
+              ticketNumber: ticket.ticketNumber,
+              deepLink: 'alfahd://tickets',
+            },
+          },
+          {
+            recipientUserId: dto.technicianId,
+            type: 'TICKET_REASSIGNED_IN',
+            title: 'تم تعيين تذكرة جديدة لك',
+            body: `تم تحويل التذكرة ${ticket.ticketNumber} إليك`,
+            data: {
+              type: 'TICKET_REASSIGNED_IN',
+              ticketId: ticket.id,
+              ticketNumber: ticket.ticketNumber,
+              deepLink: `alfahd://tickets/${ticket.id}`,
+            },
+          },
+        );
+      } else if (ticket.status === 'PENDING' && ticket.priority === 'URGENT') {
+        pushJobs.push({
+          recipientUserId: dto.technicianId,
+          type: 'URGENT_ASSIGNED',
+          title: 'تذكرة عاجلة جديدة',
+          body: `تم تعيين التذكرة العاجلة ${ticket.ticketNumber} لك`,
+          data: {
+            type: 'URGENT_ASSIGNED',
+            ticketId: ticket.id,
+            ticketNumber: ticket.ticketNumber,
+            priority: ticket.priority,
+            deepLink: `alfahd://tickets/${ticket.id}`,
+          },
+        });
+      }
+
+      return result;
+    });
+
+    if (pushJobs.length > 0) {
+      await this.enqueuePushSafely(pushJobs);
+    }
+
+    return toTicketDto(updated);
+  }
+
+  /** Transitions an `ASSIGNED` ticket to `IN_PROGRESS`, sets `startedAt`, and enforces technician ownership. */
+  async start(id: string, currentUser: JwtUser): Promise<TicketDto> {
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.status !== 'ASSIGNED') {
+        throw new BadRequestException(`Cannot start ticket from ${ticket.status} status`);
+      }
+
+      if (
+        currentUser.role === Role.TECHNICIAN &&
+        ticket.assignedTechnicianId !== currentUser.userId
+      ) {
+        throw new ForbiddenException('Only the assigned technician can start this ticket');
+      }
+
+      const [result] = await tx
+        .update(tickets)
+        .set({ status: 'IN_PROGRESS', startedAt: new Date(), updatedAt: new Date() })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: 'ASSIGNED',
+        toStatus: 'IN_PROGRESS',
+        changedBy: currentUser.userId,
+        reason: 'Technician started work',
+      });
+
+      return result;
+    });
+
+    return toTicketDto(updated);
+  }
+
+  /** Unassigns an `ASSIGNED` ticket back to `PENDING` and supersedes any open `PROPOSED` suggestions. */
+  async unassign(id: string, currentUser: JwtUser): Promise<TicketDto> {
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.status !== 'ASSIGNED') {
+        throw new BadRequestException(`Cannot unassign ticket from ${ticket.status} status`);
+      }
+
+      const [result] = await tx
+        .update(tickets)
+        .set({
+          status: 'PENDING',
+          assignedTechnicianId: null,
+          assignedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: 'ASSIGNED',
+        toStatus: 'PENDING',
+        changedBy: currentUser.userId,
+        reason: 'Ticket unassigned',
+      });
+
+      await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
+      return result;
+    });
+
+    return toTicketDto(updated);
+  }
+
+  /** Transitions an `IN_PROGRESS` ticket to `COMPLETED` (shared entry point extended by A3 photo guard and A5 install close). */
+  async complete(id: string, dto: CompleteTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.status !== 'IN_PROGRESS') {
+        throw new BadRequestException(`Cannot complete ticket from ${ticket.status} status`);
+      }
+
+      if (
+        currentUser.role === Role.TECHNICIAN &&
+        ticket.assignedTechnicianId !== currentUser.userId
+      ) {
+        throw new ForbiddenException('Only the assigned technician can complete this ticket');
+      }
+
+      if (ticket.type === 'INSTALLATION') {
+        const [{ total }] = await tx
+          .select({ total: count() })
+          .from(ticketPhotos)
+          .where(eq(ticketPhotos.ticketId, ticket.id));
+        if (Number(total) === 0) {
+          throw new BadRequestException({
+            code: 'PHOTO_REQUIRED_FOR_INSTALLATION',
+            message:
+              'At least one completion photo is required before completing an INSTALLATION ticket',
+          });
+        }
+      }
+
+      const [result] = await tx
+        .update(tickets)
+        .set({ status: 'COMPLETED', completedAt: new Date(), updatedAt: new Date() })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: 'IN_PROGRESS',
+        toStatus: 'COMPLETED',
+        changedBy: currentUser.userId,
+        reason: dto.notes?.trim() || 'Ticket completed',
+      });
+
+      return result;
+    });
+
+    return toTicketDto(updated);
+  }
+
+  /** Cancels a non-terminal ticket with a mandatory non-blank reason and supersedes any open `PROPOSED` suggestions. */
+  async cancel(id: string, dto: CancelTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new BadRequestException('Cancellation reason is required');
+    }
+
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.findByIdForUpdate(id, tx);
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
+        throw new BadRequestException(`Cannot cancel ticket in ${ticket.status} status`);
+      }
+
+      const [result] = await tx
+        .update(tickets)
+        .set({
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancellationReason: reason,
+          cancelledBy: currentUser.userId,
+          updatedAt: new Date(),
+        })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatus: ticket.status,
+        toStatus: 'CANCELLED',
+        changedBy: currentUser.userId,
+        reason,
+      });
+
+      await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
+      return result;
+    });
+
+    return toTicketDto(updated);
+  }
+
+  private async enqueuePushSafely(jobs: SendPushJobPayload[]): Promise<void> {
+    try {
+      await this.notifications.enqueuePush(jobs);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to enqueue ${jobs.length} push notification(s): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+}
