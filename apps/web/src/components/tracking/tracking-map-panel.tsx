@@ -1,11 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Clock, ExternalLink, MapPin, MapPinOff, Navigation } from "lucide-react";
+import { Clock, MapPin, MapPinOff, Navigation } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
-import { formatTicketDate } from "@/components/tickets/ticket-badges";
 import type { LiveTechnicianLocationViewModel, Remote } from "@/phase3-proposal/contracts";
-import { hasValidCoordinates } from "./leaflet-constants";
+import { TrackingActiveTicket } from "./tracking-active-ticket";
+import {
+  formatTrackingTimestamp,
+  getValidCoordinates,
+  hasValidCoordinates,
+} from "./tracking-helpers";
 import {
   TrackingAttendanceBadge,
   TrackingConnectionBadge,
@@ -65,9 +69,9 @@ export function TrackingMapPanel({
   const allMarkers = markers.value;
   const locatedMarkers = allMarkers.filter((m) => hasValidCoordinates(m.lat, m.lng));
   const selectedMarker = allMarkers.find((m) => m.technicianId === selectedTechnicianId) ?? null;
-  const selectedHasCoords = selectedMarker
-    ? hasValidCoordinates(selectedMarker.lat, selectedMarker.lng)
-    : false;
+  const selectedCoords = selectedMarker
+    ? getValidCoordinates(selectedMarker.lat, selectedMarker.lng)
+    : null;
 
   return (
     <div
@@ -103,7 +107,9 @@ export function TrackingMapPanel({
         <DynamicLeafletLiveMapCanvas
           markers={allMarkers}
           selectedTechnicianId={selectedTechnicianId}
+          canViewTicket={canViewTicket}
           onSelectTechnician={onSelectTechnician}
+          onSelectTicket={onSelectTicket}
         />
       </div>
 
@@ -133,21 +139,18 @@ export function TrackingMapPanel({
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
               <Clock className="size-3" aria-hidden="true" />
-              {selectedMarker.lastUpdatedAt
-                ? formatTicketDate(selectedMarker.lastUpdatedAt)
-                : "لم يُسجّل تحديث"}
+              {formatTrackingTimestamp(selectedMarker.lastUpdatedAt)}
             </span>
           </div>
 
-          {selectedHasCoords ? (
+          {selectedCoords ? (
             <p
               className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground"
               dir="ltr"
             >
               <MapPin className="size-3.5 text-teal-600" aria-hidden="true" />
               <span>
-                {(selectedMarker.lat as number).toFixed(5)},{" "}
-                {(selectedMarker.lng as number).toFixed(5)}
+                {selectedCoords[0].toFixed(5)}, {selectedCoords[1].toFixed(5)}
               </span>
             </p>
           ) : (
@@ -164,38 +167,16 @@ export function TrackingMapPanel({
           )}
 
           <div className="text-xs">
-            {selectedMarker.activeTicketId && selectedMarker.activeTicketNumber ? (
-              canViewTicket && onSelectTicket ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSelectTicket(
-                      selectedMarker.activeTicketId!,
-                      selectedMarker.activeTicketNumber!
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                  data-testid="tracking-selected-ticket-link"
-                >
-                  <span>التذكرة النشطة:</span>
-                  <span dir="ltr" className="font-mono">
-                    {selectedMarker.activeTicketNumber}
-                  </span>
-                  <ExternalLink className="size-3.5" aria-hidden="true" />
-                </button>
-              ) : (
-                <span className="font-medium text-indigo-700 dark:text-indigo-300">
-                  التذكرة النشطة:{" "}
-                  <span dir="ltr" className="font-mono">
-                    {selectedMarker.activeTicketNumber}
-                  </span>
-                </span>
-              )
-            ) : (
-              <span className="text-muted-foreground" data-testid="tracking-selected-no-ticket">
-                لا توجد تذكرة نشطة مسندة حالياً.
-              </span>
-            )}
+            <TrackingActiveTicket
+              ticketId={selectedMarker.activeTicketId}
+              ticketNumber={selectedMarker.activeTicketNumber}
+              canViewTicket={canViewTicket}
+              onSelectTicket={onSelectTicket}
+              prefix="التذكرة النشطة:"
+              emptyLabel="لا توجد تذكرة نشطة مسندة حالياً."
+              linkTestId="tracking-selected-ticket-link"
+              emptyTestId="tracking-selected-no-ticket"
+            />
           </div>
         </div>
       )}
