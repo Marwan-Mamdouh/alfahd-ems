@@ -63,6 +63,16 @@ export const envSchema = z
         }
       }, 'Must be a valid IANA timezone')
       .default('Africa/Cairo'),
+    // Push notifications (defaults to noop in development/test; fcm required in production)
+    PUSH_PROVIDER: z.enum(['fcm', 'noop']).optional(),
+    FIREBASE_PROJECT_ID: z.string().trim().min(1).optional(),
+    FIREBASE_CLIENT_EMAIL: z.string().trim().min(1).optional(),
+    FIREBASE_PRIVATE_KEY: z
+      .string()
+      .trim()
+      .min(1)
+      .transform((value) => value.replace(/\\n/g, '\n'))
+      .optional(),
   })
   .refine((data) => data.REDIS_URL || (data.REDIS_HOST && data.REDIS_PORT), {
     message: 'Either REDIS_URL or both REDIS_HOST and REDIS_PORT are required',
@@ -93,6 +103,28 @@ export const envSchema = z
         }
       }
     }
+    if (data.NODE_ENV === 'production' && data.PUSH_PROVIDER !== 'fcm') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUSH_PROVIDER'],
+        message: 'PUSH_PROVIDER=fcm is required when NODE_ENV is production',
+      });
+    }
+    if (data.PUSH_PROVIDER === 'fcm' || data.NODE_ENV === 'production') {
+      for (const key of [
+        'FIREBASE_PROJECT_ID',
+        'FIREBASE_CLIENT_EMAIL',
+        'FIREBASE_PRIVATE_KEY',
+      ] as const) {
+        if (!data[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `${key} is required when PUSH_PROVIDER is fcm`,
+          });
+        }
+      }
+    }
     // Production must fail fast when Cloudinary is unconfigured: otherwise
     // StorageModule silently falls back to FakeStorageService and photos /
     // reports are written to ephemeral memory, lost on every restart.
@@ -111,6 +143,10 @@ export const envSchema = z
         }
       }
     }
-  });
+  })
+  .transform((data) => ({
+    ...data,
+    PUSH_PROVIDER: data.PUSH_PROVIDER ?? ('noop' as const),
+  }));
 
 export type EnvConfig = z.infer<typeof envSchema>;

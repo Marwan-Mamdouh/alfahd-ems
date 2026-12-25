@@ -152,6 +152,95 @@ describe('envSchema validation', () => {
     expect(result.NODE_ENV).toBe('development');
   });
 
+  const validProductionFirebaseEnv = {
+    PUSH_PROVIDER: 'fcm',
+    FIREBASE_PROJECT_ID: 'alfahd-ems-prod',
+    FIREBASE_CLIENT_EMAIL: 'firebase-adminsdk@alfahd-ems-prod.iam.gserviceaccount.com',
+    FIREBASE_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nkey-line\\n-----END PRIVATE KEY-----\\n',
+  };
+
+  it('defaults PUSH_PROVIDER to noop in development and test', () => {
+    expect(envSchema.parse(validEnv).PUSH_PROVIDER).toBe('noop');
+    expect(envSchema.parse({ ...validEnv, NODE_ENV: 'test' }).PUSH_PROVIDER).toBe('noop');
+  });
+
+  it('rejects unsupported PUSH_PROVIDER values', () => {
+    expect(() => envSchema.parse({ ...validEnv, PUSH_PROVIDER: 'apns' })).toThrow();
+  });
+
+  it('requires all three Firebase vars when PUSH_PROVIDER=fcm', () => {
+    for (const key of [
+      'FIREBASE_PROJECT_ID',
+      'FIREBASE_CLIENT_EMAIL',
+      'FIREBASE_PRIVATE_KEY',
+    ] as const) {
+      expect(() =>
+        envSchema.parse({
+          ...validEnv,
+          ...validProductionFirebaseEnv,
+          [key]: undefined,
+        }),
+      ).toThrow(`${key} is required when PUSH_PROVIDER is fcm`);
+    }
+  });
+
+  it('converts escaped newlines in FIREBASE_PRIVATE_KEY', () => {
+    const result = envSchema.parse({
+      ...validEnv,
+      ...validProductionFirebaseEnv,
+    });
+    expect(result.PUSH_PROVIDER).toBe('fcm');
+    expect(result.FIREBASE_PRIVATE_KEY).toBe(
+      '-----BEGIN PRIVATE KEY-----\nkey-line\n-----END PRIVATE KEY-----\n',
+    );
+  });
+
+  it('requires PUSH_PROVIDER=fcm when NODE_ENV=production', () => {
+    expect(() =>
+      envSchema.parse({
+        ...validEnv,
+        NODE_ENV: 'production',
+        CLOUDINARY_CLOUD_NAME: 'alfahd',
+        CLOUDINARY_API_KEY: '123456789',
+        CLOUDINARY_API_SECRET: 'secret',
+        FIREBASE_PROJECT_ID: 'alfahd-ems-prod',
+        FIREBASE_CLIENT_EMAIL: 'firebase-adminsdk@alfahd-ems-prod.iam.gserviceaccount.com',
+        FIREBASE_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nkey\\n-----END PRIVATE KEY-----\\n',
+      }),
+    ).toThrow('PUSH_PROVIDER=fcm is required when NODE_ENV is production');
+
+    expect(() =>
+      envSchema.parse({
+        ...validEnv,
+        NODE_ENV: 'production',
+        CLOUDINARY_CLOUD_NAME: 'alfahd',
+        CLOUDINARY_API_KEY: '123456789',
+        CLOUDINARY_API_SECRET: 'secret',
+        PUSH_PROVIDER: 'noop',
+      }),
+    ).toThrow('PUSH_PROVIDER=fcm is required when NODE_ENV is production');
+  });
+
+  it('requires all three Firebase vars when NODE_ENV=production', () => {
+    for (const key of [
+      'FIREBASE_PROJECT_ID',
+      'FIREBASE_CLIENT_EMAIL',
+      'FIREBASE_PRIVATE_KEY',
+    ] as const) {
+      expect(() =>
+        envSchema.parse({
+          ...validEnv,
+          NODE_ENV: 'production',
+          CLOUDINARY_CLOUD_NAME: 'alfahd',
+          CLOUDINARY_API_KEY: '123456789',
+          CLOUDINARY_API_SECRET: 'secret',
+          ...validProductionFirebaseEnv,
+          [key]: undefined,
+        }),
+      ).toThrow(`${key} is required when PUSH_PROVIDER is fcm`);
+    }
+  });
+
   it('requires all three Cloudinary vars when NODE_ENV=production', () => {
     for (const key of [
       'CLOUDINARY_CLOUD_NAME',
@@ -162,6 +251,7 @@ describe('envSchema validation', () => {
         envSchema.parse({
           ...validEnv,
           NODE_ENV: 'production',
+          ...validProductionFirebaseEnv,
           CLOUDINARY_CLOUD_NAME: 'alfahd',
           CLOUDINARY_API_KEY: '123456789',
           CLOUDINARY_API_SECRET: 'secret',
@@ -175,12 +265,14 @@ describe('envSchema validation', () => {
     const result = envSchema.parse({
       ...validEnv,
       NODE_ENV: 'production',
+      ...validProductionFirebaseEnv,
       CLOUDINARY_CLOUD_NAME: 'alfahd',
       CLOUDINARY_API_KEY: '123456789',
       CLOUDINARY_API_SECRET: 'secret',
     });
     expect(result.NODE_ENV).toBe('production');
     expect(result.CLOUDINARY_CLOUD_NAME).toBe('alfahd');
+    expect(result.PUSH_PROVIDER).toBe('fcm');
   });
 
   it('validates MIGRATION_DATABASE_URL, RUN_MIGRATIONS_ON_BOOT, and DRIZZLE_MIGRATIONS_FOLDER', () => {

@@ -8,6 +8,8 @@ allowBuilds:
   msgpackr-extract: false
   argon2: true
   '@scarf/scarf': false
+  '@firebase/util': false
+  protobufjs: false
 overrides:
   esbuild@<0.25.0: '>=0.25.0'
   fast-uri@<3.1.9: '>=3.1.9'
