@@ -377,21 +377,29 @@ export function TicketDetail({
         <div className="space-y-4">
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
             <h3 className="text-xs font-bold text-muted-foreground">بيانات العميل (M3a Stub)</h3>
-            <p className="text-sm font-bold text-foreground">{ticket.customer.name}</p>
-            <p
-              className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
-              dir="ltr"
-            >
-              <Phone className="size-3.5" aria-hidden="true" />
-              <span>{ticket.customer.phone}</span>
-            </p>
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span>{ticket.customer.address}</span>
-            </p>
-            {ticket.customer.gpsLat !== null && ticket.customer.gpsLng !== null && (
-              <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400" dir="ltr">
-                GPS: {ticket.customer.gpsLat.toFixed(4)}, {ticket.customer.gpsLng.toFixed(4)}
+            {ticket.customer ? (
+              <>
+                <p className="text-sm font-bold text-foreground">{ticket.customer.name}</p>
+                <p
+                  className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
+                  dir="ltr"
+                >
+                  <Phone className="size-3.5" aria-hidden="true" />
+                  <span>{ticket.customer.phone}</span>
+                </p>
+                <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                  <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{ticket.customer.address}</span>
+                </p>
+                {ticket.customer.gpsLat !== null && ticket.customer.gpsLng !== null && (
+                  <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400" dir="ltr">
+                    GPS: {ticket.customer.gpsLat.toFixed(4)}, {ticket.customer.gpsLng.toFixed(4)}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground" data-testid="ticket-customer-missing">
+                اسم غير متاح
               </p>
             )}
           </div>
