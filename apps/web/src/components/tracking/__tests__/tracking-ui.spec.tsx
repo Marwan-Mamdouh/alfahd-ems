@@ -16,12 +16,17 @@ import { TrackingTechnicianList } from "../tracking-technician-list";
 interface MockMarkerRecord {
   latLng: [number, number];
   options: Record<string, unknown>;
+  popupOptions?: Record<string, unknown>;
   handlers: Record<string, () => void>;
+  bindPopup: ReturnType<typeof vi.fn>;
   openPopup: ReturnType<typeof vi.fn>;
   setLatLng: ReturnType<typeof vi.fn>;
   setIcon: ReturnType<typeof vi.fn>;
   setPopupContent: ReturnType<typeof vi.fn>;
   remove: ReturnType<typeof vi.fn>;
+  removeFrom: ReturnType<typeof vi.fn>;
+  addTo: ReturnType<typeof vi.fn>;
+  handle: Record<string, unknown>;
 }
 
 const leafletMocks = vi.hoisted(() => {
@@ -31,9 +36,12 @@ const leafletMocks = vi.hoisted(() => {
   const mapPanTo = vi.fn();
   const mapInvalidateSize = vi.fn();
   const layerClear = vi.fn();
+  const layerAdd = vi.fn();
+  const layerRemove = vi.fn();
   const tileAddTo = vi.fn();
   const polylineAddTo = vi.fn();
   const markers: MockMarkerRecord[] = [];
+  const layerGroupMembers = new Set<unknown>();
   const polylines: Array<{ latLngs: [number, number][]; options: Record<string, unknown> }> = [];
 
   const mapFactory = vi.fn(() => ({
@@ -48,37 +56,73 @@ const leafletMocks = vi.hoisted(() => {
     addTo: tileAddTo,
   }));
 
-  const layerGroupFactory = vi.fn(() => ({
-    addTo: vi.fn().mockReturnThis(),
-    clearLayers: layerClear,
-  }));
+  const layerGroupFactory = vi.fn(() => {
+    const group = {
+      addTo: vi.fn().mockReturnThis(),
+      addLayer: vi.fn((layer: unknown) => {
+        layerAdd(layer);
+        layerGroupMembers.add(layer);
+        return group;
+      }),
+      removeLayer: vi.fn((layer: unknown) => {
+        layerRemove(layer);
+        layerGroupMembers.delete(layer);
+        return group;
+      }),
+      hasLayer: vi.fn((layer: unknown) => layerGroupMembers.has(layer)),
+      getLayers: vi.fn(() => Array.from(layerGroupMembers)),
+      clearLayers: vi.fn(() => {
+        layerClear();
+        layerGroupMembers.clear();
+      }),
+    };
+    return group;
+  });
 
   const markerFactory = vi.fn((latLng: [number, number], options: Record<string, unknown>) => {
+    const handle: Record<string, unknown> = {};
     const record: MockMarkerRecord = {
       latLng,
       options,
+      popupOptions: undefined,
       handlers: {},
+      bindPopup: vi.fn((_content: unknown, popupOpts?: Record<string, unknown>) => {
+        record.popupOptions = popupOpts;
+        return handle;
+      }),
       openPopup: vi.fn(),
       setLatLng: vi.fn((next: [number, number]) => {
         record.latLng = next;
       }),
       setIcon: vi.fn(),
       setPopupContent: vi.fn(),
+      // Faithfully models Leaflet 1.9.4: Marker.remove() does NOT remove from LayerGroup.
       remove: vi.fn(),
+      removeFrom: vi.fn((group: { removeLayer?: (layer: unknown) => void }) => {
+        group.removeLayer?.(handle);
+        return handle;
+      }),
+      addTo: vi.fn((group: { addLayer?: (layer: unknown) => void }) => {
+        group.addLayer?.(handle);
+        return handle;
+      }),
+      handle,
     };
-    markers.push(record);
-    return {
-      bindPopup: vi.fn().mockReturnThis(),
+    Object.assign(handle, {
+      bindPopup: record.bindPopup,
       on: vi.fn((event: string, cb: () => void) => {
         record.handlers[event] = cb;
       }),
-      addTo: vi.fn().mockReturnThis(),
+      addTo: record.addTo,
       openPopup: record.openPopup,
       setLatLng: record.setLatLng,
       setIcon: record.setIcon,
       setPopupContent: record.setPopupContent,
       remove: record.remove,
-    };
+      removeFrom: record.removeFrom,
+    });
+    markers.push(record);
+    return handle;
   });
 
   const polylineFactory = vi.fn((latLngs: [number, number][], options: Record<string, unknown>) => {
@@ -96,6 +140,9 @@ const leafletMocks = vi.hoisted(() => {
     mapPanTo,
     mapInvalidateSize,
     layerClear,
+    layerAdd,
+    layerRemove,
+    layerGroupMembers,
     tileAddTo,
     polylineAddTo,
     markers,
@@ -128,6 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   leafletMocks.markers.length = 0;
   leafletMocks.polylines.length = 0;
+  leafletMocks.layerGroupMembers.clear();
 });
 
 afterEach(() => {
@@ -182,13 +230,24 @@ describe("Live Tracking UI Components (M3c Leaflet + OpenStreetMap #159)", () =>
 
     await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
 
-    // Verified tile layer URL and attribution
+    // Verified tile layer URL, attribution, and clean Arabic legend copy (no raw DTO field names)
     expect(leafletMocks.tileLayerFactory).toHaveBeenCalledWith(OSM_TILE_URL, {
       attribution: OSM_ATTRIBUTION,
       maxZoom: 19,
     });
     expect(screen.getByText(/OpenStreetMap contributors/)).toBeDefined();
+    expect(screen.getAllByText("متصل الآن").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/isOnline/)).toBeNull();
     expect(screen.getByTestId("tracking-located-count").textContent).toContain("3 / 4");
+
+    // Initial preselected technician ("tech-1") must NOT override initial fitBounds overview
+    expect(leafletMocks.mapFitBounds).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).not.toHaveBeenCalled();
+
+    // Popups are bound with { autoPan: false } so openPopup never competes with panTo
+    for (const marker of leafletMocks.markers) {
+      expect(marker.popupOptions).toEqual({ autoPan: false });
+    }
 
     // 3 markers with valid coordinates; tech-4 (null lat/lng) is NOT plotted
     expect(leafletMocks.markers).toHaveLength(3);
@@ -348,6 +407,144 @@ describe("Live Tracking UI Components (M3c Leaflet + OpenStreetMap #159)", () =>
     await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(2));
     expect(leafletMocks.mapSetView).toHaveBeenCalledTimes(1);
     expect(leafletMocks.mapSetView).toHaveBeenCalledWith([30.0561, 31.3301], 14);
+  });
+
+  it("removes stale markers from LayerGroup, preserves map instance on ready-empty filter results, and restores markers cleanly", async () => {
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+    expect(leafletMocks.layerGroupMembers.size).toBe(3);
+
+    // Filter down to a single technician -> removes the other 2 from LayerGroup (not just map)
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: [PREVIEW_TRACKING_MARKERS[0]] }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.layerGroupMembers.size).toBe(1);
+    expect(leafletMocks.layerRemove).toHaveBeenCalledTimes(2);
+    expect(leafletMocks.layerRemove).toHaveBeenCalledWith(leafletMocks.markers[1].handle);
+    expect(leafletMocks.layerRemove).toHaveBeenCalledWith(leafletMocks.markers[2].handle);
+    expect(leafletMocks.markers[1].remove).not.toHaveBeenCalled();
+    expect(leafletMocks.markers[2].remove).not.toHaveBeenCalled();
+
+    // Filter returns 0 ready results -> keeps Leaflet map mounted, removes remaining marker, shows notice
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: [] }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapRemove).not.toHaveBeenCalled();
+    expect(leafletMocks.layerGroupMembers.size).toBe(0);
+    expect(screen.getByTestId("tracking-located-count").textContent).toContain("0 / 0");
+    expect(screen.getByTestId("tracking-empty-filter-notice")).toBeDefined();
+
+    // Clearing filter restores all 3 markers without recreating the map or duplicating layers
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapRemove).not.toHaveBeenCalled();
+    expect(leafletMocks.layerGroupMembers.size).toBe(3);
+    expect(screen.queryByTestId("tracking-empty-filter-notice")).toBeNull();
+    // Initial framing must NOT reset after temporary empty filter result
+    expect(leafletMocks.mapFitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("pans once when delayed coordinates arrive for an explicitly selected technician and handles empty initial data", async () => {
+    // 1. Mount with empty ready data and preselected tech-1 -> no framing or panTo yet
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: [] }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+    expect(leafletMocks.mapFitBounds).not.toHaveBeenCalled();
+    expect(leafletMocks.mapSetView).not.toHaveBeenCalled();
+    expect(leafletMocks.mapPanTo).not.toHaveBeenCalled();
+
+    // 2. Deliver initial markers with preselected tech-1 -> fitBounds runs WITHOUT overriding panTo
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapFitBounds).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).not.toHaveBeenCalled();
+
+    // 3. Clear and reselect tech-1 -> explicit selection pans once
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId={null}
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).toHaveBeenLastCalledWith([30.0561, 31.3301]);
+
+    // 4. Select tech-4 (missing coordinates) -> no panTo
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(1);
+
+    // 5. Deliver tech-4's first valid coordinates -> pans ONCE to tech-4
+    const withTech4Coords = PREVIEW_TRACKING_MARKERS.map((m) =>
+      m.technicianId === "tech-4" ? { ...m, lat: 30.0912, lng: 31.3489 } : m
+    );
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: withTech4Coords }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(2);
+    expect(leafletMocks.mapPanTo).toHaveBeenLastCalledWith([30.0912, 31.3489]);
+
+    // 6. Deliver subsequent GPS update for tech-4 -> NO repeated panTo (no follow mode)
+    const withTech4Moved = withTech4Coords.map((m) =>
+      m.technicianId === "tech-4" ? { ...m, lat: 30.0999, lng: 31.3555 } : m
+    );
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: withTech4Moved }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(2);
+    expect(leafletMocks.mapFitBounds).toHaveBeenCalledTimes(1);
   });
 
   it("aligns TrackingTechnicianList with LiveTechnicianLocationDto fields, filters, and permission-gated ticket links", () => {
@@ -590,5 +787,49 @@ describe("TicketRouteViewer & TicketDetail Route History Tab (#159)", () => {
     expect(screen.queryByTestId("ticket-tab-route")).toBeNull();
     expect(screen.getByTestId("ticket-history-timeline")).toBeDefined();
     expect(onOpenRouteTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets activeTab to overview when switching tickets without an external key and never leaks previous route", async () => {
+    const onOpenRouteTab = vi.fn();
+    const ticketA = PREVIEW_TICKETS[0];
+    const ticketB = PREVIEW_TICKETS[1];
+
+    // 1. Render Ticket A and open its Route tab
+    const { rerender } = render(
+      <TicketDetail
+        data={{ kind: "ready", value: ticketA }}
+        canViewRoute={true}
+        routeState={{ kind: "ready", value: PREVIEW_TICKET_ROUTES["tck-1"] }}
+        onOpenRouteTab={onOpenRouteTab}
+      />
+    );
+    fireEvent.click(screen.getByTestId("ticket-tab-route"));
+    expect(onOpenRouteTab).toHaveBeenCalledTimes(1);
+    expect(onOpenRouteTab).toHaveBeenLastCalledWith(ticketA);
+    expect(screen.getByTestId("ticket-route-viewer")).toBeDefined();
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+
+    // 2. Rerender the same TicketDetail with Ticket B (no external React key)
+    rerender(
+      <TicketDetail
+        data={{ kind: "ready", value: ticketB }}
+        canViewRoute={true}
+        routeState={{ kind: "ready", value: PREVIEW_TICKET_ROUTES["tck-1"] }}
+        onOpenRouteTab={onOpenRouteTab}
+      />
+    );
+
+    // 3. Overview tab is active, Ticket A route is absent, and callback is NOT called automatically
+    expect(screen.getByTestId("ticket-history-timeline")).toBeDefined();
+    expect(screen.queryByTestId("ticket-route-viewer")).toBeNull();
+    expect(screen.queryByText(ticketA.ticketNumber)).toBeNull();
+    expect(onOpenRouteTab).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapRemove).toHaveBeenCalledTimes(1);
+
+    // 4. Opening Ticket B's Route tab requests route for Ticket B
+    fireEvent.click(screen.getByTestId("ticket-tab-route"));
+    expect(onOpenRouteTab).toHaveBeenCalledTimes(2);
+    expect(onOpenRouteTab).toHaveBeenLastCalledWith(ticketB);
+    expect(screen.getByTestId("ticket-route-viewer")).toBeDefined();
   });
 });

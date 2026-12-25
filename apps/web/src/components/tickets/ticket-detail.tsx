@@ -88,8 +88,57 @@ export interface TicketDetailProps {
   onOpenRouteTab?: (ticket: TicketDetailModel) => void;
 }
 
-export function TicketDetail({
-  data,
+export function TicketDetail(props: TicketDetailProps) {
+  if (props.data.kind === "loading") {
+    return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
+  }
+
+  if (props.data.kind === "error") {
+    return <ErrorState message={props.data.message} onRetry={props.data.retry} />;
+  }
+
+  if (props.data.kind === "empty") {
+    return (
+      <EmptyState
+        title="التذكرة غير موجودة"
+        description="لم يتم العثور على بيانات التذكرة المطلوبة."
+        action={
+          props.onBack && (
+            <Button type="button" variant="outline" size="sm" onClick={props.onBack}>
+              العودة لقائمة التذاكر
+            </Button>
+          )
+        }
+      />
+    );
+  }
+
+  return (
+    <TicketDetailContent
+      key={props.data.value.id}
+      ticket={props.data.value}
+      capabilities={props.capabilities}
+      actions={props.actions}
+      onBack={props.onBack}
+      onAssign={props.onAssign}
+      onStart={props.onStart}
+      onComplete={props.onComplete}
+      onCancel={props.onCancel}
+      onUploadPhoto={props.onUploadPhoto}
+      onRate={props.onRate}
+      routeState={props.routeState}
+      canViewRoute={props.canViewRoute}
+      onOpenRouteTab={props.onOpenRouteTab}
+    />
+  );
+}
+
+interface TicketDetailContentProps extends Omit<TicketDetailProps, "data"> {
+  ticket: TicketDetailModel;
+}
+
+function TicketDetailContent({
+  ticket,
   capabilities,
   actions,
   onBack,
@@ -102,7 +151,7 @@ export function TicketDetail({
   routeState,
   canViewRoute = false,
   onOpenRouteTab,
-}: TicketDetailProps) {
+}: TicketDetailContentProps) {
   const [selectedPhoto, setSelectedPhoto] = useState<TicketPhotoItem | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "route">("overview");
   const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -115,31 +164,6 @@ export function TicketDetail({
     }
   };
 
-  if (data.kind === "loading") {
-    return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
-  }
-
-  if (data.kind === "error") {
-    return <ErrorState message={data.message} onRetry={data.retry} />;
-  }
-
-  if (data.kind === "empty") {
-    return (
-      <EmptyState
-        title="التذكرة غير موجودة"
-        description="لم يتم العثور على بيانات التذكرة المطلوبة."
-        action={
-          onBack && (
-            <Button type="button" variant="outline" size="sm" onClick={onBack}>
-              العودة لقائمة التذاكر
-            </Button>
-          )
-        }
-      />
-    );
-  }
-
-  const ticket = data.value;
   const isTerminal =
     ticket.status === TicketStatus.COMPLETED || ticket.status === TicketStatus.CANCELLED;
   const requiresInstallPhoto =
