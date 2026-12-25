@@ -3,9 +3,8 @@
 import dynamic from "next/dynamic";
 import { Clock, MapPin, Route, ShieldAlert } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
-import { formatTicketDate } from "@/components/tickets/ticket-badges";
 import type { Remote, TicketRoutePointDto } from "@/phase3-proposal/contracts";
-import { filterValidRoutePoints } from "./leaflet-constants";
+import { filterValidRoutePoints, formatTrackingTimestamp } from "./tracking-helpers";
 
 const DynamicLeafletRouteMapCanvas = dynamic(
   () => import("./leaflet-route-map-canvas").then((mod) => mod.LeafletRouteMapCanvas),
@@ -118,12 +117,12 @@ export function TicketRouteViewer({
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1">
             <MapPin className="size-3.5 text-sky-600" aria-hidden="true" />
-            أول نقطة: {formatTicketDate(firstPoint.recordedAt)}
+            أول نقطة: {formatTrackingTimestamp(firstPoint.recordedAt)}
           </span>
           {validPoints.length >= 2 && (
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3.5 text-emerald-600" aria-hidden="true" />
-              آخر نقطة: {formatTicketDate(lastPoint.recordedAt)}
+              آخر نقطة: {formatTrackingTimestamp(lastPoint.recordedAt)}
             </span>
           )}
         </div>

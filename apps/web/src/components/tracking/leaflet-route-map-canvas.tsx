@@ -2,10 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import L from "leaflet";
-import { formatTicketDate } from "@/components/tickets/ticket-badges";
 import type { TicketRoutePointDto } from "@/phase3-proposal/contracts";
-import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM, filterValidRoutePoints } from "./leaflet-constants";
-import { buildPopupElement, mountLeafletMap, type MountedLeafletMap } from "./leaflet-map-utils";
+import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "./leaflet-constants";
+import { buildPopupElement, createCircleDivIcon, useLeafletMap } from "./leaflet-map-utils";
+import { filterValidRoutePoints, formatTrackingTimestamp } from "./tracking-helpers";
 
 export interface LeafletRouteMapCanvasProps {
   points: readonly TicketRoutePointDto[];
@@ -13,31 +13,39 @@ export interface LeafletRouteMapCanvasProps {
 }
 
 function createEndpointIcon(kind: "start" | "end"): L.DivIcon {
-  const bg = kind === "start" ? "#0284c7" : "#059669";
-  return L.divIcon({
+  return createCircleDivIcon({
     className: `alfahd-leaflet-route-${kind}`,
-    html: `<span style="display:block;width:16px;height:16px;border-radius:9999px;background:${bg};border:2.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></span>`,
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
+    backgroundColor: kind === "start" ? "#0284c7" : "#059669",
+    boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
   });
+}
+
+function addRouteEndpointMarker(
+  layerGroup: L.LayerGroup,
+  point: TicketRoutePointDto,
+  kind: "start" | "end",
+  ticketNumber: string
+) {
+  const isStart = kind === "start";
+  const label = isStart ? "نقطة بداية المسار" : "آخر نقطة مسجلة";
+  const marker = L.marker([point.lat, point.lng], {
+    icon: createEndpointIcon(kind),
+    title: `${label} (${ticketNumber})`,
+    alt: isStart ? "نقطة البداية" : "آخر نقطة مسجلة",
+  });
+  marker.bindPopup(
+    buildPopupElement([
+      { text: label, strong: true },
+      { text: formatTrackingTimestamp(point.recordedAt) },
+      { text: `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`, dir: "ltr" },
+    ])
+  );
+  marker.addTo(layerGroup);
 }
 
 export function LeafletRouteMapCanvas({ points, ticketNumber }: LeafletRouteMapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const instanceRef = useRef<MountedLeafletMap | null>(null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || instanceRef.current) return;
-
-    const mounted = mountLeafletMap(container);
-    instanceRef.current = mounted;
-
-    return () => {
-      mounted.destroy();
-      instanceRef.current = null;
-    };
-  }, []);
+  const instanceRef = useLeafletMap(containerRef);
 
   useEffect(() => {
     const mounted = instanceRef.current;
@@ -62,45 +70,16 @@ export function LeafletRouteMapCanvas({ points, ticketNumber }: LeafletRouteMapC
       }).addTo(layerGroup);
     }
 
-    const startPoint = validPoints[0];
-    const startMarker = L.marker([startPoint.lat, startPoint.lng], {
-      icon: createEndpointIcon("start"),
-      title: `نقطة بداية المسار (${ticketNumber})`,
-      alt: "نقطة البداية",
-    });
-    startMarker.bindPopup(
-      buildPopupElement([
-        { text: "نقطة بداية المسار", strong: true },
-        { text: formatTicketDate(startPoint.recordedAt) },
-        { text: `${startPoint.lat.toFixed(5)}, ${startPoint.lng.toFixed(5)}`, dir: "ltr" },
-      ])
-    );
-    startMarker.addTo(layerGroup);
+    addRouteEndpointMarker(layerGroup, validPoints[0], "start", ticketNumber);
 
     if (validPoints.length >= 2) {
-      const endPoint = validPoints[validPoints.length - 1];
-      const endMarker = L.marker([endPoint.lat, endPoint.lng], {
-        icon: createEndpointIcon("end"),
-        title: `آخر نقطة مسجلة (${ticketNumber})`,
-        alt: "آخر نقطة مسجلة",
-      });
-      endMarker.bindPopup(
-        buildPopupElement([
-          { text: "آخر نقطة مسجلة", strong: true },
-          { text: formatTicketDate(endPoint.recordedAt) },
-          { text: `${endPoint.lat.toFixed(5)}, ${endPoint.lng.toFixed(5)}`, dir: "ltr" },
-        ])
-      );
-      endMarker.addTo(layerGroup);
-    }
-
-    if (latLngs.length >= 2) {
+      addRouteEndpointMarker(layerGroup, validPoints[validPoints.length - 1], "end", ticketNumber);
       const bounds = L.latLngBounds(latLngs);
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
     } else {
       map.setView(latLngs[0], 15);
     }
-  }, [points, ticketNumber]);
+  }, [points, ticketNumber, instanceRef]);
 
   return (
     <div
