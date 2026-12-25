@@ -11,6 +11,7 @@ import {
   MapPin,
   Phone,
   PlayCircle,
+  Route,
   Star,
   UserCheck,
   UserPlus,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { TicketStatus, TicketType } from "@alfahd/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
+import { TicketRouteViewer } from "@/components/tracking/ticket-route-viewer";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,6 +35,7 @@ import type {
   TicketCapabilities,
   TicketDetailModel,
   TicketPhotoItem,
+  TicketRoutePointDto,
 } from "@/phase3-proposal/contracts";
 import {
   TicketPriorityBadge,
@@ -80,10 +83,62 @@ export interface TicketDetailProps {
   onCancel?: (ticket: TicketDetailModel) => void;
   onUploadPhoto?: (ticket: TicketDetailModel) => void;
   onRate?: (ticket: TicketDetailModel) => void;
+  routeState?: Remote<readonly TicketRoutePointDto[]>;
+  canViewRoute?: boolean;
+  onOpenRouteTab?: (ticket: TicketDetailModel) => void;
 }
 
-export function TicketDetail({
-  data,
+export function TicketDetail(props: TicketDetailProps) {
+  if (props.data.kind === "loading") {
+    return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
+  }
+
+  if (props.data.kind === "error") {
+    return <ErrorState message={props.data.message} onRetry={props.data.retry} />;
+  }
+
+  if (props.data.kind === "empty") {
+    return (
+      <EmptyState
+        title="التذكرة غير موجودة"
+        description="لم يتم العثور على بيانات التذكرة المطلوبة."
+        action={
+          props.onBack && (
+            <Button type="button" variant="outline" size="sm" onClick={props.onBack}>
+              العودة لقائمة التذاكر
+            </Button>
+          )
+        }
+      />
+    );
+  }
+
+  return (
+    <TicketDetailContent
+      key={props.data.value.id}
+      ticket={props.data.value}
+      capabilities={props.capabilities}
+      actions={props.actions}
+      onBack={props.onBack}
+      onAssign={props.onAssign}
+      onStart={props.onStart}
+      onComplete={props.onComplete}
+      onCancel={props.onCancel}
+      onUploadPhoto={props.onUploadPhoto}
+      onRate={props.onRate}
+      routeState={props.routeState}
+      canViewRoute={props.canViewRoute}
+      onOpenRouteTab={props.onOpenRouteTab}
+    />
+  );
+}
+
+interface TicketDetailContentProps extends Omit<TicketDetailProps, "data"> {
+  ticket: TicketDetailModel;
+}
+
+function TicketDetailContent({
+  ticket,
   capabilities,
   actions,
   onBack,
@@ -93,8 +148,12 @@ export function TicketDetail({
   onCancel,
   onUploadPhoto,
   onRate,
-}: TicketDetailProps) {
+  routeState,
+  canViewRoute = false,
+  onOpenRouteTab,
+}: TicketDetailContentProps) {
   const [selectedPhoto, setSelectedPhoto] = useState<TicketPhotoItem | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "route">("overview");
   const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseLightbox = () => {
@@ -105,31 +164,6 @@ export function TicketDetail({
     }
   };
 
-  if (data.kind === "loading") {
-    return <LoadingState label="جارٍ تحميل تفاصيل التذكرة..." />;
-  }
-
-  if (data.kind === "error") {
-    return <ErrorState message={data.message} onRetry={data.retry} />;
-  }
-
-  if (data.kind === "empty") {
-    return (
-      <EmptyState
-        title="التذكرة غير موجودة"
-        description="لم يتم العثور على بيانات التذكرة المطلوبة."
-        action={
-          onBack && (
-            <Button type="button" variant="outline" size="sm" onClick={onBack}>
-              العودة لقائمة التذاكر
-            </Button>
-          )
-        }
-      />
-    );
-  }
-
-  const ticket = data.value;
   const isTerminal =
     ticket.status === TicketStatus.COMPLETED || ticket.status === TicketStatus.CANCELLED;
   const requiresInstallPhoto =
@@ -166,6 +200,9 @@ export function TicketDetail({
     .filter((entry): entry is { key: keyof TicketActionsState; label: string; error: string } =>
       Boolean(entry.error)
     );
+
+  const showRouteTab = Boolean(canViewRoute);
+  const effectiveTab = showRouteTab ? activeTab : "overview";
 
   const selectedPhotoIndex = selectedPhoto
     ? ticket.photos.findIndex((p) => p.id === selectedPhoto.id)
@@ -320,336 +357,406 @@ export function TicketDetail({
         </div>
       )}
 
-      {/* Mandatory Installation Photo Rule Warning */}
-      {ticket.status === TicketStatus.IN_PROGRESS && requiresInstallPhoto && (
+      {/* Optional Route History Tab Bar (M3c — strictly permission-gated) */}
+      {showRouteTab && (
         <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
-          data-testid="ticket-install-photo-guard-banner"
+          role="tablist"
+          aria-label="أقسام تفاصيل التذكرة"
+          className="flex flex-wrap items-center gap-2 border-b pb-3"
+          data-testid="ticket-detail-tabs"
         >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
-          <div>
-            <p className="font-semibold">قاعدة إثبات التركيب الإلزامي (M3a §6)</p>
-            <p className="mt-0.5">
-              لا يمكن تحويل تذكرة التركيب (INSTALLATION) إلى مكتملة قبل رفع صورة إثبات واحدة على
-              الأقل.
-            </p>
-          </div>
+          <button
+            type="button"
+            role="tab"
+            id="ticket-tab-overview"
+            aria-selected={effectiveTab === "overview"}
+            onClick={() => setActiveTab("overview")}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+              effectiveTab === "overview"
+                ? "bg-teal-600 text-white"
+                : "border border-border bg-card text-foreground hover:bg-muted"
+            }`}
+            data-testid="ticket-tab-overview"
+          >
+            تفاصيل التذكرة
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="ticket-tab-route"
+            aria-selected={effectiveTab === "route"}
+            onClick={() => {
+              if (!showRouteTab) return;
+              setActiveTab("route");
+              onOpenRouteTab?.(ticket);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+              effectiveTab === "route"
+                ? "bg-teal-600 text-white"
+                : "border border-border bg-card text-foreground hover:bg-muted"
+            }`}
+            data-testid="ticket-tab-route"
+          >
+            <Route className="size-3.5" aria-hidden="true" />
+            <span>مسار التذكرة (GPS)</span>
+          </button>
         </div>
       )}
 
-      {/* Cancellation Banner */}
-      {ticket.status === TicketStatus.CANCELLED && (
-        <div
-          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200"
-          data-testid="ticket-cancelled-banner"
-        >
-          <p className="font-semibold">تم إلغاء هذه التذكرة</p>
-          <p className="mt-1">
-            السبب: {ticket.cancellationReason || "لم يُذكر سبب"} • بواسطة:{" "}
-            {ticket.cancelledBy?.name ?? "اسم غير متاح"} ({formatTicketDate(ticket.cancelledAt)})
-          </p>
+      {showRouteTab && effectiveTab === "route" ? (
+        <div role="tabpanel" aria-labelledby="ticket-tab-route" data-testid="ticket-route-tabpanel">
+          <TicketRouteViewer
+            ticketNumber={ticket.ticketNumber}
+            routeState={routeState ?? { kind: "empty" }}
+            canViewRoute={showRouteTab}
+          />
         </div>
-      )}
-
-      {/* Description & Key Parties */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-xs lg:col-span-2 space-y-3">
-          <h3 className="text-sm font-bold text-foreground">وصف التذكرة</h3>
-          <p className="text-sm leading-relaxed text-foreground">{ticket.description}</p>
-          <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-xs sm:grid-cols-3">
-            <div>
-              <dt className="text-muted-foreground">تاريخ التعيين</dt>
-              <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.assignedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">وقت الوصول / البدء</dt>
-              <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.startedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">تاريخ الإكمال</dt>
-              <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.completedAt)}</dd>
-            </div>
-          </dl>
-        </div>
-
-        {/* Customer Stub & Technician Cards */}
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
-            <h3 className="text-xs font-bold text-muted-foreground">بيانات العميل (M3a Stub)</h3>
-            {ticket.customer ? (
-              <>
-                <p className="text-sm font-bold text-foreground">{ticket.customer.name}</p>
-                <p
-                  className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
-                  dir="ltr"
-                >
-                  <Phone className="size-3.5" aria-hidden="true" />
-                  <span>{ticket.customer.phone}</span>
+      ) : (
+        <>
+          {/* Mandatory Installation Photo Rule Warning */}
+          {ticket.status === TicketStatus.IN_PROGRESS && requiresInstallPhoto && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+              data-testid="ticket-install-photo-guard-banner"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">قاعدة إثبات التركيب الإلزامي (M3a §6)</p>
+                <p className="mt-0.5">
+                  لا يمكن تحويل تذكرة التركيب (INSTALLATION) إلى مكتملة قبل رفع صورة إثبات واحدة على
+                  الأقل.
                 </p>
-                <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                  <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{ticket.customer.address}</span>
-                </p>
-                {ticket.customer.gpsLat !== null && ticket.customer.gpsLng !== null && (
-                  <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400" dir="ltr">
-                    GPS: {ticket.customer.gpsLat.toFixed(4)}, {ticket.customer.gpsLng.toFixed(4)}
+              </div>
+            </div>
+          )}
+
+          {/* Cancellation Banner */}
+          {ticket.status === TicketStatus.CANCELLED && (
+            <div
+              className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200"
+              data-testid="ticket-cancelled-banner"
+            >
+              <p className="font-semibold">تم إلغاء هذه التذكرة</p>
+              <p className="mt-1">
+                السبب: {ticket.cancellationReason || "لم يُذكر سبب"} • بواسطة:{" "}
+                {ticket.cancelledBy?.name ?? "اسم غير متاح"} ({formatTicketDate(ticket.cancelledAt)}
+                )
+              </p>
+            </div>
+          )}
+
+          {/* Description & Key Parties */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-xs lg:col-span-2 space-y-3">
+              <h3 className="text-sm font-bold text-foreground">وصف التذكرة</h3>
+              <p className="text-sm leading-relaxed text-foreground">{ticket.description}</p>
+              <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-xs sm:grid-cols-3">
+                <div>
+                  <dt className="text-muted-foreground">تاريخ التعيين</dt>
+                  <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.assignedAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">وقت الوصول / البدء</dt>
+                  <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.startedAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">تاريخ الإكمال</dt>
+                  <dd className="mt-0.5 font-medium">{formatTicketDate(ticket.completedAt)}</dd>
+                </div>
+              </dl>
+            </div>
+
+            {/* Customer Stub & Technician Cards */}
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
+                <h3 className="text-xs font-bold text-muted-foreground">
+                  بيانات العميل (M3a Stub)
+                </h3>
+                {ticket.customer ? (
+                  <>
+                    <p className="text-sm font-bold text-foreground">{ticket.customer.name}</p>
+                    <p
+                      className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
+                      dir="ltr"
+                    >
+                      <Phone className="size-3.5" aria-hidden="true" />
+                      <span>{ticket.customer.phone}</span>
+                    </p>
+                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{ticket.customer.address}</span>
+                    </p>
+                    {ticket.customer.gpsLat !== null && ticket.customer.gpsLng !== null && (
+                      <p
+                        className="font-mono text-[11px] text-teal-700 dark:text-teal-400"
+                        dir="ltr"
+                      >
+                        GPS: {ticket.customer.gpsLat.toFixed(4)},{" "}
+                        {ticket.customer.gpsLng.toFixed(4)}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p
+                    className="text-xs text-muted-foreground"
+                    data-testid="ticket-customer-missing"
+                  >
+                    اسم غير متاح
                   </p>
                 )}
-              </>
-            ) : (
-              <p className="text-xs text-muted-foreground" data-testid="ticket-customer-missing">
-                اسم غير متاح
-              </p>
-            )}
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
-            <h3 className="text-xs font-bold text-muted-foreground">الفني المسؤول</h3>
-            {ticket.assignedTechnician ? (
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <UserCheck className="size-4 text-teal-600" aria-hidden="true" />
-                <span>{ticket.assignedTechnician.name ?? "اسم غير متاح"}</span>
               </div>
+
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
+                <h3 className="text-xs font-bold text-muted-foreground">الفني المسؤول</h3>
+                {ticket.assignedTechnician ? (
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <UserCheck className="size-4 text-teal-600" aria-hidden="true" />
+                    <span>{ticket.assignedTechnician.name ?? "اسم غير متاح"}</span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">لم يتم تعيين فني حتى الآن.</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Hardware & IPv4 Extension */}
+          <TicketIpExtensionCard
+            ticketType={ticket.type}
+            ticketStatus={ticket.status}
+            assignedRouter={ticket.assignedRouter}
+            assignedIp={ticket.assignedIp}
+          />
+
+          {/* Completion Proof Photos */}
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-foreground">
+                صور إثبات التنفيذ ({ticket.photos.length})
+              </h3>
+              {ticket.type === TicketType.INSTALLATION && (
+                <span className="text-[11px] text-muted-foreground">
+                  إلزامية لإغلاق تذكرة التركيب
+                </span>
+              )}
+            </div>
+
+            {ticket.photos.length === 0 ? (
+              <p
+                className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground"
+                data-testid="ticket-photos-empty"
+              >
+                لا توجد صور مرفوعة لهذه التذكرة حتى الآن.
+              </p>
             ) : (
-              <p className="text-xs text-muted-foreground">لم يتم تعيين فني حتى الآن.</p>
+              <div
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                data-testid="ticket-photos-gallery"
+              >
+                {ticket.photos.map((photo, index) => {
+                  const safeUrl = isSafePhotoUrl(photo.photoUrl);
+                  const altText = `صورة إثبات التذكرة ${ticket.ticketNumber} (${index + 1})`;
+                  return (
+                    <div
+                      key={photo.id}
+                      className="overflow-hidden rounded-xl border border-border bg-muted/20"
+                    >
+                      {safeUrl ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            lastPhotoTriggerRef.current = e.currentTarget;
+                            setSelectedPhoto(photo);
+                          }}
+                          aria-label={`معاينة ${altText}`}
+                          className="block w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-inset"
+                          data-testid={`ticket-photo-thumb-${photo.id}`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={photo.photoUrl}
+                            alt={altText}
+                            className="h-40 w-full object-cover transition-transform duration-150 hover:scale-[1.02]"
+                          />
+                        </button>
+                      ) : (
+                        <div
+                          className="flex h-40 w-full items-center justify-center bg-muted px-3 text-center text-xs text-muted-foreground"
+                          data-testid={`ticket-photo-unsafe-${photo.id}`}
+                        >
+                          رابط الصورة غير صالح للمعاينة
+                        </div>
+                      )}
+                      <div className="p-2.5 text-[11px] text-muted-foreground">
+                        <p className="font-medium text-foreground">
+                          {photo.uploadedBy.name ?? "اسم غير متاح"}
+                        </p>
+                        <p>{formatTicketDate(photo.createdAt)}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
-        </div>
-      </div>
 
-      {/* Hardware & IPv4 Extension */}
-      <TicketIpExtensionCard
-        ticketType={ticket.type}
-        ticketStatus={ticket.status}
-        assignedRouter={ticket.assignedRouter}
-        assignedIp={ticket.assignedIp}
-      />
-
-      {/* Completion Proof Photos */}
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-foreground">
-            صور إثبات التنفيذ ({ticket.photos.length})
-          </h3>
-          {ticket.type === TicketType.INSTALLATION && (
-            <span className="text-[11px] text-muted-foreground">إلزامية لإغلاق تذكرة التركيب</span>
-          )}
-        </div>
-
-        {ticket.photos.length === 0 ? (
-          <p
-            className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground"
-            data-testid="ticket-photos-empty"
+          {/* Photo Gallery Lightbox */}
+          <Dialog
+            open={Boolean(selectedPhoto)}
+            onOpenChange={(open) => {
+              if (!open) handleCloseLightbox();
+            }}
           >
-            لا توجد صور مرفوعة لهذه التذكرة حتى الآن.
-          </p>
-        ) : (
-          <div
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
-            data-testid="ticket-photos-gallery"
-          >
-            {ticket.photos.map((photo, index) => {
-              const safeUrl = isSafePhotoUrl(photo.photoUrl);
-              const altText = `صورة إثبات التذكرة ${ticket.ticketNumber} (${index + 1})`;
-              return (
-                <div
-                  key={photo.id}
-                  className="overflow-hidden rounded-xl border border-border bg-muted/20"
-                >
-                  {safeUrl ? (
-                    <button
+            <DialogContent
+              dir="rtl"
+              showCloseButton={false}
+              className="max-w-3xl rounded-2xl"
+              data-testid="ticket-photo-lightbox"
+            >
+              {selectedPhoto && (
+                <>
+                  <DialogHeader className="flex flex-row items-start justify-between gap-4 text-start sm:text-start">
+                    <div className="space-y-1">
+                      <DialogTitle>
+                        معاينة صورة إثبات التنفيذ
+                        {selectedPhotoIndex >= 0
+                          ? ` (${selectedPhotoIndex + 1} / ${ticket.photos.length})`
+                          : ""}
+                      </DialogTitle>
+                      <DialogDescription>
+                        التذكرة{" "}
+                        <span dir="ltr" className="font-mono font-semibold text-foreground">
+                          {ticket.ticketNumber}
+                        </span>{" "}
+                        • رُفعت بواسطة {selectedPhoto.uploadedBy.name ?? "اسم غير متاح"} في{" "}
+                        {formatTicketDate(selectedPhoto.createdAt)}
+                      </DialogDescription>
+                    </div>
+                    <Button
                       type="button"
-                      onClick={(e) => {
-                        lastPhotoTriggerRef.current = e.currentTarget;
-                        setSelectedPhoto(photo);
-                      }}
-                      aria-label={`معاينة ${altText}`}
-                      className="block w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-inset"
-                      data-testid={`ticket-photo-thumb-${photo.id}`}
+                      variant="outline"
+                      size="icon"
+                      onClick={handleCloseLightbox}
+                      aria-label="إغلاق معاينة الصورة"
+                      data-testid="ticket-photo-lightbox-close"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </DialogHeader>
+
+                  <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
+                    {isSafePhotoUrl(selectedPhoto.photoUrl) ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={photo.photoUrl}
-                        alt={altText}
-                        className="h-40 w-full object-cover transition-transform duration-150 hover:scale-[1.02]"
+                        src={selectedPhoto.photoUrl}
+                        alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
+                        className="max-h-[70vh] w-full object-contain"
+                        data-testid="ticket-photo-lightbox-image"
                       />
-                    </button>
-                  ) : (
-                    <div
-                      className="flex h-40 w-full items-center justify-center bg-muted px-3 text-center text-xs text-muted-foreground"
-                      data-testid={`ticket-photo-unsafe-${photo.id}`}
-                    >
-                      رابط الصورة غير صالح للمعاينة
+                    ) : (
+                      <p className="p-8 text-center text-sm text-muted-foreground">
+                        رابط الصورة غير صالح للمعاينة.
+                      </p>
+                    )}
+                  </div>
+
+                  {(selectedPhoto.mimeType || selectedPhoto.sizeBytes !== null) && (
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      {selectedPhoto.mimeType && (
+                        <span dir="ltr" className="font-mono">
+                          {selectedPhoto.mimeType}
+                        </span>
+                      )}
+                      {selectedPhoto.sizeBytes !== null && (
+                        <span dir="ltr" className="font-mono">
+                          {(selectedPhoto.sizeBytes / 1024).toFixed(1)} KB
+                        </span>
+                      )}
                     </div>
                   )}
-                  <div className="p-2.5 text-[11px] text-muted-foreground">
-                    <p className="font-medium text-foreground">
-                      {photo.uploadedBy.name ?? "اسم غير متاح"}
-                    </p>
-                    <p>{formatTicketDate(photo.createdAt)}</p>
+                </>
+              )}
+            </DialogContent>
+          </Dialog>
+
+          {/* CS Satisfaction Rating */}
+          {ticket.status === TicketStatus.COMPLETED && (
+            <div
+              className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-2"
+              data-testid="ticket-rating-card"
+            >
+              <h3 className="text-sm font-bold text-foreground">تقييم رضا العميل (CS)</h3>
+              {ticket.customerRating !== null ? (
+                <div className="space-y-1.5">
+                  <div
+                    className="flex items-center gap-1"
+                    aria-label={`التقييم ${ticket.customerRating} من 5`}
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`size-4 ${
+                          star <= (ticket.customerRating ?? 0)
+                            ? "fill-amber-400 text-amber-400"
+                            : "text-muted-foreground/30"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ))}
+                    <span className="ms-2 text-xs font-bold">{ticket.customerRating} / 5</span>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Photo Gallery Lightbox */}
-      <Dialog
-        open={Boolean(selectedPhoto)}
-        onOpenChange={(open) => {
-          if (!open) handleCloseLightbox();
-        }}
-      >
-        <DialogContent
-          dir="rtl"
-          showCloseButton={false}
-          className="max-w-3xl rounded-2xl"
-          data-testid="ticket-photo-lightbox"
-        >
-          {selectedPhoto && (
-            <>
-              <DialogHeader className="flex flex-row items-start justify-between gap-4 text-start sm:text-start">
-                <div className="space-y-1">
-                  <DialogTitle>
-                    معاينة صورة إثبات التنفيذ
-                    {selectedPhotoIndex >= 0
-                      ? ` (${selectedPhotoIndex + 1} / ${ticket.photos.length})`
-                      : ""}
-                  </DialogTitle>
-                  <DialogDescription>
-                    التذكرة{" "}
-                    <span dir="ltr" className="font-mono font-semibold text-foreground">
-                      {ticket.ticketNumber}
-                    </span>{" "}
-                    • رُفعت بواسطة {selectedPhoto.uploadedBy.name ?? "اسم غير متاح"} في{" "}
-                    {formatTicketDate(selectedPhoto.createdAt)}
-                  </DialogDescription>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={handleCloseLightbox}
-                  aria-label="إغلاق معاينة الصورة"
-                  data-testid="ticket-photo-lightbox-close"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </Button>
-              </DialogHeader>
-
-              <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
-                {isSafePhotoUrl(selectedPhoto.photoUrl) ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={selectedPhoto.photoUrl}
-                    alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
-                    className="max-h-[70vh] w-full object-contain"
-                    data-testid="ticket-photo-lightbox-image"
-                  />
-                ) : (
-                  <p className="p-8 text-center text-sm text-muted-foreground">
-                    رابط الصورة غير صالح للمعاينة.
+                  {ticket.ratingFeedback && (
+                    <p className="text-xs text-foreground">{ticket.ratingFeedback}</p>
+                  )}
+                  <p className="text-[11px] text-muted-foreground">
+                    سُجّل بواسطة {ticket.ratedBy?.name ?? "اسم غير متاح"} في{" "}
+                    {formatTicketDate(ticket.ratedAt)}
                   </p>
-                )}
-              </div>
-
-              {(selectedPhoto.mimeType || selectedPhoto.sizeBytes !== null) && (
-                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                  {selectedPhoto.mimeType && (
-                    <span dir="ltr" className="font-mono">
-                      {selectedPhoto.mimeType}
-                    </span>
-                  )}
-                  {selectedPhoto.sizeBytes !== null && (
-                    <span dir="ltr" className="font-mono">
-                      {(selectedPhoto.sizeBytes / 1024).toFixed(1)} KB
-                    </span>
-                  )}
                 </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">لم يتم تسجيل تقييم العميل بعد.</p>
               )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* CS Satisfaction Rating */}
-      {ticket.status === TicketStatus.COMPLETED && (
-        <div
-          className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-2"
-          data-testid="ticket-rating-card"
-        >
-          <h3 className="text-sm font-bold text-foreground">تقييم رضا العميل (CS)</h3>
-          {ticket.customerRating !== null ? (
-            <div className="space-y-1.5">
-              <div
-                className="flex items-center gap-1"
-                aria-label={`التقييم ${ticket.customerRating} من 5`}
-              >
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    className={`size-4 ${
-                      star <= (ticket.customerRating ?? 0)
-                        ? "fill-amber-400 text-amber-400"
-                        : "text-muted-foreground/30"
-                    }`}
-                    aria-hidden="true"
-                  />
-                ))}
-                <span className="ms-2 text-xs font-bold">{ticket.customerRating} / 5</span>
-              </div>
-              {ticket.ratingFeedback && (
-                <p className="text-xs text-foreground">{ticket.ratingFeedback}</p>
-              )}
-              <p className="text-[11px] text-muted-foreground">
-                سُجّل بواسطة {ticket.ratedBy?.name ?? "اسم غير متاح"} في{" "}
-                {formatTicketDate(ticket.ratedAt)}
-              </p>
             </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">لم يتم تسجيل تقييم العميل بعد.</p>
           )}
-        </div>
+
+          {/* Status History Timeline */}
+          <div
+            className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3"
+            data-testid="ticket-history-timeline"
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="size-4 text-teal-600" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-foreground">سجل تغييرات الحالة</h3>
+            </div>
+
+            {ticket.history.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                لم تُجرَ أي انتقالات حالة بعد (التذكرة في الحالة الأولية).
+              </p>
+            ) : (
+              <ol className="space-y-2.5 border-s-2 border-teal-200 ps-4 dark:border-teal-900">
+                {ticket.history.map((item) => (
+                  <li key={item.id} className="space-y-0.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground">
+                      <span>{ticketStatusLabel(item.fromStatus)}</span>
+                      <span className="text-muted-foreground">←</span>
+                      <span className="text-teal-700 dark:text-teal-400">
+                        {ticketStatusLabel(item.toStatus)}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground">
+                      بواسطة {item.changedBy.name ?? "اسم غير متاح"} •{" "}
+                      {formatTicketDate(item.createdAt)}
+                    </p>
+                    {item.reason && <p className="text-foreground/90">السبب: {item.reason}</p>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </>
       )}
-
-      {/* Status History Timeline */}
-      <div
-        className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3"
-        data-testid="ticket-history-timeline"
-      >
-        <div className="flex items-center gap-2">
-          <Clock className="size-4 text-teal-600" aria-hidden="true" />
-          <h3 className="text-sm font-bold text-foreground">سجل تغييرات الحالة</h3>
-        </div>
-
-        {ticket.history.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            لم تُجرَ أي انتقالات حالة بعد (التذكرة في الحالة الأولية).
-          </p>
-        ) : (
-          <ol className="space-y-2.5 border-s-2 border-teal-200 ps-4 dark:border-teal-900">
-            {ticket.history.map((item) => (
-              <li key={item.id} className="space-y-0.5 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground">
-                  <span>{ticketStatusLabel(item.fromStatus)}</span>
-                  <span className="text-muted-foreground">←</span>
-                  <span className="text-teal-700 dark:text-teal-400">
-                    {ticketStatusLabel(item.toStatus)}
-                  </span>
-                </div>
-                <p className="text-muted-foreground">
-                  بواسطة {item.changedBy.name ?? "اسم غير متاح"} •{" "}
-                  {formatTicketDate(item.createdAt)}
-                </p>
-                {item.reason && <p className="text-foreground/90">السبب: {item.reason}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
     </div>
   );
 }

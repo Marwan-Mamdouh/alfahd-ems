@@ -16,6 +16,7 @@ import type {
   CustomerDto,
   CustomerStatus,
   IpStatus,
+  LiveTechnicianLocationDto,
   QueryCustomersDto,
   QueryTicketsDto,
   Role,
@@ -24,6 +25,7 @@ import type {
   TicketDto,
   TicketPhotoDto,
   TicketPriority,
+  TicketRoutePointDto,
   TicketStatus,
   TicketStatusHistoryDto,
   TicketType,
@@ -50,6 +52,7 @@ export type {
   CustomerDto,
   HistoricalPerson,
   ListProps,
+  LiveTechnicianLocationDto,
   Mutation,
   Page,
   QueryCustomersDto,
@@ -58,6 +61,7 @@ export type {
   SubmitTicketRatingDto,
   TicketDto,
   TicketPhotoDto,
+  TicketRoutePointDto,
   TicketStatusHistoryDto,
   UpdateCustomerDto,
 };
@@ -197,6 +201,37 @@ export interface AssignableTechnicianOption {
   name: string;
   status: UserStatus;
   assignedWarehouseName?: string | null;
+}
+
+// ─── M3c Live Tracking & Route History (over Frozen `@alfahd/types`) ─────────
+
+/**
+ * Presentation view model derived from frozen `LiveTechnicianLocationDto`
+ * (`docs/contracts/ping-schema.md` §3). The authoritative wire DTO guarantees
+ * non-null coordinates and `lastUpdatedAt` without `photoUrl`; this view model
+ * relaxes those fields strictly for defensive UI rendering when a technician
+ * has not emitted a valid GPS ping yet or supplies an avatar URL.
+ */
+export type LiveTechnicianLocationViewModel = Omit<
+  LiveTechnicianLocationDto,
+  "lat" | "lng" | "lastUpdatedAt"
+> & {
+  lat: number | null;
+  lng: number | null;
+  lastUpdatedAt: string | null;
+  photoUrl?: string | null;
+};
+
+export interface TrackingFilter {
+  search?: string;
+  connection?: "ALL" | "ONLINE" | "OFFLINE";
+  checkedIn?: "ALL" | "CHECKED_IN" | "NOT_CHECKED_IN";
+}
+
+export interface TrackingCapabilities {
+  view: boolean;
+  viewActiveTicket: boolean;
+  viewTicketRoute: boolean;
 }
 
 export type Phase3ProposalRole = Role;
