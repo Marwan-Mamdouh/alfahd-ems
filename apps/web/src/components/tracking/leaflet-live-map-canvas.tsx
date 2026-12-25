@@ -48,8 +48,9 @@ export function LeafletLiveMapCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<MountedLeafletMap | null>(null);
   const markersByIdRef = useRef<Map<string, L.Marker>>(new Map());
-  const markersDataRef = useRef<readonly LiveTechnicianLocationViewModel[]>(markers);
   const hasInitialFitRef = useRef(false);
+  const initialPreselectedTechIdRef = useRef<string | null>(selectedTechnicianId);
+  const selectedTechIdRef = useRef<string | null>(selectedTechnicianId);
   const lastPannedTechIdRef = useRef<string | null>(null);
   const lastPopupTechIdRef = useRef<string | null>(null);
   const onSelectRef = useRef(onSelectTechnician);
@@ -57,6 +58,13 @@ export function LeafletLiveMapCanvas({
   useEffect(() => {
     onSelectRef.current = onSelectTechnician;
   }, [onSelectTechnician]);
+
+  useEffect(() => {
+    selectedTechIdRef.current = selectedTechnicianId;
+    if (selectedTechnicianId !== initialPreselectedTechIdRef.current) {
+      initialPreselectedTechIdRef.current = null;
+    }
+  }, [selectedTechnicianId]);
 
   // 1. Map initialization & cleanup
   useEffect(() => {
@@ -66,6 +74,7 @@ export function LeafletLiveMapCanvas({
     const mounted = mountLeafletMap(container);
     instanceRef.current = mounted;
     hasInitialFitRef.current = false;
+    initialPreselectedTechIdRef.current = selectedTechIdRef.current;
     lastPannedTechIdRef.current = null;
     lastPopupTechIdRef.current = null;
     const markersMap = markersByIdRef.current;
@@ -75,6 +84,7 @@ export function LeafletLiveMapCanvas({
       mounted.destroy();
       instanceRef.current = null;
       hasInitialFitRef.current = false;
+      initialPreselectedTechIdRef.current = null;
       lastPannedTechIdRef.current = null;
       lastPopupTechIdRef.current = null;
     };
@@ -82,7 +92,6 @@ export function LeafletLiveMapCanvas({
 
   // 2. Marker creation & in-place position/status updates (never resets viewport)
   useEffect(() => {
-    markersDataRef.current = markers;
     const mounted = instanceRef.current;
     if (!mounted) return;
 
@@ -93,7 +102,7 @@ export function LeafletLiveMapCanvas({
 
     for (const [techId, existingMarker] of markersMap.entries()) {
       if (!activeIds.has(techId)) {
-        existingMarker.remove();
+        layerGroup.removeLayer(existingMarker);
         markersMap.delete(techId);
       }
     }
@@ -120,7 +129,7 @@ export function LeafletLiveMapCanvas({
           title: item.name,
           alt: item.name,
         });
-        marker.bindPopup(popupEl);
+        marker.bindPopup(popupEl, { autoPan: false });
         marker.on("click", () => {
           onSelectRef.current(item.technicianId);
         });
@@ -152,30 +161,48 @@ export function LeafletLiveMapCanvas({
       const bounds = L.latLngBounds(latLngs);
       mounted.map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
       hasInitialFitRef.current = true;
+      // Preserve initial overview when selection was pre-populated on mount.
+      if (
+        selectedTechIdRef.current &&
+        initialPreselectedTechIdRef.current === selectedTechIdRef.current
+      ) {
+        lastPannedTechIdRef.current = selectedTechIdRef.current;
+        initialPreselectedTechIdRef.current = null;
+      }
     } else if (latLngs.length === 1) {
       mounted.map.setView(latLngs[0], 14);
       hasInitialFitRef.current = true;
+      if (
+        selectedTechIdRef.current &&
+        initialPreselectedTechIdRef.current === selectedTechIdRef.current
+      ) {
+        lastPannedTechIdRef.current = selectedTechIdRef.current;
+        initialPreselectedTechIdRef.current = null;
+      }
     }
   }, [markers]);
 
-  // 4. Selection panning — preserves user zoom and avoids re-panning on subsequent GPS pings
+  // 4. Selection panning — preserves user zoom, handles delayed coords once, avoids follow mode
   useEffect(() => {
     const mounted = instanceRef.current;
     if (!mounted) return;
 
     if (!selectedTechnicianId) {
       lastPannedTechIdRef.current = null;
+      initialPreselectedTechIdRef.current = null;
       return;
     }
 
+    if (!hasInitialFitRef.current) return;
+
     if (lastPannedTechIdRef.current === selectedTechnicianId) return;
 
-    const selected = markersDataRef.current.find((m) => m.technicianId === selectedTechnicianId);
+    const selected = markers.find((m) => m.technicianId === selectedTechnicianId);
     if (!selected || !hasValidCoordinates(selected.lat, selected.lng)) return;
 
     mounted.map.panTo([selected.lat as number, selected.lng as number]);
     lastPannedTechIdRef.current = selectedTechnicianId;
-  }, [selectedTechnicianId]);
+  }, [markers, selectedTechnicianId]);
 
   return (
     <div
