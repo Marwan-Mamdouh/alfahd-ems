@@ -48,8 +48,10 @@ export function TicketIpExtensionCard({
           >
             {isCompleted
               ? "تم ربط العميل عند الإغلاق"
-              : assignedIp?.status === IpStatus.RESERVED
-                ? "محجوز أثناء التنفيذ — يُربط بالعميل عند الإغلاق"
+              : assignedIp
+                ? assignedIp.status === IpStatus.RESERVED
+                  ? "محجوز أثناء التنفيذ — يُربط بالعميل عند الإغلاق"
+                  : "مرتبط بالتذكرة"
                 : "يُحجز بواسطة الفني أثناء التنفيذ"}
           </span>
         )}
@@ -67,9 +69,16 @@ export function TicketIpExtensionCard({
               <p className="font-mono text-sm font-bold text-foreground" dir="ltr">
                 {assignedRouter.serialNumber}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {assignedRouter.productName} • الحالة: {assignedRouter.status}
-              </p>
+              {(assignedRouter.productName || assignedRouter.status) && (
+                <p className="text-xs text-muted-foreground" data-testid="ticket-router-metadata">
+                  {[
+                    assignedRouter.productName,
+                    assignedRouter.status ? `الحالة: ${assignedRouter.status}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" • ")}
+                </p>
+              )}
             </>
           ) : (
             <p className="text-xs text-muted-foreground">
@@ -90,10 +99,16 @@ export function TicketIpExtensionCard({
                 <span className="font-mono text-sm font-bold text-foreground" dir="ltr">
                   {assignedIp.address}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <IpOperationalStatusBadge status={assignedIp.status} />
-                  <IpArchivedStatusBadge isArchived={assignedIp.isArchived} />
-                </div>
+                {(assignedIp.status !== undefined || assignedIp.isArchived !== undefined) && (
+                  <div className="flex items-center gap-1.5" data-testid="ticket-ip-badges">
+                    {assignedIp.status !== undefined && (
+                      <IpOperationalStatusBadge status={assignedIp.status} />
+                    )}
+                    {assignedIp.isArchived !== undefined && (
+                      <IpArchivedStatusBadge isArchived={assignedIp.isArchived} />
+                    )}
+                  </div>
+                )}
               </div>
               {assignedIp.notes && (
                 <p className="text-[11px] text-muted-foreground">{assignedIp.notes}</p>
