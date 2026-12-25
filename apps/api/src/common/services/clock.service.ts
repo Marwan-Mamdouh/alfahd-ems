@@ -60,7 +60,7 @@ export function isAfterCutoff(
 
 const offsetPartFormatters = new Map<string, Intl.DateTimeFormat>();
 
-export function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
+function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
   let formatter = offsetPartFormatters.get(timeZone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-CA', {
@@ -107,6 +107,22 @@ export function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
 }
 
 /**
+ * Computes the UTC instant corresponding to local midnight (`00:00:00`) for
+ * the given calendar date (`monthIndex` is 0-based, matching `Date.UTC`) in
+ * the specified timezone via a two-pass offset lookup for DST boundaries.
+ */
+export function localMidnightToUtc(
+  year: number,
+  monthIndex: number,
+  day: number,
+  timeZone = 'Africa/Cairo',
+): Date {
+  const naiveUtcMs = Date.UTC(year, monthIndex, day, 0, 0, 0);
+  const firstGuessUtcMs = naiveUtcMs - getTimezoneOffsetMs(naiveUtcMs, timeZone);
+  return new Date(naiveUtcMs - getTimezoneOffsetMs(firstGuessUtcMs, timeZone));
+}
+
+/**
  * Returns the remaining whole seconds until the end of the local calendar day
  * (next local 00:00:00) in the specified timezone, accounting for DST
  * transitions and clamped to at least 1 second so Redis EX TTLs are always
@@ -114,9 +130,7 @@ export function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
  */
 export function getSecondsUntilEndOfLocalDay(date: Date, timeZone = 'Africa/Cairo'): number {
   const [year, month, day] = getLocalWorkDate(date, timeZone).split('-').map(Number);
-  const nextMidnightNaiveUtc = Date.UTC(year, month - 1, day + 1, 0, 0, 0);
-  const firstGuessUtc = nextMidnightNaiveUtc - getTimezoneOffsetMs(nextMidnightNaiveUtc, timeZone);
-  const nextLocalMidnightUtc = nextMidnightNaiveUtc - getTimezoneOffsetMs(firstGuessUtc, timeZone);
+  const nextLocalMidnightUtc = localMidnightToUtc(year, month - 1, day + 1, timeZone).getTime();
   return Math.max(1, Math.ceil((nextLocalMidnightUtc - date.getTime()) / 1000));
 }
 

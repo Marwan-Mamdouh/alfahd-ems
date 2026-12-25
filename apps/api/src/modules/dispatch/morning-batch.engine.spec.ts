@@ -182,6 +182,79 @@ describe('computeMorningBatch (B2)', () => {
     expect(result.suggestions[1].scoreDetails.warehouseFallback).toBe(true);
     expect(result.suggestions[2].suggestedTechnicianId).toBe('tech-a');
     expect(result.suggestions[2].scoreDetails.warehouseFallback).toBe(false);
+    expect(result.suggestions[2].scoreDetails.distanceKm).toBeLessThan(1);
+  });
+
+  it('excludes warehouse from centroid after 1st ticket and uses arithmetic mean for multi-ticket centroids', () => {
+    const techA = makeTech('tech-a', {
+      warehouseId: 'wh-1',
+      warehouseLat: 30.0,
+      warehouseLng: 31.0,
+    });
+    const techB = makeTech('tech-b', {
+      warehouseId: 'wh-1',
+      warehouseLat: 30.0,
+      warehouseLng: 31.0,
+    });
+
+    const result = computeMorningBatch(
+      [
+        // t-1 goes to tech-a (tie-break by id).
+        makeTicket('t-1', {
+          type: 'MAINTENANCE',
+          priority: 'HIGH',
+          gpsLat: 30.6,
+          gpsLng: 31.0,
+          createdAt: new Date('2026-12-19T05:00:00.000Z'),
+        }),
+        // t-2 goes to tech-b (load balance: 0 < 1).
+        makeTicket('t-2', {
+          type: 'MAINTENANCE',
+          priority: 'HIGH',
+          gpsLat: 30.2,
+          gpsLng: 31.0,
+          createdAt: new Date('2026-12-19T05:01:00.000Z'),
+        }),
+        // t-3 at 30.36 MUST pick tech-b (|30.2 - 30.36| = 0.16 < |30.6 - 30.36| = 0.24);
+        // a warehouse-inclusive centroid for tech-a (0.5 * (30.0 + 30.6) = 30.30) would pick tech-a.
+        makeTicket('t-3', {
+          type: 'MAINTENANCE',
+          priority: 'HIGH',
+          gpsLat: 30.36,
+          gpsLng: 31.0,
+          createdAt: new Date('2026-12-19T05:02:00.000Z'),
+        }),
+        // t-4 goes to tech-a (load balance: 1 < 2), bringing both techs to 2 tickets.
+        makeTicket('t-4', {
+          type: 'MAINTENANCE',
+          priority: 'HIGH',
+          gpsLat: 30.6,
+          gpsLng: 31.0,
+          createdAt: new Date('2026-12-19T05:03:00.000Z'),
+        }),
+        // t-5 sits at the exact arithmetic mean of tech-b's 2 tickets: (30.2 + 30.36) / 2 = 30.28.
+        makeTicket('t-5', {
+          type: 'MAINTENANCE',
+          priority: 'HIGH',
+          gpsLat: 30.28,
+          gpsLng: 31.0,
+          createdAt: new Date('2026-12-19T05:04:00.000Z'),
+        }),
+      ],
+      [techA, techB],
+      8,
+    );
+
+    expect(result.suggestions.map((s) => s.suggestedTechnicianId)).toEqual([
+      'tech-a',
+      'tech-b',
+      'tech-b',
+      'tech-a',
+      'tech-b',
+    ]);
+    expect(result.suggestions[2].scoreDetails.warehouseFallback).toBe(false);
+    expect(result.suggestions[4].scoreDetails.warehouseFallback).toBe(false);
+    expect(result.suggestions[4].scoreDetails.distanceKm).toBe(0);
   });
 
   it('scopes to the nearest warehouse first and spills over when that warehouse is at dailyCap', () => {

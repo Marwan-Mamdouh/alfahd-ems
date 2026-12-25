@@ -5,6 +5,7 @@ import {
   getLocalWorkDate,
   getSecondsUntilEndOfLocalDay,
   isAfterCutoff,
+  localMidnightToUtc,
 } from './clock.service.js';
 
 describe('ClockService & Timezone Helpers', () => {
@@ -99,6 +100,29 @@ describe('ClockService & Timezone Helpers', () => {
     it("returns '-' for unparseable input", () => {
       expect(formatLocalTimestamp('not-a-date')).toBe('-');
       expect(formatLocalTimestamp('')).toBe('-');
+    });
+  });
+
+  describe('localMidnightToUtc', () => {
+    it('computes UTC midnight in Africa/Cairo during winter (UTC+2)', () => {
+      expect(localMidnightToUtc(2026, 0, 15).toISOString()).toBe('2026-01-14T22:00:00.000Z');
+    });
+
+    it('computes UTC midnight in Africa/Cairo during summer DST (UTC+3)', () => {
+      expect(localMidnightToUtc(2026, 6, 15).toISOString()).toBe('2026-07-14T21:00:00.000Z');
+    });
+
+    it('handles Africa/Cairo autumn DST fall-back midnight (2026-10-30)', () => {
+      expect(localMidnightToUtc(2026, 9, 29, 'Africa/Cairo').toISOString()).toBe(
+        '2026-10-28T21:00:00.000Z',
+      );
+      expect(localMidnightToUtc(2026, 9, 30, 'Africa/Cairo').toISOString()).toBe(
+        '2026-10-29T22:00:00.000Z',
+      );
+    });
+
+    it('computes exact midnight for UTC (GMT+0)', () => {
+      expect(localMidnightToUtc(2026, 6, 15, 'UTC').toISOString()).toBe('2026-07-15T00:00:00.000Z');
     });
   });
 

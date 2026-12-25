@@ -13,6 +13,8 @@ import {
   warehouses,
 } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
+import type { ClockService } from '../../common/services/clock.service.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
   DEFAULT_MORNING_BATCH_SETTINGS,
@@ -195,16 +197,26 @@ describe('DispatchService (B1, PGLite)', () => {
       createdByUserId: ADMIN.userId,
     });
 
-    const batch = await service.runMorningBatch(ADMIN.userId);
-    expect(batch.type).toBe('MORNING');
-    expect(batch.status).toBe('DRAFT');
-    expect(batch.suggestions).toHaveLength(1);
-    expect(batch.suggestions![0].suggestedTechnicianId).toBe(techId);
-    expect(batch.technicianSnapshots[techId]).toEqual({
-      monthlyCompletedInstalls: 0,
-      activeLoadAtRun: 0,
-      warehouseId,
-    });
+    const pushSpy = vi.spyOn(NotificationsService.prototype, 'enqueuePush');
+    try {
+      const batch = await service.runMorningBatch(ADMIN.userId);
+      expect(batch.type).toBe('MORNING');
+      expect(batch.status).toBe('DRAFT');
+      expect(batch.suggestions).toHaveLength(1);
+      expect(batch.suggestions![0].suggestedTechnicianId).toBe(techId);
+      expect(batch.technicianSnapshots[techId]).toEqual({
+        monthlyCompletedInstalls: 0,
+        activeLoadAtRun: 0,
+        warehouseId,
+      });
+
+      const [ticketAfter] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
+      expect(ticketAfter.status).toBe('PENDING');
+      expect(ticketAfter.assignedTechnicianId).toBeNull();
+      expect(pushSpy).not.toHaveBeenCalled();
+    } finally {
+      pushSpy.mockRestore();
+    }
   });
 
   it('excludes ON_LEAVE, INACTIVE, and inactive-warehouse techs while including eligible techs without check-in', async () => {
@@ -398,26 +410,30 @@ describe('DispatchService (B1, PGLite)', () => {
       },
     ]);
 
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-12-15T06:00:00.000Z'));
-      const batch = await service.runMorningBatch(ADMIN.userId);
-      expect(batch.runDate).toBe('2026-12-15');
-      expect(batch.technicianSnapshots[techBusyId]).toEqual({
-        monthlyCompletedInstalls: 1,
-        activeLoadAtRun: 1,
-        warehouseId,
-      });
-      expect(batch.technicianSnapshots[techFreeId]).toEqual({
-        monthlyCompletedInstalls: 0,
-        activeLoadAtRun: 0,
-        warehouseId,
-      });
-      expect(batch.suggestions).toHaveLength(1);
-      expect(batch.suggestions![0].suggestedTechnicianId).toBe(techFreeId);
-    } finally {
-      vi.useRealTimers();
-    }
+    const fixedClockService = {
+      now: () => new Date('2026-12-15T06:00:00.000Z'),
+    } as ClockService;
+    const fixedService = new DispatchService(
+      db,
+      queue as unknown as Queue,
+      undefined,
+      fixedClockService,
+    );
+
+    const batch = await fixedService.runMorningBatch(ADMIN.userId);
+    expect(batch.runDate).toBe('2026-12-15');
+    expect(batch.technicianSnapshots[techBusyId]).toEqual({
+      monthlyCompletedInstalls: 1,
+      activeLoadAtRun: 1,
+      warehouseId,
+    });
+    expect(batch.technicianSnapshots[techFreeId]).toEqual({
+      monthlyCompletedInstalls: 0,
+      activeLoadAtRun: 0,
+      warehouseId,
+    });
+    expect(batch.suggestions).toHaveLength(1);
+    expect(batch.suggestions![0].suggestedTechnicianId).toBe(techFreeId);
   });
 
   it('skips already-PROPOSED tickets on re-run without hitting the unique index', async () => {

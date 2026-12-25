@@ -43,7 +43,11 @@ import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import type { UpdateMorningBatchSettingsDto } from './dto/update-morning-batch-settings.dto.js';
 import type { ListAssignmentBatchesQueryDto } from './dto/list-assignment-batches-query.dto.js';
 import { isEligibleTechnician } from '../../users/user-eligibility.js';
-import { getLocalWorkDate, getTimezoneOffsetMs } from '../../common/services/clock.service.js';
+import {
+  ClockService,
+  getLocalWorkDate,
+  localMidnightToUtc,
+} from '../../common/services/clock.service.js';
 import { computeMorningBatch } from './morning-batch.engine.js';
 
 export const MORNING_BATCH_SETTING_KEY = 'dispatch.morning_batch';
@@ -91,22 +95,7 @@ export function buildMorningBatchCronPattern(settings: MorningBatchSettingsDto):
   return `${minute} ${hour} * * ${uniqueDays.join(',')}`;
 }
 
-function localMidnightToUtc(
-  year: number,
-  monthIndex: number,
-  day: number,
-  timezone: string = DISPATCH_TIMEZONE,
-): Date {
-  const naiveUtcMs = Date.UTC(year, monthIndex, day, 0, 0, 0);
-  const firstGuessUtcMs = naiveUtcMs - getTimezoneOffsetMs(naiveUtcMs, timezone);
-  const exactUtcMs = naiveUtcMs - getTimezoneOffsetMs(firstGuessUtcMs, timezone);
-  return new Date(exactUtcMs);
-}
-
-function getLocalMonthWindowUtc(
-  date: Date = new Date(),
-  timezone: string = DISPATCH_TIMEZONE,
-): { start: Date; end: Date } {
+function getLocalMonthWindowUtc(date: Date, timezone: string): { start: Date; end: Date } {
   const [yearStr, monthStr] = getLocalWorkDate(date, timezone).split('-');
   const year = Number.parseInt(yearStr, 10);
   const month = Number.parseInt(monthStr, 10);
@@ -158,6 +147,7 @@ export class DispatchService {
     @InjectQueue(MORNING_BATCH_QUEUE_NAME)
     private readonly morningBatchQueue: Queue,
     @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly clockService?: ClockService,
   ) {
     this.timezone = this.configService?.get<string>('APP_TIMEZONE') ?? DISPATCH_TIMEZONE;
   }
@@ -252,7 +242,7 @@ export class DispatchService {
   /** Runs the deterministic 4-rule morning batch engine and stores `PROPOSED` suggestions (zero ticket mutations, zero push notifications). */
   async runMorningBatch(triggeredBy: string | null): Promise<AssignmentBatchDto> {
     const settings = await this.getMorningBatchSettings();
-    const now = new Date();
+    const now = this.clockService?.now() ?? new Date();
     const runDate = getLocalWorkDate(now, this.timezone);
     const { start: monthStart, end: monthEnd } = getLocalMonthWindowUtc(now, this.timezone);
 
@@ -292,7 +282,6 @@ export class DispatchService {
             status: users.status,
             isActive: users.isActive,
             assignedWarehouseId: users.assignedWarehouseId,
-            warehouseId: users.assignedWarehouseId,
             warehouseLat: warehouses.gpsLat,
             warehouseLng: warehouses.gpsLng,
           })
@@ -354,7 +343,7 @@ export class DispatchService {
           .filter((tech) => isEligibleTechnician(tech, { requireWarehouse: true }))
           .map((tech) => ({
             id: tech.id,
-            warehouseId: tech.warehouseId,
+            warehouseId: tech.assignedWarehouseId,
             warehouseLat: tech.warehouseLat,
             warehouseLng: tech.warehouseLng,
             activeTicketsCount: activeCounts.get(tech.id) ?? 0,
@@ -398,10 +387,8 @@ export class DispatchService {
   async listBatches(
     query: ListAssignmentBatchesQueryDto = {},
   ): Promise<{ items: AssignmentBatchDto[]; total: number }> {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
-    const safeLimit = Number.isFinite(limit) && limit >= 1 && limit <= 100 ? Math.floor(limit) : 20;
+    const safePage = Math.max(1, Math.floor(query.page ?? 1));
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
     const offset = (safePage - 1) * safeLimit;
 
     const conditions: SQL[] = [];
