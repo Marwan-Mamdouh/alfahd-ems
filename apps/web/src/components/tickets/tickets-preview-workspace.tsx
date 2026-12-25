@@ -2,15 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { Plus, Ticket } from "lucide-react";
-import { Role, TicketStatus, TicketType } from "@alfahd/types";
+import { CustomerStatus, Role, TicketStatus, TicketType } from "@alfahd/types";
 import { CustomerForm } from "@/components/customers/customer-form";
 import { PageHeader } from "@/components/shared/page-header/page-header";
 import { Button } from "@/components/ui/button";
 import type {
   AssignTicketDto,
   CancelTicketDto,
+  CreateCustomerDto,
   CreateTicketFormValues,
-  CustomerStubFormValues,
   CustomerStubRow,
   Remote,
   SubmitTicketRatingDto,
@@ -113,10 +113,12 @@ export function TicketsPreviewWorkspace() {
         if (filter.to && createdDateKey > filter.to) return false;
       }
       if (query) {
+        const customerName = ticket.customer?.name?.toLowerCase() ?? "";
+        const customerPhone = ticket.customer?.phone?.toLowerCase() ?? "";
         const matches =
           ticket.ticketNumber.toLowerCase().includes(query) ||
-          ticket.customer.name.toLowerCase().includes(query) ||
-          ticket.customer.phone.toLowerCase().includes(query) ||
+          customerName.includes(query) ||
+          customerPhone.includes(query) ||
           ticket.description.toLowerCase().includes(query);
         if (!matches) return false;
       }
@@ -173,7 +175,7 @@ export function TicketsPreviewWorkspace() {
     [tickets, selectedTicketId]
   );
 
-  const handleQuickCreateCustomer = async (values: CustomerStubFormValues) => {
+  const handleQuickCreateCustomer = async (values: CreateCustomerDto) => {
     const now = new Date().toISOString();
     const created: CustomerStubRow = {
       id: `cust-${Date.now()}`,
@@ -182,7 +184,8 @@ export function TicketsPreviewWorkspace() {
       address: values.address,
       gpsLat: values.gpsLat ?? null,
       gpsLng: values.gpsLng ?? null,
-      status: values.status,
+      // Simulated server default for isolated preview (POST /customers omits `status`).
+      status: CustomerStatus.ACTIVE,
       createdAt: now,
       updatedAt: now,
       openTicketsCount: 0,
@@ -206,7 +209,14 @@ export function TicketsPreviewWorkspace() {
       id: `tck-${Date.now()}`,
       ticketNumber: nextNum,
       customerId: customer.id,
-      customer,
+      customer: {
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+        address: customer.address,
+        gpsLat: customer.gpsLat,
+        gpsLng: customer.gpsLng,
+      },
       type: values.type,
       priority: values.priority,
       status: TicketStatus.PENDING,

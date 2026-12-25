@@ -90,6 +90,36 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       // tck-3 already has a rating; rate button is only shown on unrated COMPLETED tickets
       expect(screen.queryByTestId("ticket-rate-btn-tck-3")).toBeNull();
     });
+
+    it("renders tickets with customer: null safely using approved Arabic fallback", () => {
+      const ticketWithNullCustomer = {
+        ...PREVIEW_TICKETS[0],
+        id: "tck-null-customer",
+        customer: null,
+      };
+
+      render(
+        <TicketTable
+          data={{
+            kind: "ready",
+            value: {
+              items: [PREVIEW_TICKETS[1], ticketWithNullCustomer],
+              total: 2,
+              page: 1,
+              pageSize: 10,
+            },
+          }}
+        />
+      );
+
+      expect(screen.getByText("محمود عبد الرحمن سليمان")).toBeDefined();
+      expect(screen.getByText("اسم غير متاح")).toBeDefined();
+
+      cleanup();
+      render(<TicketDetail data={{ kind: "ready", value: ticketWithNullCustomer }} />);
+      expect(screen.getByTestId("ticket-detail-number").textContent).toBe("TCK-20261208-0001");
+      expect(screen.getByTestId("ticket-customer-missing").textContent).toBe("اسم غير متاح");
+    });
   });
 
   describe("TicketFilters", () => {
@@ -470,6 +500,41 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(screen.getByTestId("ticket-ip-lifecycle-badge").textContent).toContain(
         "تم ربط العميل عند الإغلاق"
       );
+    });
+
+    it("renders minimal TicketRouterSummary and TicketIpSummary without inventing missing metadata", () => {
+      const { rerender } = render(
+        <TicketIpExtensionCard
+          ticketType={TicketType.INSTALLATION}
+          ticketStatus={TicketStatus.IN_PROGRESS}
+          assignedRouter={{ id: "rtr-min", serialNumber: "SN-MIN-001" }}
+          assignedIp={{ id: "ip-min", address: "10.0.0.12" }}
+        />
+      );
+
+      expect(screen.getByText("SN-MIN-001")).toBeDefined();
+      expect(screen.queryByTestId("ticket-router-metadata")).toBeNull();
+      expect(screen.getByText("10.0.0.12")).toBeDefined();
+      expect(screen.queryByTestId("ticket-ip-badges")).toBeNull();
+      expect(screen.queryByTestId("status-badge-free")).toBeNull();
+      expect(screen.queryByTestId("status-badge-reserved")).toBeNull();
+      expect(screen.queryByTestId("status-badge-active")).toBeNull();
+      expect(screen.queryByTestId("status-badge-archived")).toBeNull();
+      expect(screen.getByTestId("ticket-ip-lifecycle-badge").textContent).toBe("مرتبط بالتذكرة");
+
+      // Explicit isArchived: false renders the active archive badge, distinct from undefined
+      rerender(
+        <TicketIpExtensionCard
+          ticketType={TicketType.INSTALLATION}
+          ticketStatus={TicketStatus.IN_PROGRESS}
+          assignedRouter={{ id: "rtr-min", serialNumber: "SN-MIN-001" }}
+          assignedIp={{ id: "ip-min", address: "10.0.0.12", isArchived: false }}
+        />
+      );
+
+      expect(screen.getByTestId("status-badge-active")).toBeDefined();
+      expect(screen.queryByTestId("status-badge-reserved")).toBeNull();
+      expect(screen.queryByTestId("status-badge-free")).toBeNull();
     });
 
     it("excludes ON_LEAVE and INACTIVE technicians and submits AssignTicketDto.reason in TicketAssignDialog", async () => {
@@ -1086,6 +1151,7 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       fireEvent.click(screen.getByTestId("ticket-quick-create-customer-btn"));
       expect(screen.getByTestId("customer-form-dialog")).toBeDefined();
       expect(screen.queryByText(/الرقم القومي/)).toBeNull();
+      expect(screen.queryByTestId("customer-status-select")).toBeNull();
 
       fireEvent.change(screen.getByTestId("customer-name-input"), {
         target: { value: "عميل سريع الاختبار" },

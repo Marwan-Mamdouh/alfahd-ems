@@ -69,10 +69,12 @@ export function TicketTable({
         header: "العميل",
         render: (row) => (
           <div className="min-w-[140px]">
-            <p className="font-medium text-foreground">{row.customer.name}</p>
-            <p className="font-mono text-xs text-muted-foreground" dir="ltr">
-              {row.customer.phone}
-            </p>
+            <p className="font-medium text-foreground">{row.customer?.name ?? "اسم غير متاح"}</p>
+            {row.customer?.phone && (
+              <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                {row.customer.phone}
+              </p>
+            )}
           </div>
         ),
       },

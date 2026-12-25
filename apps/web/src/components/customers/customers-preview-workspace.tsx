@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/page-header/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type {
+  CreateCustomerDto,
   CustomerStubFilter,
   CustomerStubFormValues,
   CustomerStubRow,
@@ -65,42 +66,46 @@ export function CustomersPreviewWorkspace() {
     [customers, selectedId]
   );
 
-  const handleSubmit = async (values: CustomerStubFormValues) => {
+  const handleCreate = async (values: CreateCustomerDto) => {
     const now = new Date().toISOString();
-    if (formState.mode === "create") {
-      setCustomers((prev) => [
-        {
-          id: `cust-${Date.now()}`,
-          name: values.name,
-          phone: values.phone,
-          address: values.address,
-          gpsLat: values.gpsLat ?? null,
-          gpsLng: values.gpsLng ?? null,
-          status: values.status,
-          createdAt: now,
-          updatedAt: now,
-          openTicketsCount: 0,
-        },
-        ...prev,
-      ]);
-    } else if (formState.target) {
-      setCustomers((prev) =>
-        prev.map((c) =>
-          c.id === formState.target!.id
-            ? {
-                ...c,
-                name: values.name,
-                phone: values.phone,
-                address: values.address,
-                gpsLat: values.gpsLat ?? null,
-                gpsLng: values.gpsLng ?? null,
-                status: values.status,
-                updatedAt: now,
-              }
-            : c
-        )
-      );
-    }
+    setCustomers((prev) => [
+      {
+        id: `cust-${Date.now()}`,
+        name: values.name,
+        phone: values.phone,
+        address: values.address,
+        gpsLat: values.gpsLat ?? null,
+        gpsLng: values.gpsLng ?? null,
+        // Simulated server default for isolated preview (POST /customers omits `status`).
+        status: CustomerStatus.ACTIVE,
+        createdAt: now,
+        updatedAt: now,
+        openTicketsCount: 0,
+      },
+      ...prev,
+    ]);
+    setFormState({ open: false, mode: "create", target: null });
+  };
+
+  const handleEdit = async (values: CustomerStubFormValues) => {
+    if (!formState.target) return;
+    const now = new Date().toISOString();
+    setCustomers((prev) =>
+      prev.map((c) =>
+        c.id === formState.target!.id
+          ? {
+              ...c,
+              name: values.name,
+              phone: values.phone,
+              address: values.address,
+              gpsLat: values.gpsLat ?? null,
+              gpsLng: values.gpsLng ?? null,
+              status: values.status,
+              updatedAt: now,
+            }
+          : c
+      )
+    );
     setFormState({ open: false, mode: "create", target: null });
   };
 
@@ -192,25 +197,35 @@ export function CustomersPreviewWorkspace() {
         </>
       )}
 
-      <CustomerForm
-        key={`${formState.mode}-${formState.target?.id ?? "new"}-${formState.open}`}
-        isOpen={formState.open}
-        mode={formState.mode}
-        initialValues={
-          formState.target
-            ? {
-                name: formState.target.name,
-                phone: formState.target.phone,
-                address: formState.target.address,
-                gpsLat: formState.target.gpsLat,
-                gpsLng: formState.target.gpsLng,
-                status: formState.target.status,
-              }
-            : undefined
-        }
-        onClose={() => setFormState({ open: false, mode: "create", target: null })}
-        onSubmit={handleSubmit}
-      />
+      {formState.mode === "create" ? (
+        <CustomerForm
+          key={`create-new-${formState.open}`}
+          isOpen={formState.open}
+          mode="create"
+          onClose={() => setFormState({ open: false, mode: "create", target: null })}
+          onSubmit={handleCreate}
+        />
+      ) : (
+        <CustomerForm
+          key={`edit-${formState.target?.id ?? "none"}-${formState.open}`}
+          isOpen={formState.open}
+          mode="edit"
+          initialValues={
+            formState.target
+              ? {
+                  name: formState.target.name,
+                  phone: formState.target.phone,
+                  address: formState.target.address,
+                  gpsLat: formState.target.gpsLat,
+                  gpsLng: formState.target.gpsLng,
+                  status: formState.target.status,
+                }
+              : undefined
+          }
+          onClose={() => setFormState({ open: false, mode: "create", target: null })}
+          onSubmit={handleEdit}
+        />
+      )}
     </div>
   );
 }

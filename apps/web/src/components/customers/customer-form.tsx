@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, Save, X } from "lucide-react";
-import { CustomerStatus } from "@alfahd/types";
+import { CustomerStatus, type CreateCustomerDto } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,18 +14,28 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { CustomerStubFormValues } from "@/phase3-proposal/contracts";
+import type { ActionState, CustomerStubFormValues } from "@/phase3-proposal/contracts";
 import { customerStatusLabel } from "./customer-status-badge";
 
-export interface CustomerFormProps {
+interface CustomerFormBaseProps {
   isOpen: boolean;
-  mode: "create" | "edit";
-  initialValues?: CustomerStubFormValues;
-  isSubmitting?: boolean;
-  errorMessage?: string | null;
+  action?: ActionState;
   onClose: () => void;
+}
+
+export interface CustomerCreateFormProps extends CustomerFormBaseProps {
+  mode: "create";
+  initialValues?: Partial<CreateCustomerDto>;
+  onSubmit: (values: CreateCustomerDto) => Promise<void>;
+}
+
+export interface CustomerEditFormProps extends CustomerFormBaseProps {
+  mode: "edit";
+  initialValues?: CustomerStubFormValues;
   onSubmit: (values: CustomerStubFormValues) => Promise<void>;
 }
+
+export type CustomerFormProps = CustomerCreateFormProps | CustomerEditFormProps;
 
 const CUSTOMER_STATUS_VALUES: readonly CustomerStatus[] = [
   CustomerStatus.ACTIVE,
@@ -73,15 +83,8 @@ export function validateCustomerStubForm(values: {
   return errors;
 }
 
-export function CustomerForm({
-  isOpen,
-  mode,
-  initialValues,
-  isSubmitting = false,
-  errorMessage = null,
-  onClose,
-  onSubmit,
-}: CustomerFormProps) {
+export function CustomerForm(props: CustomerFormProps) {
+  const { isOpen, mode, initialValues, action, onClose } = props;
   const [name, setName] = useState(initialValues?.name ?? "");
   const [phone, setPhone] = useState(initialValues?.phone ?? "");
   const [address, setAddress] = useState(initialValues?.address ?? "");
@@ -96,22 +99,23 @@ export function CustomerForm({
       : ""
   );
   const [status, setStatus] = useState<CustomerStatus>(
-    initialValues?.status ?? CustomerStatus.ACTIVE
+    mode === "edit" ? (initialValues?.status ?? CustomerStatus.ACTIVE) : CustomerStatus.ACTIVE
   );
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<"name" | "phone" | "address" | "gpsLat" | "gpsLng", string>>
   >({});
   const [localPending, setLocalPending] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   if (!isOpen) return null;
 
-  const busy = isSubmitting || localPending;
-  const activeError = errorMessage || localError;
+  const busy = Boolean(action?.pending) || localPending;
+  const activeError = action?.error || localError;
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || submittingRef.current) return;
 
     const errors = validateCustomerStubForm({
       name,
@@ -128,20 +132,30 @@ export function CustomerForm({
     const gpsLat = latText.trim() !== "" ? Number(latText.trim()) : null;
     const gpsLng = lngText.trim() !== "" ? Number(lngText.trim()) : null;
 
+    const basePayload: CreateCustomerDto = {
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      gpsLat,
+      gpsLng,
+    };
+
     try {
+      submittingRef.current = true;
       setLocalPending(true);
       setLocalError(null);
-      await onSubmit({
-        name: name.trim(),
-        phone: phone.trim(),
-        address: address.trim(),
-        gpsLat,
-        gpsLng,
-        status,
-      });
+      if (props.mode === "create") {
+        await props.onSubmit(basePayload);
+      } else {
+        await props.onSubmit({
+          ...basePayload,
+          status,
+        });
+      }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "تعذر حفظ بيانات العميل المبدئية.");
     } finally {
+      submittingRef.current = false;
       setLocalPending(false);
     }
   };
@@ -154,8 +168,9 @@ export function CustomerForm({
             {mode === "create" ? "إضافة عميل جديد (M3a Stub)" : "تعديل بيانات العميل (M3a Stub)"}
           </DialogTitle>
           <DialogDescription>
-            نطاق M3a المبدئي يقتصر على الاسم والهاتف والعنوان والإحداثيات والحالة فقط (بدون حقول M4
-            CRM).
+            {mode === "create"
+              ? "نطاق M3a المبدئي يقتصر على الاسم والهاتف والعنوان والإحداثيات فقط (بدون حقول M4 CRM)؛ يُنشأ العميل بالحالة الافتراضية ACTIVE من الخادم."
+              : "نطاق M3a المبدئي يقتصر على الاسم والهاتف والعنوان والإحداثيات والحالة فقط (بدون حقول M4 CRM)."}
           </DialogDescription>
         </DialogHeader>
 
@@ -192,7 +207,9 @@ export function CustomerForm({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div
+            className={mode === "edit" ? "grid grid-cols-1 gap-4 sm:grid-cols-2" : "space-y-1.5"}
+          >
             <div className="space-y-1.5">
               <Label htmlFor="customer-phone-input">رقم الهاتف *</Label>
               <Input
@@ -215,23 +232,25 @@ export function CustomerForm({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="customer-status-select">الحالة *</Label>
-              <select
-                id="customer-status-select"
-                value={status}
-                disabled={busy}
-                onChange={(e) => setStatus(e.target.value as CustomerStatus)}
-                className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-teal-500"
-                data-testid="customer-status-select"
-              >
-                {CUSTOMER_STATUS_VALUES.map((s) => (
-                  <option key={s} value={s}>
-                    {customerStatusLabel(s)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {mode === "edit" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="customer-status-select">الحالة *</Label>
+                <select
+                  id="customer-status-select"
+                  value={status}
+                  disabled={busy}
+                  onChange={(e) => setStatus(e.target.value as CustomerStatus)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-teal-500"
+                  data-testid="customer-status-select"
+                >
+                  {CUSTOMER_STATUS_VALUES.map((s) => (
+                    <option key={s} value={s}>
+                      {customerStatusLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

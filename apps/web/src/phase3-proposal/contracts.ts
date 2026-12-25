@@ -108,8 +108,8 @@ export interface TicketStatusHistoryItem extends Omit<
 export interface TicketIpSummary {
   id: string;
   address: string;
-  status: IpStatus;
-  isArchived: boolean;
+  status?: IpStatus;
+  isArchived?: boolean;
   notes?: string | null;
 }
 
@@ -117,8 +117,8 @@ export interface TicketIpSummary {
 export interface TicketRouterSummary {
   id: string;
   serialNumber: string;
-  productName: string;
-  status: RouterStatus;
+  productName?: string;
+  status?: RouterStatus;
 }
 
 /** Core ticket view model derived from frozen `TicketDto` for prop-driven UI. */
@@ -126,7 +126,7 @@ export interface TicketRow {
   id: string;
   ticketNumber: string;
   customerId: string;
-  customer: Pick<CustomerDto, "id" | "name" | "phone" | "address" | "gpsLat" | "gpsLng" | "status">;
+  customer: TicketDto["customer"];
   type: TicketType;
   priority: TicketPriority;
   status: TicketStatus;
