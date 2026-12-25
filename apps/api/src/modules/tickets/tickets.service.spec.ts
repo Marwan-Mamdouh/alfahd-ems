@@ -196,14 +196,17 @@ describe('TicketsService (PGLite)', () => {
       { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Tech 1' },
       CS_USER,
     );
-    await expect(service.start(t1.id, TECH_1)).rejects.toThrow(BadRequestException);
-    await expect(service.complete(t1.id, {}, TECH_1)).rejects.toThrow(BadRequestException);
+    await expect(service.start(t1.id, TECH_1)).rejects.toThrow(ForbiddenException);
+    await expect(service.complete(t1.id, {}, TECH_1)).rejects.toThrow(ForbiddenException);
     await expect(service.cancel(t1.id, { reason: '   ' }, CS_USER)).rejects.toThrow(
       BadRequestException,
     );
 
     await service.assign(t1.id, { technicianId: TECH_1.userId }, CS_USER);
+    await expect(service.complete(t1.id, {}, TECH_1)).rejects.toThrow(BadRequestException);
     await expect(service.findById(t1.id, TECH_2)).rejects.toThrow(ForbiddenException);
+    await expect(service.start(t1.id, TECH_2)).rejects.toThrow(ForbiddenException);
+    await expect(service.complete(t1.id, {}, TECH_2)).rejects.toThrow(ForbiddenException);
 
     const list = await service.findAll({ assignedTechnicianId: TECH_1.userId }, TECH_2);
     expect(list.total).toBe(0);

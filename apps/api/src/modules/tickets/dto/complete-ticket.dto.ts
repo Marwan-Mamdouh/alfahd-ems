@@ -5,7 +5,7 @@ import type { CompleteTicketDto as SharedCompleteTicketDto } from '@alfahd/types
 export class CompleteTicketDto implements SharedCompleteTicketDto {
   @ApiPropertyOptional({
     format: 'uuid',
-    description: 'Router UUID (required for INSTALLATION in A5)',
+    description: 'Router UUID (required for INSTALLATION completion)',
   })
   @IsOptional()
   @IsUUID()

@@ -24,7 +24,6 @@ import {
   tickets,
   ticketStatusHistory,
   users,
-  type Customer,
   type Ticket,
   type TicketPhoto,
   type TicketStatusHistory,
@@ -92,7 +91,7 @@ function toPhotoDto(row: TicketPhoto): TicketPhotoDto {
 function toTicketDto(
   row: Ticket,
   extras?: {
-    customer?: Customer | null;
+    customer?: TicketDto['customer'];
     statusHistory?: TicketStatusHistory[];
     photos?: TicketPhoto[];
   },
@@ -225,10 +224,13 @@ export class TicketsService {
 
     return toTicketDto(created, {
       customer: {
-        ...customer,
-        createdAt: new Date(customer.createdAt),
-        updatedAt: new Date(customer.updatedAt),
-      } as Customer,
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+        address: customer.address,
+        gpsLat: customer.gpsLat,
+        gpsLng: customer.gpsLng,
+      },
     });
   }
 
@@ -249,8 +251,15 @@ export class TicketsService {
       conditions.push(eq(tickets.assignedTechnicianId, assignedTechnicianId));
     }
     if (query.customerId) conditions.push(eq(tickets.customerId, query.customerId));
-    if (query.from) conditions.push(gte(tickets.createdAt, new Date(query.from)));
-    if (query.to) conditions.push(lte(tickets.createdAt, new Date(query.to)));
+    const fromDate = query.from ? new Date(query.from) : undefined;
+    const toDate = query.to
+      ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(query.to) ? `${query.to}T23:59:59.999Z` : query.to)
+      : undefined;
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new BadRequestException('"from" date must not be later than "to" date');
+    }
+    if (fromDate) conditions.push(gte(tickets.createdAt, fromDate));
+    if (toDate) conditions.push(lte(tickets.createdAt, toDate));
     if (query.search && query.search.trim().length > 0) {
       const escaped = query.search.trim().replace(/[\\%_]/g, '\\$&');
       const pattern = `%${escaped}%`;
@@ -309,11 +318,14 @@ export class TicketsService {
 
     return toTicketDto(ticket, {
       customer: customer
-        ? ({
-            ...customer,
-            createdAt: new Date(customer.createdAt),
-            updatedAt: new Date(customer.updatedAt),
-          } as Customer)
+        ? {
+            id: customer.id,
+            name: customer.name,
+            phone: customer.phone,
+            address: customer.address,
+            gpsLat: customer.gpsLat,
+            gpsLng: customer.gpsLng,
+          }
         : null,
       statusHistory,
       photos,
@@ -322,18 +334,6 @@ export class TicketsService {
 
   /** Assigns or reassigns a ticket (including resetting `IN_PROGRESS` to `ASSIGNED`), supersedes open suggestions, and enqueues push notifications. */
   async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketDto> {
-    const [targetUser] = await this.db
-      .select()
-      .from(users)
-      .where(eq(users.id, dto.technicianId))
-      .limit(1);
-    validateActiveTechnician(targetUser, dto.technicianId, 'assign tickets');
-    if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
-      throw new ConflictException(
-        `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
-      );
-    }
-
     const pushJobs: SendPushJobPayload[] = [];
 
     const updated = await this.db.transaction(async (tx) => {
@@ -344,6 +344,18 @@ export class TicketsService {
 
       if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
         throw new BadRequestException(`Cannot assign ticket in ${ticket.status} status`);
+      }
+
+      const [targetUser] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, dto.technicianId))
+        .limit(1);
+      validateActiveTechnician(targetUser, dto.technicianId, 'assign tickets');
+      if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
+        throw new ConflictException(
+          `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
+        );
       }
 
       if (ticket.assignedTechnicianId === dto.technicianId) {
@@ -446,15 +458,15 @@ export class TicketsService {
         throw new NotFoundException('Ticket not found');
       }
 
-      if (ticket.status !== 'ASSIGNED') {
-        throw new BadRequestException(`Cannot start ticket from ${ticket.status} status`);
-      }
-
       if (
         currentUser.role === Role.TECHNICIAN &&
         ticket.assignedTechnicianId !== currentUser.userId
       ) {
         throw new ForbiddenException('Only the assigned technician can start this ticket');
+      }
+
+      if (ticket.status !== 'ASSIGNED') {
+        throw new BadRequestException(`Cannot start ticket from ${ticket.status} status`);
       }
 
       const [result] = await tx
@@ -532,15 +544,15 @@ export class TicketsService {
         throw new NotFoundException('Ticket not found');
       }
 
-      if (ticket.status !== 'IN_PROGRESS') {
-        throw new BadRequestException(`Cannot complete ticket from ${ticket.status} status`);
-      }
-
       if (
         currentUser.role === Role.TECHNICIAN &&
         ticket.assignedTechnicianId !== currentUser.userId
       ) {
         throw new ForbiddenException('Only the assigned technician can complete this ticket');
+      }
+
+      if (ticket.status !== 'IN_PROGRESS') {
+        throw new BadRequestException(`Cannot complete ticket from ${ticket.status} status`);
       }
 
       if (ticket.type === 'INSTALLATION') {

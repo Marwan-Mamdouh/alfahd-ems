@@ -494,4 +494,56 @@ describe('Tickets (e2e, PGLite)', () => {
       'PHOTO_REQUIRED_FOR_INSTALLATION',
     );
   });
+
+  it('returns 403 before 400 for non-assigned technician and normalizes date-only to/from filters', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const tech2Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_2_ID);
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Ownership & date check' })
+      .expect(201);
+    const ticket = envelopeData<TicketDto>(createRes);
+
+    // Date-only same-day filter includes today's ticket; reversed range returns 400.
+    const today = new Date().toISOString().slice(0, 10);
+    const sameDayRes = await request(app.getHttpServer())
+      .get(`/tickets?from=${today}&to=${today}`)
+      .set(csHeader)
+      .expect(200);
+    expect(
+      envelopeData<{ items: TicketDto[]; total: number }>(sameDayRes).items.some(
+        (t) => t.id === ticket.id,
+      ),
+    ).toBe(true);
+
+    await request(app.getHttpServer())
+      .get('/tickets?from=2026-12-26&to=2026-12-25')
+      .set(csHeader)
+      .expect(400);
+
+    // Tech 2 calling /complete on Tech 1's ASSIGNED ticket -> 403 (not 400).
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech2Header)
+      .send({})
+      .expect(403);
+
+    // Tech 2 calling /start on Tech 1's IN_PROGRESS ticket -> 403 (not 400).
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech2Header)
+      .expect(403);
+  });
 });
