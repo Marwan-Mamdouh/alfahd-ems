@@ -14,7 +14,7 @@ Two facts make this guide different from the previous version.
 
 ## Prerequisites
 
-- Node.js >= 22.12, pnpm 12.6.0
+- Node.js >= 22.12, pnpm 12.30.1
 - Docker (local PostgreSQL + Redis)
 - A browser with DevTools (you will inspect cookies repeatedly)
 
