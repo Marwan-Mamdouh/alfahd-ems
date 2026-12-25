@@ -44,7 +44,7 @@ Exactly one backend change remains in scope: the cookie `Path` fix in T01.
 
 ## Technical Context
 
-**Language/Version**: TypeScript 5.x, Node.js >= 22.12, pnpm 12.30.1
+**Language/Version**: TypeScript 5.x, Node.js >= 24, pnpm 12.30.1
 
 **Primary Dependencies**: Next.js 16.3.4 (App Router), React 19.2.8, Zustand 5, Axios 1.x, TanStack Query 5 (installed but unused by these pages), Tailwind CSS 4, shadcn/ui + Base UI
 

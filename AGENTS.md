@@ -1,6 +1,6 @@
 # AGENTS.md
 
-pnpm monorepo (ESM, Node >=22.12). Active packages:
+pnpm monorepo (ESM, Node >=24). Active packages:
 
 - `apps/api` — `@alfahd/api`, NestJS 12 REST API, SWC build, Vitest.
 - `apps/web` — `fahd-dashboard`, Next.js 16 / React 19 App Router, Tailwind v4, Vitest.

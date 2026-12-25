@@ -10,7 +10,7 @@ Replace `bcryptjs` with the `argon2` npm package (argon2id, OWASP defaults) acro
 
 ## Technical Context
 
-**Language/Version**: TypeScript 5.x, Node.js ≥ 22.12 (ESM, `"type": "module"`)
+**Language/Version**: TypeScript 5.x, Node.js ≥ 24 (ESM, `"type": "module"`)
 
 **Primary Dependencies**:
 - Replace: `bcryptjs@^3.0.3` + `@types/bcryptjs@^3.0.0` (removed)

@@ -10,7 +10,7 @@ Build a swappable `EmailModule` behind an `EmailProvider` interface with a `send
 
 ## Technical Context
 
-**Language/Version**: TypeScript (ESM, `"type": "module"`), Node >= 22.12
+**Language/Version**: TypeScript (ESM, `"type": "module"`), Node >= 24
 
 **Primary Dependencies**: NestJS 12 (`@nestjs/common`, `@nestjs/config`), `@sendgrid/mail` v8.x (new), `zod` v4 (existing)
 
@@ -24,7 +24,7 @@ Build a swappable `EmailModule` behind an `EmailProvider` interface with a `send
 
 **Performance Goals**: SendGrid HTTP call timeout: 10 seconds max. No performance targets for throughput (email is fire-and-forget from the API's perspective).
 
-**Constraints**: ESM — all relative imports require `.js` extension. SWC build (`nest build -b swc`) skips type checking. The `@sendgrid/mail` package must be compatible with ESM/Node 22.
+**Constraints**: ESM — all relative imports require `.js` extension. SWC build (`nest build -b swc`) skips type checking. The `@sendgrid/mail` package must be compatible with ESM/Node 24.
 
 **Scale/Scope**: Low volume — password-reset and temporary-password emails only in M1. No bulk email use case.
 
