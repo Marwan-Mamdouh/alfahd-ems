@@ -1,8 +1,10 @@
-import 'dotenv/config';
 import { Logger } from '@nestjs/common';
 import { runDatabaseMigrations, shouldSkipAutoMigrations } from './run-migrations.js';
 
 async function main(): Promise<void> {
+  if (process.env.NODE_ENV !== 'production') {
+    await import('dotenv/config').catch(() => undefined);
+  }
   const logger = new Logger('DatabaseMigrationCLI');
   const force = process.argv.includes('--force');
   const connectionString = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;

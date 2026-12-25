@@ -39,7 +39,7 @@ import {
 } from './run-migrations.js';
 
 describe('shouldSkipAutoMigrations', () => {
-  it('skips when NODE_ENV=test unless forced', () => {
+  it('skips when NODE_ENV=test unless forced or RUN_MIGRATIONS_ON_BOOT=true', () => {
     expect(
       shouldSkipAutoMigrations({
         nodeEnv: 'test',
@@ -49,6 +49,13 @@ describe('shouldSkipAutoMigrations', () => {
       skip: true,
       reason: 'NODE_ENV=test',
     });
+    expect(
+      shouldSkipAutoMigrations({
+        nodeEnv: 'test',
+        runMigrationsOnBoot: 'true',
+        databaseUrl: 'postgres://u:p@remote.db:5432/db',
+      }),
+    ).toEqual({ skip: false });
     expect(
       shouldSkipAutoMigrations({
         nodeEnv: 'test',
@@ -82,6 +89,12 @@ describe('shouldSkipAutoMigrations', () => {
       shouldSkipAutoMigrations({
         nodeEnv: 'development',
         databaseUrl: 'postgres://user:pass@127.0.0.1:5432/alfahd_ems',
+      }).skip,
+    ).toBe(true);
+    expect(
+      shouldSkipAutoMigrations({
+        nodeEnv: 'development',
+        databaseUrl: 'postgresql://user:pass@[::1]:5432/alfahd_ems',
       }).skip,
     ).toBe(true);
     expect(
@@ -248,6 +261,20 @@ describe('runDatabaseMigrations', () => {
       DEFAULT_ADVISORY_LOCK_ID,
     ]);
     expect(mocks.clientRelease).toHaveBeenCalledTimes(1);
+    expect(mocks.poolEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes pool even when pool.connect() throws', async () => {
+    mocks.poolConnect.mockRejectedValueOnce(new Error('Connection refused'));
+
+    await expect(
+      runDatabaseMigrations('postgres://u:p@host:5432/db', {
+        migrationsFolder: '/app/drizzle',
+        logger: mockLogger,
+      }),
+    ).rejects.toThrow('Connection refused');
+
+    expect(mocks.clientRelease).not.toHaveBeenCalled();
     expect(mocks.poolEnd).toHaveBeenCalledTimes(1);
   });
 });
