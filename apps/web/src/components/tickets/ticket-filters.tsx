@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw, Search } from "lucide-react";
+import { RotateCcw, Search, X } from "lucide-react";
 import { TicketPriority, TicketStatus, TicketType } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { ticketPriorityLabel, ticketStatusLabel, ticketTypeLabel } from "./ticke
 export interface TicketFiltersProps {
   filter: TicketFilter;
   technicians?: readonly HistoricalPerson[];
+  customers?: readonly HistoricalPerson[];
   onFilterChange: (next: TicketFilter) => void;
   onReset?: () => void;
 }
@@ -46,10 +47,13 @@ export function isTicketDateRangeInvalid(from?: string, to?: string): boolean {
 export function TicketFilters({
   filter,
   technicians = [],
+  customers = [],
   onFilterChange,
   onReset,
 }: TicketFiltersProps) {
   const invalidDateRange = isTicketDateRangeInvalid(filter.from, filter.to);
+  const hasCustomerInOptions =
+    Boolean(filter.customerId) && customers.some((customer) => customer.id === filter.customerId);
 
   const hasActiveFilters = Boolean(
     filter.search ||
@@ -57,6 +61,7 @@ export function TicketFilters({
     filter.type ||
     filter.priority ||
     filter.assignedTechnicianId ||
+    filter.customerId ||
     filter.from ||
     filter.to
   );
@@ -162,6 +167,32 @@ export function TicketFilters({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+        {customers.length > 0 && (
+          <div className="space-y-1">
+            <label htmlFor="ticket-filter-customer" className="block text-xs text-muted-foreground">
+              العميل
+            </label>
+            <select
+              id="ticket-filter-customer"
+              aria-label="تصفية حسب العميل"
+              value={filter.customerId ?? ""}
+              onChange={(e) => updateField("customerId", e.target.value || undefined)}
+              className={`${SELECT_CLASS} w-full`}
+              data-testid="ticket-filter-customer"
+            >
+              <option value="">كل العملاء</option>
+              {filter.customerId && !hasCustomerInOptions && (
+                <option value={filter.customerId}>العميل المحدد ({filter.customerId})</option>
+              )}
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.name ?? "اسم غير متاح"}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="space-y-1">
           <label htmlFor="ticket-filter-from" className="block text-xs text-muted-foreground">
             من تاريخ
@@ -193,7 +224,7 @@ export function TicketFilters({
         </div>
 
         {hasActiveFilters && (
-          <div className="flex items-center justify-end sm:col-span-2">
+          <div className="flex items-center justify-end">
             <Button
               type="button"
               variant="ghost"
@@ -208,6 +239,29 @@ export function TicketFilters({
           </div>
         )}
       </div>
+
+      {customers.length === 0 && filter.customerId && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200"
+            data-testid="ticket-filter-customer-chip"
+          >
+            <span>تصفية العميل:</span>
+            <span dir="ltr" className="font-mono">
+              {filter.customerId}
+            </span>
+            <button
+              type="button"
+              onClick={() => updateField("customerId", undefined)}
+              aria-label="إزالة تصفية العميل"
+              className="rounded-full p-0.5 hover:bg-teal-200/60 dark:hover:bg-teal-900"
+              data-testid="ticket-filter-customer-clear"
+            >
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      )}
 
       {invalidDateRange && (
         <p
