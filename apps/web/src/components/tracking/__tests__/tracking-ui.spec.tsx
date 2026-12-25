@@ -16,6 +16,7 @@ import { TrackingTechnicianList } from "../tracking-technician-list";
 interface MockMarkerRecord {
   latLng: [number, number];
   options: Record<string, unknown>;
+  popupContent?: unknown;
   popupOptions?: Record<string, unknown>;
   handlers: Record<string, () => void>;
   bindPopup: ReturnType<typeof vi.fn>;
@@ -34,6 +35,7 @@ const leafletMocks = vi.hoisted(() => {
   const mapFitBounds = vi.fn();
   const mapSetView = vi.fn();
   const mapPanTo = vi.fn();
+  const mapClosePopup = vi.fn();
   const mapInvalidateSize = vi.fn();
   const layerClear = vi.fn();
   const layerAdd = vi.fn();
@@ -48,6 +50,7 @@ const leafletMocks = vi.hoisted(() => {
     fitBounds: mapFitBounds,
     setView: mapSetView,
     panTo: mapPanTo,
+    closePopup: mapClosePopup,
     invalidateSize: mapInvalidateSize,
     remove: mapRemove,
   }));
@@ -84,9 +87,11 @@ const leafletMocks = vi.hoisted(() => {
     const record: MockMarkerRecord = {
       latLng,
       options,
+      popupContent: undefined,
       popupOptions: undefined,
       handlers: {},
-      bindPopup: vi.fn((_content: unknown, popupOpts?: Record<string, unknown>) => {
+      bindPopup: vi.fn((content: unknown, popupOpts?: Record<string, unknown>) => {
+        record.popupContent = content;
         record.popupOptions = popupOpts;
         return handle;
       }),
@@ -95,7 +100,9 @@ const leafletMocks = vi.hoisted(() => {
         record.latLng = next;
       }),
       setIcon: vi.fn(),
-      setPopupContent: vi.fn(),
+      setPopupContent: vi.fn((content: unknown) => {
+        record.popupContent = content;
+      }),
       // Faithfully models Leaflet 1.9.4: Marker.remove() does NOT remove from LayerGroup.
       remove: vi.fn(),
       removeFrom: vi.fn((group: { removeLayer?: (layer: unknown) => void }) => {
@@ -138,6 +145,7 @@ const leafletMocks = vi.hoisted(() => {
     mapFitBounds,
     mapSetView,
     mapPanTo,
+    mapClosePopup,
     mapInvalidateSize,
     layerClear,
     layerAdd,
@@ -545,6 +553,158 @@ describe("Live Tracking UI Components (M3c Leaflet + OpenStreetMap #159)", () =>
     );
     expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(2);
     expect(leafletMocks.mapFitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes stale popup when selection clears to null and re-pans & re-opens popup on reselection", async () => {
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+
+    const tech1Marker = leafletMocks.markers[0];
+    expect(tech1Marker.openPopup).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapClosePopup).not.toHaveBeenCalled();
+
+    // Clear selection -> closes popup
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId={null}
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapClosePopup).toHaveBeenCalledTimes(1);
+
+    // Re-select tech-1 -> pans to tech-1 and re-opens popup
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).toHaveBeenLastCalledWith([30.0561, 31.3301]);
+    expect(tech1Marker.openPopup).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes popup on unlocated technician selection and re-pans + re-opens popup when returning to tech-1", async () => {
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+
+    const tech1Marker = leafletMocks.markers[0];
+    expect(tech1Marker.openPopup).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).not.toHaveBeenCalled();
+
+    // Switch from tech-1 -> tech-4 (no coords) -> closes stale popup without panning
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapClosePopup).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).not.toHaveBeenCalled();
+
+    // Return from tech-4 -> tech-1 -> re-pans and re-opens tech-1's popup
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    expect(leafletMocks.mapPanTo).toHaveBeenCalledTimes(1);
+    expect(leafletMocks.mapPanTo).toHaveBeenLastCalledWith([30.0561, 31.3301]);
+    expect(tech1Marker.openPopup).toHaveBeenCalledTimes(2);
+  });
+
+  it("formats null or invalid lastUpdatedAt in marker popup as 'لم يُسجّل تحديث'", async () => {
+    const tech4LocatedNoTimestamp = {
+      ...PREVIEW_TRACKING_MARKERS[3],
+      lat: 30.081,
+      lng: 31.321,
+      lastUpdatedAt: null,
+    };
+
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: [tech4LocatedNoTimestamp] }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+
+    const popupEl = leafletMocks.markers[0].popupContent as HTMLElement;
+    expect(popupEl.textContent).toContain("آخر تحديث: لم يُسجّل تحديث");
+
+    rerender(
+      <TrackingMapPanel
+        markers={{
+          kind: "ready",
+          value: [{ ...tech4LocatedNoTimestamp, lastUpdatedAt: "not-a-valid-date" }],
+        }}
+        selectedTechnicianId="tech-4"
+        onSelectTechnician={vi.fn()}
+      />
+    );
+    const updatedPopupEl = leafletMocks.markers[0].popupContent as HTMLElement;
+    expect(updatedPopupEl.textContent).toContain("آخر تحديث: لم يُسجّل تحديث");
+  });
+
+  it("renders permission-gated clickable ticket link inside marker popup", async () => {
+    const onSelectTicket = vi.fn();
+
+    const { rerender } = render(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        canViewTicket={true}
+        onSelectTechnician={vi.fn()}
+        onSelectTicket={onSelectTicket}
+      />
+    );
+    await waitFor(() => expect(leafletMocks.mapFactory).toHaveBeenCalledTimes(1));
+
+    const tech1PopupWithPermission = leafletMocks.markers[0].popupContent as HTMLElement;
+    const ticketBtn = tech1PopupWithPermission.querySelector<HTMLButtonElement>(
+      '[data-testid="tracking-popup-ticket-tech-1"]'
+    );
+    expect(ticketBtn).not.toBeNull();
+    if (!ticketBtn) throw new Error("Expected popup ticket button");
+    expect(ticketBtn.textContent).toContain("TCK-20261208-0001");
+
+    fireEvent.click(ticketBtn);
+    expect(onSelectTicket).toHaveBeenCalledTimes(1);
+    expect(onSelectTicket).toHaveBeenCalledWith("tck-1", "TCK-20261208-0001");
+
+    // Revoke permission -> popup renders plain text without clickable button
+    rerender(
+      <TrackingMapPanel
+        markers={{ kind: "ready", value: PREVIEW_TRACKING_MARKERS }}
+        selectedTechnicianId="tech-1"
+        canViewTicket={false}
+        onSelectTechnician={vi.fn()}
+        onSelectTicket={onSelectTicket}
+      />
+    );
+    const tech1PopupWithoutPermission = leafletMocks.markers[0].popupContent as HTMLElement;
+    expect(
+      tech1PopupWithoutPermission.querySelector('[data-testid="tracking-popup-ticket-tech-1"]')
+    ).toBeNull();
+    expect(tech1PopupWithoutPermission.textContent).toContain("التذكرة النشطة: TCK-20261208-0001");
   });
 
   it("aligns TrackingTechnicianList with LiveTechnicianLocationDto fields, filters, and permission-gated ticket links", () => {
