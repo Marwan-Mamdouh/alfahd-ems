@@ -29,17 +29,24 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
 import { routes } from '../common/constants/routes.constants.js';
-import { DeviceTokenResponseDto, RegisterDeviceTokenRequestDto } from './dto/index.js';
+import {
+  DeviceTokenResponseDto,
+  MAX_DEVICE_ID_LENGTH,
+  RegisterDeviceTokenRequestDto,
+  parseDeviceId,
+} from './dto/index.js';
 import { NotificationsService } from './notifications.service.js';
 
 @Injectable()
 class ParseDeviceIdPipe implements PipeTransform<string, string> {
   transform(value: string): string {
-    const trimmed = typeof value === 'string' ? value.trim() : '';
-    if (trimmed.length === 0 || trimmed.length > 128) {
-      throw new BadRequestException('deviceId must be between 1 and 128 non-whitespace characters');
+    const parsed = parseDeviceId(value);
+    if (!parsed) {
+      throw new BadRequestException(
+        `deviceId must be between 1 and ${MAX_DEVICE_ID_LENGTH} non-whitespace characters`,
+      );
     }
-    return trimmed;
+    return parsed;
   }
 }
 
@@ -69,6 +76,7 @@ export class NotificationsController {
   @ApiBadRequestResponse({ description: 'Invalid device token registration payload' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
   @ApiForbiddenResponse({ description: 'Insufficient role' })
+  @ApiNotFoundResponse({ description: 'Authenticated user not found' })
   registerDeviceToken(
     @CurrentUser() currentUser: JwtUser,
     @Body() dto: RegisterDeviceTokenRequestDto,

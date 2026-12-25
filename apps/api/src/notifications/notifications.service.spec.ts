@@ -1,9 +1,10 @@
+import { BadRequestException } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Queue } from 'bullmq';
 import { UnrecoverableError } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import type { Messaging } from 'firebase-admin/messaging';
-import { Role, type SendPushJobPayload } from '@alfahd/types';
+import { Role, type PushNotificationType, type SendPushJobPayload } from '@alfahd/types';
 import { createPgliteTestDb, type PgliteTestDb } from '../../test/helpers/pglite-db.js';
 import type { ClockService } from '../common/services/clock.service.js';
 import type { Db } from '../database/database.module.js';
@@ -328,7 +329,7 @@ describe('NotificationsService (PGLite + BullMQ/FCM boundary)', () => {
       expect(transientRow?.isActive).toBe(true);
     });
 
-    it('throws UnrecoverableError on malformed push job payloads', async () => {
+    it('throws UnrecoverableError on malformed, non-UUID, or unknown-type push job payloads', async () => {
       const service = new NotificationsService(
         harness.db as unknown as Db,
         clockMock as unknown as ClockService,
@@ -339,6 +340,103 @@ describe('NotificationsService (PGLite + BullMQ/FCM boundary)', () => {
       await expect(service.deliverPush({} as SendPushJobPayload)).rejects.toThrow(
         UnrecoverableError,
       );
+
+      await expect(
+        service.deliverPush({
+          type: 'BATCH_CONFIRMED',
+          recipientUserId: 'not-a-uuid',
+          title: 'Batch',
+          body: 'Confirmed',
+          data: { type: 'BATCH_CONFIRMED' },
+        }),
+      ).rejects.toThrow(UnrecoverableError);
+
+      await expect(
+        service.deliverPush({
+          type: 'UNKNOWN_TYPE' as PushNotificationType,
+          recipientUserId: TECH_ID,
+          title: 'Batch',
+          body: 'Confirmed',
+          data: { type: 'UNKNOWN_TYPE' },
+        }),
+      ).rejects.toThrow(UnrecoverableError);
+    });
+
+    it('rejects invalid job payloads on enqueuePush before queuing', async () => {
+      const service = new NotificationsService(
+        harness.db as unknown as Db,
+        clockMock as unknown as ClockService,
+        queueMock as unknown as Queue,
+        new NoopPushProvider(),
+      );
+
+      await expect(
+        service.enqueuePush([
+          {
+            type: 'BATCH_CONFIRMED',
+            recipientUserId: 'not-a-uuid',
+            title: 'Batch',
+            body: 'Confirmed',
+            data: { type: 'BATCH_CONFIRMED' },
+          },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+      expect(queueMock.addBulk).not.toHaveBeenCalled();
+    });
+
+    it('deactivates stale tokens from completed chunks immediately even if a later chunk fails', async () => {
+      await harness.db.insert(deviceTokens).values(
+        Array.from({ length: 505 }, (_, index) => ({
+          userId: TECH_ID,
+          deviceId: `dev-${index}`,
+          token: `tok-${index}`,
+          platform: 'ANDROID' as const,
+          isActive: true,
+        })),
+      );
+
+      let call = 0;
+      const sendEachForMulticast = vi.fn(async (message: { tokens: string[] }) => {
+        call += 1;
+        if (call === 1) {
+          const responses = message.tokens.map((tok, i) =>
+            i === 0
+              ? {
+                  success: false,
+                  error: {
+                    code: 'messaging/registration-token-not-registered',
+                    message: 'Not registered',
+                  },
+                }
+              : { success: true, messageId: `m-${tok}` },
+          );
+          return { responses, successCount: 499, failureCount: 1 };
+        }
+        throw new Error('FCM upstream temporarily unavailable');
+      });
+
+      const service = new NotificationsService(
+        harness.db as unknown as Db,
+        clockMock as unknown as ClockService,
+        queueMock as unknown as Queue,
+        new FcmPushProvider({ sendEachForMulticast } as unknown as Messaging),
+      );
+
+      await expect(
+        service.deliverPush({
+          type: 'URGENT_ASSIGNED',
+          recipientUserId: TECH_ID,
+          title: 'Urgent',
+          body: 'Test',
+          data: { type: 'URGENT_ASSIGNED', deepLink: 'alfahd://tickets/1' },
+        }),
+      ).rejects.toThrow('FCM upstream temporarily unavailable');
+
+      const [staleRow] = await harness.db
+        .select()
+        .from(deviceTokens)
+        .where(eq(deviceTokens.token, 'tok-0'));
+      expect(staleRow?.isActive).toBe(false);
     });
   });
 });

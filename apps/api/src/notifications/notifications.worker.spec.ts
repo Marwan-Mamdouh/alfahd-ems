@@ -50,11 +50,14 @@ describe('NotificationsWorker', () => {
     });
   });
 
-  it('throws UnrecoverableError when job.data is missing or invalid', async () => {
+  it('propagates UnrecoverableError when job.data is missing or invalid', async () => {
+    notificationsService.deliverPush.mockRejectedValueOnce(
+      new UnrecoverableError('Invalid push notification job payload'),
+    );
     const job = { id: 'job-2' } as unknown as Job<SendPushJobPayload>;
 
     await expect(worker.process(job)).rejects.toThrow(UnrecoverableError);
-    expect(notificationsService.deliverPush).not.toHaveBeenCalled();
+    expect(notificationsService.deliverPush).toHaveBeenCalledWith(undefined);
   });
 
   it('onApplicationShutdown resolves safely when _worker was never initialized', async () => {
