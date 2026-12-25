@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   drizzle: vi.fn(),
   poolConnect: vi.fn(),
   poolEnd: vi.fn(),
+  poolOn: vi.fn(),
   clientQuery: vi.fn(),
   clientRelease: vi.fn(),
 }));
@@ -28,6 +29,7 @@ vi.mock('pg', () => ({
     return {
       connect: mocks.poolConnect,
       end: mocks.poolEnd,
+      on: mocks.poolOn,
     };
   }),
 }));
@@ -157,6 +159,11 @@ describe('runDatabaseMigrations', () => {
     });
 
     mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('to_regclass')) {
+        return Promise.resolve({
+          rows: [{ table_name: trackedCount > 0 ? '"drizzle"."__drizzle_migrations"' : null }],
+        });
+      }
       if (sqlText.includes('COUNT(*)')) {
         return Promise.resolve({ rows: [{ count: String(trackedCount) }] });
       }
@@ -169,6 +176,8 @@ describe('runDatabaseMigrations', () => {
     });
 
     expect(result).toEqual({ appliedCount: 7, totalTrackedCount: 7 });
+    expect(mocks.poolOn).toHaveBeenCalledWith('error', expect.any(Function));
+    expect(mocks.clientQuery).toHaveBeenCalledWith("SET lock_timeout = '30s'");
     expect(mocks.migrate).toHaveBeenCalledWith(
       { __mockDb: true },
       {
@@ -195,6 +204,9 @@ describe('runDatabaseMigrations', () => {
     });
 
     mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('to_regclass')) {
+        return Promise.resolve({ rows: [{ table_name: '"custom_schema"."custom_migrations"' }] });
+      }
       if (sqlText.includes('COUNT(*)')) {
         return Promise.resolve({ rows: [{ count: String(trackedCount) }] });
       }
@@ -224,6 +236,9 @@ describe('runDatabaseMigrations', () => {
 
   it('reports zero applied when database is already up to date', async () => {
     mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('to_regclass')) {
+        return Promise.resolve({ rows: [{ table_name: '"drizzle"."__drizzle_migrations"' }] });
+      }
       if (sqlText.includes('COUNT(*)')) {
         return Promise.resolve({ rows: [{ count: '7' }] });
       }
@@ -244,6 +259,9 @@ describe('runDatabaseMigrations', () => {
   it('always releases advisory lock, client, and pool even when migrate throws', async () => {
     mocks.migrate.mockRejectedValue(new Error('Migration SQL syntax failure'));
     mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('to_regclass')) {
+        return Promise.resolve({ rows: [{ table_name: '"drizzle"."__drizzle_migrations"' }] });
+      }
       if (sqlText.includes('COUNT(*)')) {
         return Promise.resolve({ rows: [{ count: '4' }] });
       }
@@ -260,7 +278,7 @@ describe('runDatabaseMigrations', () => {
     expect(mocks.clientQuery).toHaveBeenCalledWith('SELECT pg_advisory_unlock($1)', [
       DEFAULT_ADVISORY_LOCK_ID,
     ]);
-    expect(mocks.clientRelease).toHaveBeenCalledTimes(1);
+    expect(mocks.clientRelease).toHaveBeenCalledWith(true);
     expect(mocks.poolEnd).toHaveBeenCalledTimes(1);
   });
 

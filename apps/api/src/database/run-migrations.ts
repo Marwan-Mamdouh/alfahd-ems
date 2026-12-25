@@ -1,13 +1,16 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Logger } from '@nestjs/common';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool, type PoolClient } from 'pg';
 
 export const DEFAULT_ADVISORY_LOCK_ID = 849201731;
+export const DEFAULT_LOCK_TIMEOUT = '30s';
 const DEFAULT_MIGRATIONS_SCHEMA = 'drizzle';
 const DEFAULT_MIGRATIONS_TABLE = '__drizzle_migrations';
+const DEFAULT_MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
 const LOCAL_DB_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 export interface RunMigrationsOptions {
@@ -15,6 +18,7 @@ export interface RunMigrationsOptions {
   migrationsSchema?: string;
   migrationsTable?: string;
   advisoryLockId?: number;
+  lockTimeout?: string;
   logger?: Pick<Logger, 'log' | 'warn' | 'error'>;
 }
 
@@ -25,7 +29,7 @@ export interface RunMigrationsResult {
 
 export interface ShouldSkipMigrationOptions {
   nodeEnv?: string;
-  runMigrationsOnBoot?: string;
+  runMigrationsOnBoot?: 'true' | 'false';
   databaseUrl?: string;
   force?: boolean;
 }
@@ -37,6 +41,10 @@ export interface ShouldSkipMigrationResult {
 
 function quoteIdentifier(identifier: string): string {
   return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+function formatQualifiedTable(migrationsSchema: string, migrationsTable: string): string {
+  return `${quoteIdentifier(migrationsSchema)}.${quoteIdentifier(migrationsTable)}`;
 }
 
 function extractDatabaseHost(databaseUrl: string): string | null {
@@ -80,34 +88,20 @@ export function shouldSkipAutoMigrations(
   return { skip: false };
 }
 
-async function ensureMigrationsTable(
-  client: PoolClient,
-  migrationsSchema: string,
-  migrationsTable: string,
-): Promise<void> {
-  const quotedSchema = quoteIdentifier(migrationsSchema);
-  const quotedTable = quoteIdentifier(migrationsTable);
-
-  await client.query(`CREATE SCHEMA IF NOT EXISTS ${quotedSchema}`);
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS ${quotedSchema}.${quotedTable} (
-      id SERIAL PRIMARY KEY,
-      hash text NOT NULL,
-      created_at bigint
-    )
-  `);
-}
-
 async function getTrackedMigrationsCount(
   client: PoolClient,
-  migrationsSchema: string,
-  migrationsTable: string,
+  qualifiedTable: string,
 ): Promise<number> {
-  const quotedSchema = quoteIdentifier(migrationsSchema);
-  const quotedTable = quoteIdentifier(migrationsTable);
+  const regResult = await client.query<{ table_name: string | null }>(
+    'SELECT to_regclass($1) AS table_name',
+    [qualifiedTable],
+  );
+  if (!regResult.rows[0]?.table_name) {
+    return 0;
+  }
 
   const result = await client.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM ${quotedSchema}.${quotedTable}`,
+    `SELECT COUNT(*)::text AS count FROM ${qualifiedTable}`,
   );
   return Number(result.rows[0]?.count ?? '0');
 }
@@ -117,10 +111,12 @@ export async function runDatabaseMigrations(
   options: RunMigrationsOptions = {},
 ): Promise<RunMigrationsResult> {
   const logger = options.logger ?? new Logger('DatabaseMigrator');
-  const migrationsFolder = options.migrationsFolder ?? path.resolve(process.cwd(), 'drizzle');
+  const migrationsFolder = options.migrationsFolder ?? DEFAULT_MIGRATIONS_FOLDER;
   const migrationsSchema = options.migrationsSchema ?? DEFAULT_MIGRATIONS_SCHEMA;
   const migrationsTable = options.migrationsTable ?? DEFAULT_MIGRATIONS_TABLE;
   const advisoryLockId = options.advisoryLockId ?? DEFAULT_ADVISORY_LOCK_ID;
+  const lockTimeout = options.lockTimeout ?? DEFAULT_LOCK_TIMEOUT;
+  const qualifiedTable = formatQualifiedTable(migrationsSchema, migrationsTable);
   const journalPath = path.join(migrationsFolder, 'meta', '_journal.json');
 
   if (!fs.existsSync(journalPath)) {
@@ -128,20 +124,21 @@ export async function runDatabaseMigrations(
   }
 
   const pool = new Pool({ connectionString, max: 1 });
+  pool.on('error', (poolError) => {
+    logger.error(`Unexpected migration pool error: ${poolError.message}`);
+  });
+
   let client: PoolClient | undefined;
   let lockAcquired = false;
+  let destroyClient = false;
 
   try {
     client = await pool.connect();
+    await client.query(`SET lock_timeout = '${lockTimeout.replace(/'/g, "''")}'`);
     await client.query('SELECT pg_advisory_lock($1)', [advisoryLockId]);
     lockAcquired = true;
 
-    await ensureMigrationsTable(client, migrationsSchema, migrationsTable);
-    const countBeforeMigrate = await getTrackedMigrationsCount(
-      client,
-      migrationsSchema,
-      migrationsTable,
-    );
+    const countBeforeMigrate = await getTrackedMigrationsCount(client, qualifiedTable);
 
     await migrate(drizzle(client), {
       migrationsFolder,
@@ -149,11 +146,7 @@ export async function runDatabaseMigrations(
       migrationsTable,
     });
 
-    const countAfterMigrate = await getTrackedMigrationsCount(
-      client,
-      migrationsSchema,
-      migrationsTable,
-    );
+    const countAfterMigrate = await getTrackedMigrationsCount(client, qualifiedTable);
     const appliedCount = Math.max(0, countAfterMigrate - countBeforeMigrate);
 
     if (appliedCount > 0) {
@@ -168,6 +161,9 @@ export async function runDatabaseMigrations(
       appliedCount,
       totalTrackedCount: countAfterMigrate,
     };
+  } catch (error) {
+    destroyClient = true;
+    throw error;
   } finally {
     if (lockAcquired && client) {
       try {
@@ -176,7 +172,9 @@ export async function runDatabaseMigrations(
         logger.warn(`Failed to release migration advisory lock: ${String(unlockError)}`);
       }
     }
-    client?.release();
+    if (client) {
+      client.release(destroyClient ? true : undefined);
+    }
     await pool.end();
   }
 }

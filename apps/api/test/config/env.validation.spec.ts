@@ -182,4 +182,25 @@ describe('envSchema validation', () => {
     expect(result.NODE_ENV).toBe('production');
     expect(result.CLOUDINARY_CLOUD_NAME).toBe('alfahd');
   });
+
+  it('validates MIGRATION_DATABASE_URL, RUN_MIGRATIONS_ON_BOOT, and DRIZZLE_MIGRATIONS_FOLDER', () => {
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MIGRATION_DATABASE_URL: 'postgresql://owner:pass@db.example.com:5432/db',
+        RUN_MIGRATIONS_ON_BOOT: 'false',
+        DRIZZLE_MIGRATIONS_FOLDER: '/app/drizzle',
+      }).success,
+    ).toBe(true);
+
+    expect(envSchema.safeParse({ ...validEnv, MIGRATION_DATABASE_URL: '' }).success).toBe(false);
+    expect(envSchema.safeParse({ ...validEnv, MIGRATION_DATABASE_URL: 'not-a-url' }).success).toBe(
+      false,
+    );
+    expect(envSchema.safeParse({ ...validEnv, RUN_MIGRATIONS_ON_BOOT: 'False' }).success).toBe(
+      false,
+    );
+    expect(envSchema.safeParse({ ...validEnv, RUN_MIGRATIONS_ON_BOOT: '0' }).success).toBe(false);
+    expect(envSchema.safeParse({ ...validEnv, DRIZZLE_MIGRATIONS_FOLDER: '' }).success).toBe(false);
+  });
 });
