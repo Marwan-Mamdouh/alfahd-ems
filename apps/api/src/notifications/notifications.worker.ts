@@ -1,6 +1,6 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, OnApplicationShutdown } from '@nestjs/common';
-import { Job, UnrecoverableError } from 'bullmq';
+import { Job } from 'bullmq';
 import type { SendPushJobPayload } from '@alfahd/types';
 import { closeWorkerSafely } from '../jobs/worker-providers.js';
 import { NotificationsService } from './notifications.service.js';
@@ -18,11 +18,6 @@ export class NotificationsWorker extends WorkerHost implements OnApplicationShut
   }
 
   async process(job: Job<SendPushJobPayload>): Promise<PushDeliverySummary> {
-    const data = job?.data;
-    if (!data || typeof data.recipientUserId !== 'string' || !data.recipientUserId.trim()) {
-      throw new UnrecoverableError('Invalid push notification job payload');
-    }
-
-    return this.notificationsService.deliverPush(data);
+    return this.notificationsService.deliverPush(job?.data);
   }
 }

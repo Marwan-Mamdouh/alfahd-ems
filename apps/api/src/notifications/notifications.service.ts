@@ -1,12 +1,14 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { UnrecoverableError, type Queue } from 'bullmq';
+import { isUUID } from 'class-validator';
 import { and, eq, inArray } from 'drizzle-orm';
-import type {
-  DeviceTokenDto,
-  PushNotificationType,
-  RegisterDeviceTokenDto,
-  SendPushJobPayload,
+import {
+  PUSH_NOTIFICATION_TYPES,
+  type DeviceTokenDto,
+  type PushNotificationType,
+  type RegisterDeviceTokenDto,
+  type SendPushJobPayload,
 } from '@alfahd/types';
 import { ClockService } from '../common/services/clock.service.js';
 import { DRIZZLE, type Db, type DbOrTx } from '../database/database.module.js';
@@ -40,6 +42,24 @@ function toDeviceTokenDto(row: DeviceToken): DeviceTokenDto {
 function isForeignKeyViolation(error: unknown): boolean {
   const wrapped = error as { code?: string; cause?: { code?: string } };
   return (wrapped.cause ?? wrapped)?.code === '23503';
+}
+
+const VALID_PUSH_TYPES = new Set<string>(PUSH_NOTIFICATION_TYPES);
+
+function isValidPushJobPayload(
+  payload: SendPushJobPayload | undefined,
+): payload is SendPushJobPayload {
+  return Boolean(
+    payload &&
+    typeof payload.recipientUserId === 'string' &&
+    isUUID(payload.recipientUserId) &&
+    typeof payload.type === 'string' &&
+    VALID_PUSH_TYPES.has(payload.type) &&
+    typeof payload.title === 'string' &&
+    payload.title.trim().length > 0 &&
+    typeof payload.body === 'string' &&
+    payload.body.trim().length > 0,
+  );
 }
 
 function normalizePushData(
@@ -140,27 +160,25 @@ export class NotificationsService {
       return;
     }
 
-    await this.notificationsQueue.addBulk(
-      jobs.map((job) => ({
+    const bulkJobs = jobs.map((job) => {
+      if (!isValidPushJobPayload(job)) {
+        throw new BadRequestException('Invalid push notification job payload');
+      }
+      return {
         name: job.type,
         data: {
           ...job,
           data: normalizePushData(job.data, job.type),
         },
         opts: notificationJobRetentionOptions,
-      })),
-    );
+      };
+    });
+
+    await this.notificationsQueue.addBulk(bulkJobs);
   }
 
   async deliverPush(payload: SendPushJobPayload): Promise<PushDeliverySummary> {
-    if (
-      !payload ||
-      typeof payload.recipientUserId !== 'string' ||
-      !payload.recipientUserId.trim() ||
-      typeof payload.type !== 'string' ||
-      typeof payload.title !== 'string' ||
-      typeof payload.body !== 'string'
-    ) {
+    if (!isValidPushJobPayload(payload)) {
       throw new UnrecoverableError('Invalid push notification job payload');
     }
 
@@ -187,7 +205,7 @@ export class NotificationsService {
 
     let successCount = 0;
     let failureCount = 0;
-    const staleTokens = new Set<string>();
+    let deactivatedCount = 0;
 
     for (const batch of batches) {
       const result = await this.pushProvider.sendMulticast({
@@ -198,19 +216,13 @@ export class NotificationsService {
       });
       successCount += result.successCount;
       failureCount += result.failureCount;
-      for (const token of result.invalidTokens) {
-        staleTokens.add(token);
-      }
-    }
 
-    let deactivatedCount = 0;
-    if (staleTokens.size > 0) {
-      const now = this.clockService.now();
-      for (const staleBatch of chunkArray([...staleTokens], FCM_MAX_BATCH_SIZE)) {
+      if (result.invalidTokens.length > 0) {
+        const uniqueInvalid = [...new Set(result.invalidTokens)];
         const deactivated = await this.db
           .update(deviceTokens)
-          .set({ isActive: false, updatedAt: now })
-          .where(and(inArray(deviceTokens.token, staleBatch), eq(deviceTokens.isActive, true)))
+          .set({ isActive: false, updatedAt: this.clockService.now() })
+          .where(and(inArray(deviceTokens.token, uniqueInvalid), eq(deviceTokens.isActive, true)))
           .returning({ id: deviceTokens.id });
         deactivatedCount += deactivated.length;
       }
