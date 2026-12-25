@@ -1,7 +1,7 @@
 # =============================================================
 # Stage 1: Base runtime with pnpm enabled
 # =============================================================
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable && corepack prepare pnpm@12.30.1 --activate
@@ -39,7 +39,7 @@ RUN pnpm --filter @alfahd/api deploy --prod /app/pruned
 # =============================================================
 # Stage 3: Lean Production Runner Image
 # =============================================================
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 # Install dumb-init for proper PID 1 signal forwarding and libc6-compat for native addons

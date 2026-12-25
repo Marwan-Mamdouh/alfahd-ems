@@ -20,7 +20,7 @@ Establish the core monorepo setup, NestJS backend, Drizzle ORM PostgreSQL integr
   the iteration process.
 -->
 
-**Language/Version**: Node >= 22.12, TypeScript 5 (ESM)
+**Language/Version**: Node >= 24, TypeScript 5 (ESM)
 
 **Primary Dependencies**: NestJS 12, Drizzle ORM (`drizzle-orm` + `pg`), BullMQ, ioredis, @nestjs/passport, @nestjs/jwt, SendGrid
 

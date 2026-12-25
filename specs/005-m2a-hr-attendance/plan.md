@@ -17,7 +17,7 @@ Implement Milestone M2a as locked by `PLAN.md`:
 
 ## Technical Context
 
-**Language/Version**: Node.js ≥ 22.12 LTS, TypeScript 5.x, ESM (`"type": "module"`).  
+**Language/Version**: Node.js ≥ 24 LTS, TypeScript 5.x, ESM (`"type": "module"`).  
 **Framework**: NestJS 12 (SWC compiler).  
 **Database**: PostgreSQL 16 via Drizzle ORM + drizzle-kit migrations.  
 **Storage**: Cloudinary SDK (stores `public_id` in `profile_photo_key`, generates responsive URLs).  

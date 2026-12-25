@@ -3,7 +3,7 @@
 This guide outlines how to validate the M1 Foundation infrastructure and backend logic.
 
 ## Prerequisites
-- Node.js >= 22.12
+- Node.js >= 24
 - pnpm >= 12.30.1
 - Local Docker instances running (PostgreSQL 16, Redis 7-alpine)
 - Valid `.env` file configured in `apps/api/` with Database URL, Redis URL, and SendGrid API Key.

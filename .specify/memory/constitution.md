@@ -1,8 +1,7 @@
 <!-- SYNC IMPACT REPORT
-Version change: 2.2.0 → 2.3.0 (MINOR — telemetry retention exception + Phase 3 provisional blockers unblocked)
+Version change: 2.3.0 → 2.3.1 (PATCH — align runtime constraint with Node >= 24)
 Modified sections:
-  - Core Principles → IV. Soft-Delete Everywhere, No Exceptions (narrow exception for append-only telemetry retention)
-  - Pre-Phase Blockers → OI-05, OI-10, OI-12 marked PROVISIONAL (UNBLOCKED) with locked provisional defaults
+  - Technology Stack Constraints → Backend: Runtime Node >= 22.12 → Node >= 24
 Added sections: (none)
 Removed sections: (none)
 Follow-up TODOs: (none)
@@ -72,7 +71,7 @@ for any other reason, but a dedicated migration PR is not required.
 
 **Backend**
 
-- Runtime: Node >= 22.12, ESM (`"type": "module"`)
+- Runtime: Node >= 24, ESM (`"type": "module"`)
 - Framework: NestJS 12, SWC compiler (`nest build -b swc`, `nest start --watch -b swc`)
 - ORM: Drizzle ORM + `pg` driver, PostgreSQL 16
 - Validation: `class-validator` + `class-transformer`; env validation via Zod + `@nestjs/config`
@@ -149,4 +148,4 @@ milestone-closing PR without client sign-off on that milestone's acceptance crit
 **No over-engineering rule:** When a decision is not covered by the SoW, SRS, `PLAN.md`, or this
 constitution, ask before assuming. Default to the simplest approach that satisfies the spec.
 
-**Version**: 2.3.0 | **Ratified**: 2026-09-26 | **Last Amended**: 2026-12-12
+**Version**: 2.3.1 | **Ratified**: 2026-09-26 | **Last Amended**: 2026-12-25
