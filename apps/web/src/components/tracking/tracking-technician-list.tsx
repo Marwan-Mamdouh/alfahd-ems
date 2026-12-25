@@ -1,16 +1,16 @@
 "use client";
 
-import { Clock, ExternalLink, MapPinOff, Search } from "lucide-react";
+import { Clock, MapPinOff, Search } from "lucide-react";
 import { EmployeeAvatar } from "@/components/employees/employee-table";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/states";
-import { formatTicketDate } from "@/components/tickets/ticket-badges";
 import { Input } from "@/components/ui/input";
 import type {
   LiveTechnicianLocationViewModel,
   Remote,
   TrackingFilter,
 } from "@/phase3-proposal/contracts";
-import { hasValidCoordinates } from "./leaflet-constants";
+import { TrackingActiveTicket } from "./tracking-active-ticket";
+import { formatTrackingTimestamp, hasValidCoordinates } from "./tracking-helpers";
 import {
   TrackingAttendanceBadge,
   TrackingConnectionBadge,
@@ -113,7 +113,6 @@ export function TrackingTechnicianList({
             {data.value.map((item) => {
               const isSelected = item.technicianId === selectedTechnicianId;
               const hasCoords = hasValidCoordinates(item.lat, item.lng);
-              const hasActiveTicket = Boolean(item.activeTicketId && item.activeTicketNumber);
 
               return (
                 <li
@@ -145,11 +144,7 @@ export function TrackingTechnicianList({
                             data-testid={`tracking-timestamp-${item.technicianId}`}
                           >
                             <Clock className="size-3" aria-hidden="true" />
-                            <span>
-                              {item.lastUpdatedAt
-                                ? formatTicketDate(item.lastUpdatedAt)
-                                : "لم يُسجّل تحديث"}
-                            </span>
+                            <span>{formatTrackingTimestamp(item.lastUpdatedAt)}</span>
                           </p>
                         </div>
                       </div>
@@ -163,42 +158,21 @@ export function TrackingTechnicianList({
                   </button>
 
                   <div className="border-t border-border/60 px-3 py-2 text-[11px]">
-                    {hasActiveTicket && item.activeTicketId && item.activeTicketNumber ? (
-                      canViewTicket && onSelectTicket ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSelectTicket(item.activeTicketId!, item.activeTicketNumber!)
-                          }
-                          className="inline-flex items-center gap-1 font-medium text-teal-700 hover:underline dark:text-teal-400"
-                          data-testid={`tracking-active-ticket-${item.technicianId}`}
-                        >
-                          <span>تذكرة نشطة:</span>
-                          <span dir="ltr" className="font-mono font-semibold">
-                            {item.activeTicketNumber}
-                          </span>
-                          <ExternalLink className="size-3" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <span
-                          className="text-indigo-700 dark:text-indigo-300"
-                          data-testid={`tracking-active-ticket-readonly-${item.technicianId}`}
-                        >
-                          تذكرة نشطة:{" "}
-                          <span dir="ltr" className="font-mono font-semibold">
-                            {item.activeTicketNumber}
-                          </span>
-                        </span>
-                      )
-                    ) : (
-                      <span
-                        className="inline-flex items-center gap-1 text-muted-foreground"
-                        data-testid={`tracking-no-ticket-${item.technicianId}`}
-                      >
-                        {!hasCoords && <MapPinOff className="size-3" aria-hidden="true" />}
-                        <span>لا توجد تذكرة نشطة</span>
-                      </span>
-                    )}
+                    <TrackingActiveTicket
+                      ticketId={item.activeTicketId}
+                      ticketNumber={item.activeTicketNumber}
+                      canViewTicket={canViewTicket}
+                      onSelectTicket={onSelectTicket}
+                      prefix="تذكرة نشطة:"
+                      emptyLabel="لا توجد تذكرة نشطة"
+                      linkTestId={`tracking-active-ticket-${item.technicianId}`}
+                      readonlyTestId={`tracking-active-ticket-readonly-${item.technicianId}`}
+                      emptyTestId={`tracking-no-ticket-${item.technicianId}`}
+                      leadingEmptyIcon={
+                        !hasCoords ? <MapPinOff className="size-3" aria-hidden="true" /> : undefined
+                      }
+                      size="sm"
+                    />
                   </div>
                 </li>
               );
