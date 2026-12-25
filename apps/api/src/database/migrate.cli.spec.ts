@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nestjs/common';
-import { parseMigrationCliEnv, runMigrationCli } from './migrate.cli.js';
+import { parseMigrationCliEnv, runMigrationCli, runMigrationCliMain } from './migrate.cli.js';
 
 describe('migrate.cli', () => {
   const mockLogger: Pick<Logger, 'log' | 'warn' | 'error'> = {
@@ -110,5 +110,52 @@ describe('migrate.cli', () => {
       }),
     ).rejects.toThrow('MIGRATION_DATABASE_URL or DATABASE_URL');
     expect(runMigrations).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid NODE_ENV before calling runMigrations and accepts custom env with NODE_ENV=development', async () => {
+    const runMigrations = vi.fn().mockResolvedValue({ appliedCount: 0, totalTrackedCount: 0 });
+
+    await expect(
+      runMigrationCli(
+        {
+          NODE_ENV: 'staging',
+          DATABASE_URL: 'postgresql://u:p@remote.db:5432/db',
+        },
+        ['node', 'migrate.cli.js'],
+        { runMigrations, logger: mockLogger },
+      ),
+    ).rejects.toThrow();
+
+    expect(runMigrations).not.toHaveBeenCalled();
+
+    await runMigrationCli(
+      {
+        NODE_ENV: 'development',
+        DATABASE_URL: 'postgresql://u:p@remote.db:5432/db',
+      },
+      ['node', 'migrate.cli.js'],
+      { runMigrations, logger: mockLogger },
+    );
+
+    expect(runMigrations).toHaveBeenCalledTimes(1);
+  });
+
+  it('runMigrationCliMain exits with code 1 and logs error on rejection, and does not exit on success', async () => {
+    const exit = vi.fn();
+    const cliLogger: Pick<Logger, 'error'> = {
+      error: vi.fn(),
+    };
+
+    await runMigrationCliMain(() => Promise.resolve(), exit, cliLogger);
+    expect(exit).not.toHaveBeenCalled();
+    expect(cliLogger.error).not.toHaveBeenCalled();
+
+    const failure = new Error('Migration boom');
+    await runMigrationCliMain(() => Promise.reject(failure), exit, cliLogger);
+    expect(cliLogger.error).toHaveBeenCalledWith(
+      'Database migration failed; aborting startup.',
+      failure.stack,
+    );
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

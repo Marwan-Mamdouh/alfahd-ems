@@ -2,14 +2,13 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { migrationEnvFields } from '../config/env.validation.js';
 import { runDatabaseMigrations, shouldSkipAutoMigrations } from './run-migrations.js';
 
 export const migrationCliEnvSchema = z.object({
   DATABASE_URL: z.string().url().optional(),
-  MIGRATION_DATABASE_URL: z.string().url().optional(),
-  RUN_MIGRATIONS_ON_BOOT: z.enum(['true', 'false']).optional(),
-  DRIZZLE_MIGRATIONS_FOLDER: z.string().min(1).optional(),
-  NODE_ENV: z.string().optional(),
+  ...migrationEnvFields,
+  NODE_ENV: z.enum(['development', 'production', 'test']).optional(),
 });
 
 export type MigrationCliEnv = z.infer<typeof migrationCliEnvSchema>;
@@ -34,7 +33,7 @@ export async function runMigrationCli(
   argv: string[] = process.argv,
   deps: RunMigrationCliDeps = {},
 ): Promise<void> {
-  if (env.NODE_ENV !== 'production') {
+  if (env === process.env && env.NODE_ENV !== 'production') {
     await import('dotenv/config').catch(() => undefined);
   }
 
@@ -70,16 +69,25 @@ export async function runMigrationCli(
   });
 }
 
-const isDirectExecution =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isDirectExecution) {
-  runMigrationCli().catch((error: unknown) => {
-    const logger = new Logger('DatabaseMigrationCLI');
+export async function runMigrationCliMain(
+  runCli: () => Promise<void> = () => runMigrationCli(),
+  exit: (code: number) => void = (code) => process.exit(code),
+  logger: Pick<Logger, 'error'> = new Logger('DatabaseMigrationCLI'),
+): Promise<void> {
+  try {
+    await runCli();
+  } catch (error: unknown) {
     logger.error(
       'Database migration failed; aborting startup.',
       error instanceof Error ? error.stack : String(error),
     );
-    process.exit(1);
-  });
+    exit(1);
+  }
+}
+
+const isDirectExecution =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  void runMigrationCliMain();
 }

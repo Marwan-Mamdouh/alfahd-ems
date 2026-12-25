@@ -178,6 +178,22 @@ describe('runDatabaseMigrations', () => {
     expect(result).toEqual({ appliedCount: 7, totalTrackedCount: 7 });
     expect(mocks.poolOn).toHaveBeenCalledWith('error', expect.any(Function));
     expect(mocks.clientQuery).toHaveBeenCalledWith("SET lock_timeout = '30s'");
+    expect(mocks.clientQuery).toHaveBeenCalledWith('RESET lock_timeout');
+    const setLockIdx = mocks.clientQuery.mock.calls.findIndex(
+      ([sql]) => sql === "SET lock_timeout = '30s'",
+    );
+    const lockIdx = mocks.clientQuery.mock.calls.findIndex(
+      ([sql]) => sql === 'SELECT pg_advisory_lock($1)',
+    );
+    const resetLockIdx = mocks.clientQuery.mock.calls.findIndex(
+      ([sql]) => sql === 'RESET lock_timeout',
+    );
+    expect(setLockIdx).toBeGreaterThanOrEqual(0);
+    expect(lockIdx).toBeGreaterThan(setLockIdx);
+    expect(resetLockIdx).toBeGreaterThan(lockIdx);
+    expect(mocks.clientQuery.mock.invocationCallOrder[resetLockIdx]).toBeLessThan(
+      mocks.migrate.mock.invocationCallOrder[0],
+    );
     expect(mocks.migrate).toHaveBeenCalledWith(
       { __mockDb: true },
       {
@@ -294,5 +310,64 @@ describe('runDatabaseMigrations', () => {
 
     expect(mocks.clientRelease).not.toHaveBeenCalled();
     expect(mocks.poolEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs unexpected pool errors via pool error handler', async () => {
+    mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('to_regclass')) {
+        return Promise.resolve({ rows: [{ table_name: '"drizzle"."__drizzle_migrations"' }] });
+      }
+      if (sqlText.includes('COUNT(*)')) {
+        return Promise.resolve({ rows: [{ count: '1' }] });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    await runDatabaseMigrations('postgres://u:p@host:5432/db', {
+      migrationsFolder: '/app/drizzle',
+      logger: mockLogger,
+    });
+
+    const errorHandler = mocks.poolOn.mock.calls.find(([event]) => event === 'error')?.[1] as
+      ((err: Error) => void) | undefined;
+    expect(errorHandler).toBeDefined();
+    errorHandler?.(new Error('terminating connection due to administrator command'));
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      'Unexpected migration pool error: terminating connection due to administrator command',
+    );
+  });
+
+  it('does not call pg_advisory_unlock and still destroys client and ends pool when pg_advisory_lock fails', async () => {
+    mocks.clientQuery.mockImplementation((sqlText: string) => {
+      if (sqlText.includes('pg_advisory_lock')) {
+        return Promise.reject(new Error('canceling statement due to lock timeout'));
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    await expect(
+      runDatabaseMigrations('postgres://u:p@host:5432/db', {
+        migrationsFolder: '/app/drizzle',
+        logger: mockLogger,
+      }),
+    ).rejects.toThrow('canceling statement due to lock timeout');
+
+    expect(mocks.clientQuery).not.toHaveBeenCalledWith('SELECT pg_advisory_unlock($1)', [
+      DEFAULT_ADVISORY_LOCK_ID,
+    ]);
+    expect(mocks.clientRelease).toHaveBeenCalledWith(true);
+    expect(mocks.poolEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects invalid lockTimeout values before connecting to pool', async () => {
+    await expect(
+      runDatabaseMigrations('postgres://u:p@host:5432/db', {
+        migrationsFolder: '/app/drizzle',
+        lockTimeout: '30s; DROP TABLE users',
+        logger: mockLogger,
+      }),
+    ).rejects.toThrow('Invalid lockTimeout value');
+
+    expect(mocks.poolConnect).not.toHaveBeenCalled();
   });
 });
