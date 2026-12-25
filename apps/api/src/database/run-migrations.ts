@@ -8,6 +8,7 @@ import { Pool, type PoolClient } from 'pg';
 
 export const DEFAULT_ADVISORY_LOCK_ID = 849201731;
 export const DEFAULT_LOCK_TIMEOUT = '30s';
+const LOCK_TIMEOUT_PATTERN = /^\d+(?:ms|s|min|h|d)?$/i;
 const DEFAULT_MIGRATIONS_SCHEMA = 'drizzle';
 const DEFAULT_MIGRATIONS_TABLE = '__drizzle_migrations';
 const DEFAULT_MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -116,6 +117,11 @@ export async function runDatabaseMigrations(
   const migrationsTable = options.migrationsTable ?? DEFAULT_MIGRATIONS_TABLE;
   const advisoryLockId = options.advisoryLockId ?? DEFAULT_ADVISORY_LOCK_ID;
   const lockTimeout = options.lockTimeout ?? DEFAULT_LOCK_TIMEOUT;
+  if (!LOCK_TIMEOUT_PATTERN.test(lockTimeout)) {
+    throw new Error(
+      `Invalid lockTimeout value "${lockTimeout}"; expected PostgreSQL interval like "30s" or "5000ms".`,
+    );
+  }
   const qualifiedTable = formatQualifiedTable(migrationsSchema, migrationsTable);
   const journalPath = path.join(migrationsFolder, 'meta', '_journal.json');
 
@@ -134,9 +140,10 @@ export async function runDatabaseMigrations(
 
   try {
     client = await pool.connect();
-    await client.query(`SET lock_timeout = '${lockTimeout.replace(/'/g, "''")}'`);
+    await client.query(`SET lock_timeout = '${lockTimeout}'`);
     await client.query('SELECT pg_advisory_lock($1)', [advisoryLockId]);
     lockAcquired = true;
+    await client.query('RESET lock_timeout');
 
     const countBeforeMigrate = await getTrackedMigrationsCount(client, qualifiedTable);
 
