@@ -41,7 +41,7 @@ function quoteIdentifier(identifier: string): string {
 
 function extractDatabaseHost(databaseUrl: string): string | null {
   try {
-    return new URL(databaseUrl).hostname.toLowerCase();
+    return new URL(databaseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
   } catch {
     const match = databaseUrl.match(/@(\[[^\]]+\]|[^:/?#]+)(?::\d+)?(?:\/|\?|$)/);
     return match ? match[1].replace(/^\[|\]$/g, '').toLowerCase() : null;
@@ -59,12 +59,12 @@ export function shouldSkipAutoMigrations(
     return { skip: true, reason: 'RUN_MIGRATIONS_ON_BOOT=false' };
   }
 
-  if (options.nodeEnv === 'test') {
-    return { skip: true, reason: 'NODE_ENV=test' };
-  }
-
   if (options.runMigrationsOnBoot === 'true') {
     return { skip: false };
+  }
+
+  if (options.nodeEnv === 'test') {
+    return { skip: true, reason: 'NODE_ENV=test' };
   }
 
   if (options.databaseUrl) {
@@ -128,10 +128,11 @@ export async function runDatabaseMigrations(
   }
 
   const pool = new Pool({ connectionString, max: 1 });
-  const client = await pool.connect();
+  let client: PoolClient | undefined;
   let lockAcquired = false;
 
   try {
+    client = await pool.connect();
     await client.query('SELECT pg_advisory_lock($1)', [advisoryLockId]);
     lockAcquired = true;
 
@@ -168,14 +169,14 @@ export async function runDatabaseMigrations(
       totalTrackedCount: countAfterMigrate,
     };
   } finally {
-    if (lockAcquired) {
+    if (lockAcquired && client) {
       try {
         await client.query('SELECT pg_advisory_unlock($1)', [advisoryLockId]);
       } catch (unlockError) {
         logger.warn(`Failed to release migration advisory lock: ${String(unlockError)}`);
       }
     }
-    client.release();
+    client?.release();
     await pool.end();
   }
 }

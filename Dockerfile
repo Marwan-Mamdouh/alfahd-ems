@@ -64,4 +64,4 @@ USER node
 EXPOSE 3000
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["node", "dist/main.js"]
+CMD ["sh", "-c", "node dist/database/migrate.cli.js && exec node dist/main.js"]
