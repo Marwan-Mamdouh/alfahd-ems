@@ -51,7 +51,7 @@ export function TrackingMapPanel({
     );
   }
 
-  if (markers.kind === "empty" || markers.value.length === 0) {
+  if (markers.kind === "empty") {
     return (
       <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
         <EmptyState
@@ -86,6 +86,18 @@ export function TrackingMapPanel({
         </span>
       </div>
 
+      {/* Empty-filter notice (keeps map mounted to preserve zoom, pan, and tiles) */}
+      {allMarkers.length === 0 && (
+        <div
+          role="status"
+          className="border-b border-amber-200 bg-amber-50/80 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+          data-testid="tracking-empty-filter-notice"
+        >
+          لا توجد نتائج مطابقة لمعايير البحث أو التصفية الحالية. تم الإبقاء على نطاق عرض الخريطة
+          الحالي — عدّل أو امسح التصفية لاستعادة العلامات.
+        </div>
+      )}
+
       {/* Real Client-Only Leaflet Map Canvas */}
       <div className="relative min-h-[400px] w-full">
         <DynamicLeafletLiveMapCanvas
@@ -100,7 +112,7 @@ export function TrackingMapPanel({
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
-            متصل (isOnline)
+            متصل الآن
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-full bg-slate-500" aria-hidden="true" />
