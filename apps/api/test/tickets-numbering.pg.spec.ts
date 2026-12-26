@@ -35,7 +35,7 @@ describe.skipIf(!shouldRun)('TicketsService.createTicket numbering concurrency (
     db = drizzle(pool, { schema }) as unknown as Db;
     service = new TicketsService(
       db,
-      { enqueuePush: async () => undefined } as NotificationsService,
+      { enqueuePush: async () => undefined } as unknown as NotificationsService,
       {} as StorageService,
       new CustomersService(db),
       new UsersService(db, {} as EmailService, {} as SessionService),

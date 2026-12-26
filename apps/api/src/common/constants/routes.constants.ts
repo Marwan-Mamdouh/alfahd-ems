@@ -129,6 +129,11 @@ export const routes = {
     root: 'dispatch',
     morningBatchSettings: 'settings/morning-batch',
   },
+  notifications: {
+    root: 'notifications',
+    deviceTokens: 'device-tokens',
+    deviceTokenById: 'device-tokens/:deviceId',
+  },
 } as const;
 
 export type AppRoutes = typeof routes;
