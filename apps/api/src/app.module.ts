@@ -23,6 +23,7 @@ import { DispatchModule } from './modules/dispatch/dispatch.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
 import { TicketsModule } from './modules/tickets/tickets.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { TrackingModule } from './tracking/tracking.module.js';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     EmployeesModule,
     AttendanceModule,
     NotificationsModule,
+    TrackingModule,
     JobsModule,
     BullModule.forRootAsync({
       inject: [ConfigService],

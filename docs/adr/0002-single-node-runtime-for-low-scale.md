@@ -9,4 +9,4 @@ Alfahd EMS is an internal ISP operations application serving fewer than 100 user
 ## Consequences
 
 - BullMQ async job queues (`reports`, `ip-imports`) and Redis-backed auth sessions/rate limiting remain unchanged.
-- If usage ever grows beyond one API replica, enable `@socket.io/redis-adapter` via configuration and split the BullMQ worker process into its own container.
+- If usage ever grows beyond one API replica, set `SOCKETIO_REDIS_ADAPTER_ENABLED=true` to enable `@socket.io/redis-adapter` (with `ioredis` pub/sub clients) and split the BullMQ worker process into its own container. Note: the Redis adapter alone is not enough for `>1` replica — the load balancer must also enable **sticky sessions** (otherwise the Socket.io HTTP long-polling handshake returns `400` with `Session ID unknown`).
