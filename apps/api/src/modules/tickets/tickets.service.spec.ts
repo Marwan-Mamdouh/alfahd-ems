@@ -11,7 +11,10 @@ import type { Db } from '../../database/database.module.js';
 import { customers, users, warehouses } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { CustomersService } from '../customers/customers.service.js';
+import type { EmailService } from '../../email/email.service.js';
 import type { NotificationsService } from '../../notifications/notifications.service.js';
+import type { SessionService } from '../../redis/session.service.js';
+import { UsersService } from '../../users/users.service.js';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
   TicketsService,
@@ -54,6 +57,7 @@ describe('TicketsService (PGLite)', () => {
       testDb.db as unknown as Db,
       { enqueuePush } as unknown as NotificationsService,
       new CustomersService(testDb.db as unknown as Db),
+      new UsersService(testDb.db as unknown as Db, {} as EmailService, {} as SessionService),
     );
   });
 
@@ -254,5 +258,31 @@ describe('TicketsService (PGLite)', () => {
     const cancelled = await service.cancel(t2.id, { reason: 'Customer cancelled' }, CS_USER);
     expect(cancelled.status).toBe('CANCELLED');
     expect(cancelled.cancellationReason).toBe('Customer cancelled');
+  });
+
+  it('reassigns an ASSIGNED ticket directly with dual pushes and rejects unknown technicians', async () => {
+    const t1 = await service.createTicket(
+      { customerId: CUSTOMER_ID, type: 'COMPLAINT', description: 'Direct reassign' },
+      CS_USER,
+    );
+    await expect(
+      service.assign(t1.id, { technicianId: '99999999-9999-4999-8999-999999999999' }, CS_USER),
+    ).rejects.toThrow(NotFoundException);
+
+    await service.assign(t1.id, { technicianId: TECH_1.userId }, CS_USER);
+    enqueuePush.mockClear();
+
+    const reassigned = await service.assign(
+      t1.id,
+      { technicianId: TECH_2.userId, reason: 'Closer tech' },
+      CS_USER,
+    );
+    expect(reassigned.status).toBe('ASSIGNED');
+    expect(reassigned.startedAt).toBeNull();
+    expect(reassigned.assignedTechnicianId).toBe(TECH_2.userId);
+    expect(enqueuePush).toHaveBeenCalledWith([
+      expect.objectContaining({ recipientUserId: TECH_1.userId, type: 'TICKET_REASSIGNED_OUT' }),
+      expect.objectContaining({ recipientUserId: TECH_2.userId, type: 'TICKET_REASSIGNED_IN' }),
+    ]);
   });
 });

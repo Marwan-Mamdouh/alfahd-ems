@@ -47,14 +47,22 @@ export class QueryTicketsDto implements SharedQueryTicketsDto {
   @IsUUID()
   customerId?: string;
 
-  @ApiPropertyOptional({ description: 'ISO date lower bound (inclusive)', format: 'date-time' })
+  @ApiPropertyOptional({
+    description:
+      'ISO-8601 date/timestamp lower bound (inclusive; date-only YYYY-MM-DD uses UTC start of day)',
+    format: 'date-time',
+  })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   from?: string;
 
-  @ApiPropertyOptional({ description: 'ISO date upper bound (inclusive)', format: 'date-time' })
+  @ApiPropertyOptional({
+    description:
+      'ISO-8601 date/timestamp upper bound (inclusive; date-only YYYY-MM-DD uses UTC end of day)',
+    format: 'date-time',
+  })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   to?: string;
 
   @ApiPropertyOptional({ description: 'Search by ticket number or description', maxLength: 255 })

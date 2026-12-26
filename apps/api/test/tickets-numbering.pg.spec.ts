@@ -14,7 +14,10 @@ import * as schema from '../src/database/schema/index.js';
 import type { Db } from '../src/database/database.module.js';
 import { TicketsService } from '../src/modules/tickets/tickets.service.js';
 import { CustomersService } from '../src/modules/customers/customers.service.js';
+import type { EmailService } from '../src/email/email.service.js';
 import type { NotificationsService } from '../src/notifications/notifications.service.js';
+import type { SessionService } from '../src/redis/session.service.js';
+import { UsersService } from '../src/users/users.service.js';
 
 const shouldRun = process.env.RUN_REAL_TICKET_TESTS === '1' && Boolean(process.env.DATABASE_URL);
 
@@ -32,6 +35,7 @@ describe.skipIf(!shouldRun)('TicketsService.createTicket numbering concurrency (
       db,
       { enqueuePush: async () => undefined } as NotificationsService,
       new CustomersService(db),
+      new UsersService(db, {} as EmailService, {} as SessionService),
     );
 
     await db.insert(schema.users).values({
