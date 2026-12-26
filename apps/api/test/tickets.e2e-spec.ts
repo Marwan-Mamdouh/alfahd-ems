@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Role, type TicketDto } from '@alfahd/types';
+import { Role, type AllocateTicketIpResponseDto, type TicketDto } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
@@ -16,6 +16,7 @@ import {
   assignmentSuggestions,
   customers,
   ipAddresses,
+  ipHistory,
   tickets,
   users,
   warehouses,
@@ -877,5 +878,158 @@ describe('Tickets (e2e, PGLite)', () => {
       .expect(200);
     await request(app.getHttpServer()).post(`/tickets/${t2.id}/start`).set(tech1Header).expect(200);
     await request(app.getHttpServer()).post(`/tickets/${t2.id}/unassign`).set(csHeader).expect(400);
+  });
+
+  it('allocates a FREE IP idempotently, enforces guards, and auto-releases on cancel (A4)', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const tech2Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_2_ID);
+    const db = testDb.db as unknown as Db;
+
+    // Seed an archived FREE IP (must be skipped) and one active FREE IPv4 address
+    await db.insert(ipAddresses).values([
+      {
+        address: '10.20.30.1',
+        status: 'FREE',
+        isArchived: true,
+      },
+      {
+        address: '10.20.30.40',
+        status: 'FREE',
+        isArchived: false,
+      },
+    ]);
+
+    // Unknown ticket -> 404
+    await request(app.getHttpServer())
+      .post(`/tickets/${randomUUID()}/allocate-ip`)
+      .set(tech1Header)
+      .expect(404);
+
+    // Non-INSTALLATION ticket -> 400
+    const maintRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Check router' })
+      .expect(201);
+    const maint = envelopeData<TicketDto>(maintRes);
+    await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${maint.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(400);
+
+    // Create two INSTALLATION tickets
+    const t1Res = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install 1' })
+      .expect(201);
+    const t1 = envelopeData<TicketDto>(t1Res);
+
+    // Non-IN_PROGRESS ticket -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(400);
+
+    await request(app.getHttpServer()).post(`/tickets/${t1.id}/start`).set(tech1Header).expect(200);
+
+    // Non-TECHNICIAN role -> 403
+    await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/allocate-ip`)
+      .set(csHeader)
+      .expect(403);
+
+    // Wrong technician -> 403 FORBIDDEN_TICKET_ACCESS
+    const forbiddenRes = await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/allocate-ip`)
+      .set(tech2Header)
+      .expect(403);
+    expect(forbiddenRes.body.code ?? forbiddenRes.body.error?.code).toBe('FORBIDDEN_TICKET_ACCESS');
+
+    // First allocation -> 200 alreadyAllocated=false
+    const alloc1Res = await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+    const alloc1 = envelopeData<AllocateTicketIpResponseDto>(alloc1Res);
+    expect(alloc1.alreadyAllocated).toBe(false);
+    expect(alloc1.ipAddress.address).toBe('10.20.30.40');
+    expect(alloc1.ipAddress.status).toBe('RESERVED');
+
+    // Second call on same ticket -> idempotent alreadyAllocated=true
+    const alloc2Res = await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+    const alloc2 = envelopeData<AllocateTicketIpResponseDto>(alloc2Res);
+    expect(alloc2.alreadyAllocated).toBe(true);
+    expect(alloc2.ipAddress.id).toBe(alloc1.ipAddress.id);
+
+    // Second INSTALLATION ticket with empty pool -> 409 IP_POOL_EXHAUSTED
+    const t2Res = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install 2' })
+      .expect(201);
+    const t2 = envelopeData<TicketDto>(t2Res);
+    await request(app.getHttpServer())
+      .post(`/tickets/${t2.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_2_ID })
+      .expect(200);
+    await request(app.getHttpServer()).post(`/tickets/${t2.id}/start`).set(tech2Header).expect(200);
+    const exhaustedRes = await request(app.getHttpServer())
+      .post(`/tickets/${t2.id}/allocate-ip`)
+      .set(tech2Header)
+      .expect(409);
+    expect(exhaustedRes.body.code ?? exhaustedRes.body.error?.code).toBe('IP_POOL_EXHAUSTED');
+
+    // Cancel auto-releases the IP and records its address in history
+    const cancelRes = await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/cancel`)
+      .set(csHeader)
+      .send({ reason: 'Customer rescheduled' })
+      .expect(200);
+    expect(envelopeData<TicketDto>(cancelRes).assignedIpId).toBeNull();
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/tickets/${t1.id}`)
+      .set(csHeader)
+      .expect(200);
+    const cancelHistory = envelopeData<TicketDto>(detailRes).statusHistory?.find(
+      (h) => h.toStatus === 'CANCELLED',
+    );
+    expect(cancelHistory?.reason).toContain('10.20.30.40');
+
+    // Verify ip_history recorded RESERVE (with metadataAfter) and RELEASE
+    const historyRows = await db
+      .select()
+      .from(ipHistory)
+      .where(eq(ipHistory.ipId, alloc1.ipAddress.id));
+    const reserveRows = historyRows.filter((r) => r.action === 'RESERVE');
+    expect(reserveRows).toHaveLength(1);
+    const reserveRow = reserveRows[0];
+    const releaseRow = historyRows.find((r) => r.action === 'RELEASE');
+    expect(reserveRow?.reason).toBe(`Allocated for ticket ${t1.ticketNumber}`);
+    expect(reserveRow?.metadataAfter).toEqual({
+      ticketId: t1.id,
+      ticketNumber: t1.ticketNumber,
+    });
+    expect(releaseRow).toBeDefined();
   });
 });

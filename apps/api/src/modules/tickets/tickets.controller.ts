@@ -33,6 +33,7 @@ import {
 import { MAX_PHOTO_SIZE_BYTES, TicketsService } from './tickets.service.js';
 import { routes } from '../../common/constants/routes.constants.js';
 import {
+  AllocateTicketIpResponseSwaggerDto,
   AssignTicketDto,
   CancelTicketDto,
   CompleteTicketDto,
@@ -264,6 +265,30 @@ export class TicketsController {
     @CurrentUser() user: JwtUser,
   ) {
     return this.ticketsService.uploadPhoto(id, file, user);
+  }
+
+  @Post(routes.tickets.allocateIp)
+  @Roles(Role.TECHNICIAN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Allocate a FREE IPv4 address idempotently to an IN_PROGRESS INSTALLATION ticket',
+  })
+  @ApiParam({ name: 'id', description: 'Ticket UUID' })
+  @ApiOkResponse({
+    type: AllocateTicketIpResponseSwaggerDto,
+    description: 'IP allocated (or already allocated idempotently)',
+  })
+  @ApiBadRequestResponse({
+    description: 'Ticket is not INSTALLATION or not IN_PROGRESS',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({
+    description: 'Only the assigned technician can allocate an IP (FORBIDDEN_TICKET_ACCESS)',
+  })
+  @ApiConflictResponse({ description: 'No FREE non-archived IP available (IP_POOL_EXHAUSTED)' })
+  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  async allocateIp(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: JwtUser) {
+    return this.ticketsService.allocateIp(id, user);
   }
 
   @Post(routes.tickets.complete)

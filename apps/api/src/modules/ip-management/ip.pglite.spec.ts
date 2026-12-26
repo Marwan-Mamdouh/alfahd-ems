@@ -295,27 +295,68 @@ describe('IpService (PGLite)', () => {
       expect(history[0].action).toBe('CREATE');
     });
 
-    it('preserves 503 contract-pending stubs for allocateForTicket and bindCustomer', async () => {
+    it('throws IP_POOL_EXHAUSTED for allocateForTicket and NotFoundException for missing IP in bindCustomer', async () => {
       const fakeTx = harness.db as unknown as DbOrTx;
 
       await expect(
         service.allocateForTicket(randomUUID(), 'TCK-20261216-0001', actorId, fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.allocateForTicket(randomUUID(), 'TCK-20261216-0001', actorId, fakeTx),
       ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
+        status: HttpStatus.CONFLICT,
+        response: expect.objectContaining({ code: 'IP_POOL_EXHAUSTED' }),
       });
 
       await expect(
         service.bindCustomer(randomUUID(), randomUUID(), 'TCK-20261216-0001', actorId, fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.bindCustomer(randomUUID(), randomUUID(), 'TCK-20261216-0001', actorId, fakeTx),
       ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+
+    it('bindCustomer updates customerId on a RESERVED IP and logs UPDATE_METADATA history', async () => {
+      const created = await service.create({ address: '10.99.0.1' }, actorId);
+      const customerId = randomUUID();
+
+      const bound = await harness.db.transaction(async (tx) => {
+        const allocated = await service.allocateForTicket(
+          randomUUID(),
+          'TCK-20261216-0002',
+          actorId,
+          tx as unknown as DbOrTx,
+        );
+        expect(allocated.ipAddress.id).toBe(created.id);
+
+        return service.bindCustomer(
+          allocated.ipAddress.id,
+          customerId,
+          'TCK-20261216-0002',
+          actorId,
+          tx as unknown as DbOrTx,
+        );
+      });
+
+      expect(bound.status).toBe('RESERVED');
+      expect(bound.customerId).toBe(customerId);
+
+      const history = await service.getHistory(created.id);
+      const bindEntry = history.find((entry) => entry.action === 'UPDATE_METADATA');
+      expect(bindEntry).toMatchObject({
+        fromStatus: 'RESERVED',
+        toStatus: 'RESERVED',
+        action: 'UPDATE_METADATA',
+        reason: 'Bound to customer on ticket TCK-20261216-0002',
+        actorId,
+      });
+    });
+
+    it('bindCustomer rejects a FREE IP with 409 IP_NOT_RESERVED', async () => {
+      const freeIp = await service.create({ address: '10.99.0.2' }, actorId);
+      const fakeTx = harness.db as unknown as DbOrTx;
+
+      await expect(
+        service.bindCustomer(freeIp.id, randomUUID(), 'TCK-20261216-0003', actorId, fakeTx),
+      ).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: expect.objectContaining({ code: 'IP_NOT_RESERVED' }),
       });
     });
   });
