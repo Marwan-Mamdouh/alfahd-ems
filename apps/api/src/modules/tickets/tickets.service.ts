@@ -34,6 +34,7 @@ import { CustomersService } from '../customers/customers.service.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
 import { StorageService } from '../../storage/storage.interface.js';
 import { IpService } from '../ip-management/ip.service.js';
+import { RoutersService } from '../routers/routers.service.js';
 import { getImageMimeTypeFromBuffer } from '../../common/utils/file.utils.js';
 import { isEligibleTechnician } from '../../users/user-eligibility.js';
 import { UsersService } from '../../users/users.service.js';
@@ -43,6 +44,7 @@ import type {
   CompleteTicketDto,
   CreateTicketDto,
   QueryTicketsDto,
+  SubmitTicketRatingDto,
   TicketListResponseDto,
 } from './dto/index.js';
 
@@ -154,6 +156,7 @@ export class TicketsService {
     private readonly customersService: CustomersService,
     private readonly usersService: UsersService,
     private readonly ipService: IpService,
+    private readonly routersService: RoutersService,
   ) {}
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
@@ -633,11 +636,60 @@ export class TicketsService {
               'At least one completion photo is required before completing an INSTALLATION ticket',
           });
         }
+
+        if (!dto.routerId) {
+          throw new BadRequestException({
+            code: 'ROUTER_REQUIRED_FOR_INSTALLATION',
+            message: 'routerId is required before completing an INSTALLATION ticket',
+          });
+        }
+
+        if (!ticket.assignedIpId) {
+          throw new BadRequestException({
+            code: 'IP_REQUIRED_FOR_INSTALLATION',
+            message: 'An allocated IP address is required before completing an INSTALLATION ticket',
+          });
+        }
+
+        if (!ticket.assignedTechnicianId) {
+          throw new BadRequestException({
+            code: 'TICKET_NOT_ASSIGNED',
+            message: 'Ticket must be assigned to a technician before completing an INSTALLATION',
+          });
+        }
+
+        await this.routersService.transition(
+          dto.routerId,
+          {
+            status: 'INSTALLED_AT_CUSTOMER',
+            reason: `Installed for ticket ${ticket.ticketNumber}`,
+            customerId: ticket.customerId,
+            expectedTechnicianId: ticket.assignedTechnicianId,
+            notes: dto.notes?.trim() || `Ticket ${ticket.ticketNumber}`,
+          },
+          currentUser.userId,
+          tx,
+        );
+
+        await this.ipService.bindCustomer(
+          ticket.assignedIpId,
+          ticket.customerId,
+          ticket.ticketNumber,
+          currentUser.userId,
+          tx,
+        );
       }
 
       const [result] = await tx
         .update(tickets)
-        .set({ status: 'COMPLETED', completedAt: new Date(), updatedAt: new Date() })
+        .set({
+          status: 'COMPLETED',
+          completedAt: new Date(),
+          ...(ticket.type === 'INSTALLATION' && dto.routerId
+            ? { assignedRouterId: dto.routerId }
+            : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(tickets.id, ticket.id))
         .returning();
 
@@ -763,6 +815,40 @@ export class TicketsService {
       });
 
       await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
+      return result;
+    });
+
+    return toTicketDto(updated);
+  }
+
+  /** Records a CS/Admin customer satisfaction rating (1..5) and optional feedback on a `COMPLETED` ticket. */
+  async rate(id: string, dto: SubmitTicketRatingDto, currentUser: JwtUser): Promise<TicketDto> {
+    const updated = await this.db.transaction(async (tx) => {
+      const ticket = await this.requireTicketForUpdate(id, tx);
+
+      if (ticket.status !== 'COMPLETED') {
+        throw new BadRequestException({
+          code: 'TICKET_NOT_COMPLETED',
+          message: 'Only COMPLETED tickets can be rated',
+        });
+      }
+
+      const [result] = await tx
+        .update(tickets)
+        .set({
+          customerRating: dto.rating,
+          ratingFeedback: dto.feedback?.trim() || null,
+          ratedBy: currentUser.userId,
+          ratedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      if (!result) {
+        throw new NotFoundException('Ticket not found');
+      }
 
       return result;
     });

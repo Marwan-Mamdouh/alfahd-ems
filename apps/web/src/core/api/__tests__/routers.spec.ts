@@ -250,6 +250,7 @@ describe("Routers API Client Functions", () => {
       holderType: "TECHNICIAN",
       warehouseId: null,
       technicianId: "tech-1",
+      customerId: null,
       assignedAt: "2026-01-01T00:00:00Z",
       releasedAt: null,
       assignedBy: "admin-1",

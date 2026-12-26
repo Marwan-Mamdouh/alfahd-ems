@@ -603,8 +603,18 @@ describe('Routers (e2e)', () => {
         .expect(409);
     });
 
-    it('enforces transition reason, INSTALLED_AT_CUSTOMER gate, and records status history', async () => {
+    it('enforces transition reason, ADMIN-only INSTALLED_AT_CUSTOMER with customer custody, and records status history', async () => {
       const auth = getAuthHeader(jwtService, Role.ADMIN);
+      const staffAuth = getAuthHeader(jwtService, Role.WAREHOUSE_STAFF, STAFF_USER_ID);
+      const [customer] = await db
+        .insert(schema.customers)
+        .values({
+          name: 'Delta Fiber Customer',
+          phone: '+201001112233',
+          address: 'Giza',
+          status: 'ACTIVE',
+        })
+        .returning();
 
       await request(app.getHttpServer())
         .patch(`/routers/${ROUTER_ASSIGNED_ID}/transition`)
@@ -612,6 +622,7 @@ describe('Routers (e2e)', () => {
         .send({ status: 'RETURNED', targetWarehouseId: WAREHOUSE_ACTIVE_ID, reason: '   ' })
         .expect(400);
 
+      // Missing customerId -> 400
       await request(app.getHttpServer())
         .patch(`/routers/${ROUTER_FOR_INSTALL_ID}/transition`)
         .set(auth)
@@ -622,6 +633,50 @@ describe('Routers (e2e)', () => {
           }),
         )
         .expect(400);
+
+      // WAREHOUSE_STAFF direct REST INSTALLED_AT_CUSTOMER -> 403
+      await request(app.getHttpServer())
+        .patch(`/routers/${ROUTER_FOR_INSTALL_ID}/transition`)
+        .set(staffAuth)
+        .send(
+          makeTransitionRouterDto({
+            status: 'INSTALLED_AT_CUSTOMER',
+            customerId: customer.id,
+            reason: 'Unauthorized direct install',
+          }),
+        )
+        .expect(403);
+
+      // ADMIN direct REST INSTALLED_AT_CUSTOMER with valid customerId -> 200
+      const installRes = await request(app.getHttpServer())
+        .patch(`/routers/${ROUTER_FOR_INSTALL_ID}/transition`)
+        .set(auth)
+        .send(
+          makeTransitionRouterDto({
+            status: 'INSTALLED_AT_CUSTOMER',
+            customerId: customer.id,
+            reason: 'Customer installation verified',
+          }),
+        )
+        .expect(200);
+      expect(installRes.body.data).toMatchObject({
+        status: 'INSTALLED_AT_CUSTOMER',
+        warehouseId: null,
+        currentHolderType: 'CUSTOMER',
+        currentHolderId: customer.id,
+        currentHolderName: 'Delta Fiber Customer',
+      });
+
+      const assignmentsRes = await request(app.getHttpServer())
+        .get(`/routers/${ROUTER_FOR_INSTALL_ID}/assignments`)
+        .set(auth)
+        .expect(200);
+      const assignments = envelopeData<RouterAssignmentDto[]>(assignmentsRes);
+      const activeAssignment = assignments.find((a) => a.releasedAt === null);
+      expect(activeAssignment).toMatchObject({
+        holderType: 'CUSTOMER',
+        customerId: customer.id,
+      });
 
       const retRes = await request(app.getHttpServer())
         .patch(`/routers/${ROUTER_FOR_INSTALL_ID}/transition`)

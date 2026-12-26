@@ -8,6 +8,7 @@ import * as schema from '../src/database/schema/index.js';
 import { InventoryService } from '../src/modules/inventory/inventory.service.js';
 import { applyStockDelta } from '../src/modules/inventory/stock-delta.js';
 import { ProductsService } from '../src/modules/products/products.service.js';
+import { CustomersService } from '../src/modules/customers/customers.service.js';
 import { RoutersService } from '../src/modules/routers/routers.service.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
 import { WarehousesService } from '../src/modules/warehouses/warehouses.service.js';
@@ -25,7 +26,8 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
   );
   const inventory = new InventoryService(db, users);
   const productsService = new ProductsService(db);
-  const routers = new RoutersService(db, inventory, users, {} as never);
+  const customersService = new CustomersService(db);
+  const routers = new RoutersService(db, inventory, users, customersService, {} as never);
   const ips = new IpService(db);
   const warehouses = new WarehousesService(db, users);
   const warehouseId = randomUUID();
@@ -340,7 +342,7 @@ describe.skipIf(!url)('serialized inventory consistency (PostgreSQL)', () => {
         { status: 'INSTALLED_AT_CUSTOMER', reason: 'Installed' },
         actorId,
       ),
-    ).rejects.toThrow('Customer installation is unavailable');
+    ).rejects.toThrow('customerId');
     const assignments = await findAssignmentsByRouter(router.id);
     expect(assignments).toHaveLength(2);
     expect(
