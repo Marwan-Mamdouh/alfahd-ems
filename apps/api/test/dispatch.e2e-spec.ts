@@ -3,8 +3,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { Role, type MorningBatchSettingsDto } from '@alfahd/types';
+import { Role, type AssignmentBatchDto, type MorningBatchSettingsDto } from '@alfahd/types';
 import { setupTestApp, getAuthHeader } from './test-utils.js';
 import { envelopeData } from './utils/supertest.util.js';
 import { createPgliteTestDb, type PgliteTestDb } from './helpers/pglite-db.js';
@@ -16,6 +15,7 @@ import {
   systemSettingHistory,
   tickets,
   users,
+  warehouses,
 } from '../src/database/schema/index.js';
 import {
   DEFAULT_MORNING_BATCH_SETTINGS,
@@ -24,6 +24,7 @@ import {
   MORNING_BATCH_SCHEDULER_ID,
   MORNING_BATCH_SETTING_KEY,
 } from '../src/modules/dispatch/dispatch.service.js';
+import { NotificationsService } from '../src/notifications/notifications.service.js';
 
 describe('Dispatch Settings (e2e, B1, PGLite)', () => {
   let app: INestApplication;
@@ -135,7 +136,7 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
     await request(app.getHttpServer())
       .patch('/dispatch/settings/morning-batch')
       .set(techHeader)
-      .send({ dailyCap: 5, reason: 'Unauthorized attempt' })
+      .send({ dailyCap: 5, reason: 'Unauthorized tech attempt' })
       .expect(403);
 
     await request(app.getHttpServer())
@@ -167,16 +168,15 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
     expect(updated.dailyCap).toBe(6);
 
     const db = testDb.db as unknown as Db;
-    const history = await db
-      .select()
-      .from(systemSettingHistory)
-      .where(eq(systemSettingHistory.settingKey, MORNING_BATCH_SETTING_KEY));
+    const history = await db.select().from(systemSettingHistory);
     expect(history).toHaveLength(1);
+    expect(history[0].settingKey).toBe(MORNING_BATCH_SETTING_KEY);
     expect(history[0].previousValue).toBeNull();
     expect(history[0].newValue).toEqual(updated);
     expect(history[0].changedBy).toBe(ADMIN_ID);
     expect(history[0].reason).toBe('Ramadan schedule');
 
+    expect(upsertJobScheduler).toHaveBeenCalledTimes(1);
     expect(upsertJobScheduler).toHaveBeenCalledWith(
       MORNING_BATCH_SCHEDULER_ID,
       { pattern: '30 8 * * 0,1,2,3,4', tz: DISPATCH_TIMEZONE },
@@ -244,5 +244,116 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
         },
       }),
     ).rejects.toThrow();
+  });
+
+  it('triggers a morning batch run, lists batches, fetches detail, and denies TECHNICIAN (B2)', async () => {
+    const db = testDb.db as unknown as Db;
+    const warehouseId = '44444444-4444-4444-8444-444444444444';
+    const customerId = '55555555-5555-4555-8555-555555555555';
+    const tech2Id = '66666666-6666-4666-8666-666666666666';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values({
+      id: tech2Id,
+      name: 'Eligible Tech',
+      email: 'tech2@alfahd.local',
+      passwordHash: 'hash',
+      role: Role.TECHNICIAN,
+      department: 'TECHNICAL',
+      status: 'ACTIVE',
+      isActive: true,
+      assignedWarehouseId: warehouseId,
+    });
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Batch Customer',
+      phone: '+201000000002',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      ticketNumber: 'TCK-20261221-0002',
+      customerId,
+      type: 'INSTALLATION',
+      priority: 'HIGH',
+      status: 'PENDING',
+      description: 'Install fiber',
+      createdByUserId: CS_ID,
+    });
+
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const techHeader = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_ID);
+
+    await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(techHeader)
+      .expect(403);
+
+    const pushSpy = vi.spyOn(NotificationsService.prototype, 'enqueuePush');
+    const runRes = await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(csHeader)
+      .expect(201);
+    expect(pushSpy).not.toHaveBeenCalled();
+    pushSpy.mockRestore();
+
+    const batch = envelopeData<AssignmentBatchDto>(runRes);
+    expect(batch.type).toBe('MORNING');
+    expect(batch.status).toBe('DRAFT');
+    expect(batch.suggestions).toHaveLength(1);
+
+    await request(app.getHttpServer())
+      .get('/dispatch/batches?page=1&limit=10')
+      .set(techHeader)
+      .expect(403);
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/dispatch/batches?type=MORNING&status=DRAFT&runDate=${batch.runDate}&page=1&limit=10`)
+      .set(csHeader)
+      .expect(200);
+    const list = envelopeData<{ items: AssignmentBatchDto[]; total: number }>(listRes);
+    expect(list.total).toBe(1);
+
+    const emptyListRes = await request(app.getHttpServer())
+      .get('/dispatch/batches?type=MORNING&status=DRAFT&runDate=2000-01-01')
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<{ items: AssignmentBatchDto[]; total: number }>(emptyListRes).total).toBe(
+      0,
+    );
+
+    await request(app.getHttpServer())
+      .get('/dispatch/batches?runDate=2026-02-31')
+      .set(csHeader)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get('/dispatch/batches/not-a-uuid')
+      .set(csHeader)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get('/dispatch/batches/99999999-9999-4999-8999-999999999999')
+      .set(csHeader)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get(`/dispatch/batches/${batch.id}`)
+      .set(techHeader)
+      .expect(403);
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/dispatch/batches/${batch.id}`)
+      .set(csHeader)
+      .expect(200);
+    expect(envelopeData<AssignmentBatchDto>(detailRes).suggestions).toHaveLength(1);
   });
 });
