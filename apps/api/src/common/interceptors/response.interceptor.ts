@@ -8,8 +8,12 @@ export interface ResponseShape<T> {
 }
 
 @Injectable()
-export class ResponseInterceptor<T> implements NestInterceptor<T, ResponseShape<T>> {
-  intercept(context: ExecutionContext, next: CallHandler): Observable<ResponseShape<T>> {
+export class ResponseInterceptor<T> implements NestInterceptor<T, T | ResponseShape<T>> {
+  intercept(context: ExecutionContext, next: CallHandler<T>): Observable<T | ResponseShape<T>> {
+    if (context.getType?.() === 'ws') {
+      return next.handle();
+    }
+
     return next.handle().pipe(
       map((payload) => {
         if (
@@ -18,7 +22,7 @@ export class ResponseInterceptor<T> implements NestInterceptor<T, ResponseShape<
           'data' in payload &&
           'meta' in payload
         ) {
-          return payload;
+          return payload as ResponseShape<T>;
         }
         return { data: payload };
       }),
