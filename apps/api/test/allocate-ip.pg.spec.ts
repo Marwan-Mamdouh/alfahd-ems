@@ -22,6 +22,7 @@ import type { NotificationsService } from '../src/notifications/notifications.se
 import type { StorageService } from '../src/storage/storage.interface.js';
 import type { UsersService } from '../src/users/users.service.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
+import type { RoutersService } from '../src/modules/routers/routers.service.js';
 import { TicketsService } from '../src/modules/tickets/tickets.service.js';
 
 const shouldRun = process.env.RUN_REAL_IP_TESTS === '1' && Boolean(process.env.DATABASE_URL);
@@ -47,6 +48,7 @@ describe.skipIf(!shouldRun)('IpService.allocateForTicket concurrency (real Postg
       {} as unknown as CustomersService,
       {} as unknown as UsersService,
       ipService,
+      {} as unknown as RoutersService,
     );
 
     await db.insert(schema.users).values({

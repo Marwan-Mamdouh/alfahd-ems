@@ -20,6 +20,7 @@ import type { SessionService } from '../src/redis/session.service.js';
 import type { StorageService } from '../src/storage/storage.interface.js';
 import { UsersService } from '../src/users/users.service.js';
 import { IpService } from '../src/modules/ip-management/ip.service.js';
+import type { RoutersService } from '../src/modules/routers/routers.service.js';
 
 const shouldRun = process.env.RUN_REAL_TICKET_TESTS === '1' && Boolean(process.env.DATABASE_URL);
 
@@ -40,6 +41,7 @@ describe.skipIf(!shouldRun)('TicketsService.createTicket numbering concurrency (
       new CustomersService(db),
       new UsersService(db, {} as EmailService, {} as SessionService),
       new IpService(db),
+      {} as RoutersService,
     );
 
     await db.insert(schema.users).values({

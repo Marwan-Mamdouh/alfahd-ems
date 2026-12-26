@@ -17,10 +17,15 @@ import {
   customers,
   ipAddresses,
   ipHistory,
+  products,
+  routerAssignments,
+  routers,
+  routerStatusHistory,
   tickets,
   users,
   warehouses,
 } from '../src/database/schema/index.js';
+import { and, isNull } from 'drizzle-orm';
 
 describe('Tickets (e2e, PGLite)', () => {
   let app: INestApplication;
@@ -339,12 +344,51 @@ describe('Tickets (e2e, PGLite)', () => {
       .expect(201);
     expect(uploadFileSpy).toHaveBeenCalledTimes(3);
 
+    const db = testDb.db as unknown as Db;
+    const [prod] = await db
+      .insert(products)
+      .values({
+        name: 'E2E Router',
+        sku: 'SKU-E2E-A3',
+        model: 'HG8245',
+        category: 'ROUTER',
+        isSerialized: true,
+        isActive: true,
+      })
+      .returning();
+    const [router] = await db
+      .insert(routers)
+      .values({
+        serialNumber: 'SN-E2E-A3',
+        productId: prod.id,
+        warehouseId: null,
+        status: 'ASSIGNED_TO_TECHNICIAN',
+        physicalCondition: 'SERVICEABLE',
+      })
+      .returning();
+    await db.insert(routerAssignments).values({
+      routerId: router.id,
+      holderType: 'TECHNICIAN',
+      technicianId: TECH_1_ID,
+      assignedBy: ADMIN_ID,
+    });
+    await db.insert(ipAddresses).values({
+      address: '10.30.0.1',
+      status: 'FREE',
+      isArchived: false,
+    });
+    await request(app.getHttpServer())
+      .post(`/tickets/${install.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+
     const completedInstallRes = await request(app.getHttpServer())
       .post(`/tickets/${install.id}/complete`)
       .set(tech1Header)
-      .send({})
+      .send({ routerId: router.id })
       .expect(200);
     expect(envelopeData<TicketDto>(completedInstallRes).status).toBe('COMPLETED');
+    expect(envelopeData<TicketDto>(completedInstallRes).assignedRouterId).toBe(router.id);
 
     // MAINTENANCE completes with 0 photos -> 200
     const maintRes = await request(app.getHttpServer())
@@ -1031,5 +1075,179 @@ describe('Tickets (e2e, PGLite)', () => {
       ticketNumber: t1.ticketNumber,
     });
     expect(releaseRow).toBeDefined();
+  });
+
+  it('completes full A5 lifecycle (Create -> Assign -> Start -> Photo -> Allocate IP -> Complete -> Rate) and enforces rating guards', async () => {
+    const db = testDb.db as unknown as Db;
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const adminHeader = getAuthHeader(jwtService, Role.ADMIN, ADMIN_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const [prod] = await db
+      .insert(products)
+      .values({
+        name: 'A5 Router',
+        sku: 'SKU-E2E-A5',
+        model: 'HG8245',
+        category: 'ROUTER',
+        isSerialized: true,
+        isActive: true,
+      })
+      .returning();
+    const [router] = await db
+      .insert(routers)
+      .values({
+        serialNumber: 'SN-E2E-A5',
+        productId: prod.id,
+        warehouseId: null,
+        status: 'ASSIGNED_TO_TECHNICIAN',
+        physicalCondition: 'SERVICEABLE',
+      })
+      .returning();
+    await db.insert(routerAssignments).values({
+      routerId: router.id,
+      holderType: 'TECHNICIAN',
+      technicianId: TECH_1_ID,
+      assignedBy: ADMIN_ID,
+    });
+    await db.insert(ipAddresses).values({
+      address: '10.50.0.10',
+      status: 'FREE',
+      isArchived: false,
+    });
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({ customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Full A5 flow' })
+      .expect(201);
+    const ticket = envelopeData<TicketDto>(createRes);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/photos`)
+      .set(tech1Header)
+      .attach('file', validPng, { filename: 'proof.png', contentType: 'image/png' })
+      .expect(201);
+
+    // Rating before COMPLETED -> 400 TICKET_NOT_COMPLETED
+    const earlyRateRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/rating`)
+      .set(csHeader)
+      .send({ rating: 5 })
+      .expect(400);
+    expect(earlyRateRes.body.code ?? earlyRateRes.body.error?.code).toBe('TICKET_NOT_COMPLETED');
+
+    // Missing routerId -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({})
+      .expect(400);
+
+    // Missing allocated IP -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({ routerId: router.id })
+      .expect(400);
+
+    const allocRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/allocate-ip`)
+      .set(tech1Header)
+      .expect(200);
+    const allocated = envelopeData<AllocateTicketIpResponseDto>(allocRes);
+
+    const completeRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({ routerId: router.id, notes: 'Installed cleanly' })
+      .expect(200);
+    const completed = envelopeData<TicketDto>(completeRes);
+    expect(completed.status).toBe('COMPLETED');
+    expect(completed.assignedRouterId).toBe(router.id);
+
+    // Verify router moved to INSTALLED_AT_CUSTOMER with CUSTOMER custody
+    const [updatedRouter] = await db.select().from(routers).where(eq(routers.id, router.id));
+    expect(updatedRouter.status).toBe('INSTALLED_AT_CUSTOMER');
+    expect(updatedRouter.warehouseId).toBeNull();
+    const activeCustody = await db
+      .select()
+      .from(routerAssignments)
+      .where(and(eq(routerAssignments.routerId, router.id), isNull(routerAssignments.releasedAt)));
+    expect(activeCustody).toHaveLength(1);
+    expect(activeCustody[0].holderType).toBe('CUSTOMER');
+    expect(activeCustody[0].customerId).toBe(CUSTOMER_ID);
+    const statusHistory = await db
+      .select()
+      .from(routerStatusHistory)
+      .where(eq(routerStatusHistory.routerId, router.id));
+    expect(statusHistory).toHaveLength(1);
+    expect(statusHistory[0].toStatus).toBe('INSTALLED_AT_CUSTOMER');
+
+    // Verify IP bound to customer with UPDATE_METADATA history
+    const [updatedIp] = await db
+      .select()
+      .from(ipAddresses)
+      .where(eq(ipAddresses.id, allocated.ipAddress.id));
+    expect(updatedIp.status).toBe('RESERVED');
+    expect(updatedIp.customerId).toBe(CUSTOMER_ID);
+    const bindHistory = await db
+      .select()
+      .from(ipHistory)
+      .where(
+        and(eq(ipHistory.ipId, allocated.ipAddress.id), eq(ipHistory.action, 'UPDATE_METADATA')),
+      );
+    expect(bindHistory).toHaveLength(1);
+
+    // TECHNICIAN cannot rate -> 403
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/rating`)
+      .set(tech1Header)
+      .send({ rating: 5 })
+      .expect(403);
+
+    // Invalid ratings -> 400
+    for (const badRating of [0, 6, 3.5]) {
+      await request(app.getHttpServer())
+        .post(`/tickets/${ticket.id}/rating`)
+        .set(csHeader)
+        .send({ rating: badRating })
+        .expect(400);
+    }
+
+    // Unknown ticket -> 404
+    await request(app.getHttpServer())
+      .post('/tickets/99999999-9999-4999-8999-999999999999/rating')
+      .set(csHeader)
+      .send({ rating: 5 })
+      .expect(404);
+
+    // CS and ADMIN can rate -> 200
+    const rateRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/rating`)
+      .set(csHeader)
+      .send({ rating: 5, feedback: 'Excellent technician' })
+      .expect(200);
+    const rated = envelopeData<TicketDto>(rateRes);
+    expect(rated.customerRating).toBe(5);
+    expect(rated.ratingFeedback).toBe('Excellent technician');
+    expect(rated.ratedBy).toBe(CS_ID);
+
+    const adminRateRes = await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/rating`)
+      .set(adminHeader)
+      .send({ rating: 4 })
+      .expect(200);
+    expect(envelopeData<TicketDto>(adminRateRes).customerRating).toBe(4);
   });
 });

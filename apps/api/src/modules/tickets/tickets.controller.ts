@@ -39,6 +39,7 @@ import {
   CompleteTicketDto,
   CreateTicketDto,
   QueryTicketsDto,
+  SubmitTicketRatingDto,
   TicketListResponseDto,
   TicketPhotoResponseDto,
   TicketResponseDto,
@@ -296,9 +297,10 @@ export class TicketsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Complete an IN_PROGRESS ticket',
-    description: 'Transitions an IN_PROGRESS ticket to COMPLETED and records completedAt.',
+    description:
+      'Transitions an IN_PROGRESS ticket to COMPLETED. For INSTALLATION tickets, atomically requires >= 1 photo, routerId, and an allocated RESERVED IP, transitions the router to INSTALLED_AT_CUSTOMER, and binds the customer to the IP in one transaction.',
   })
-  @ApiParam({ name: 'id', description: 'Ticket UUID' })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'Ticket UUID' })
   @ApiOkResponse({
     description: 'Ticket completed',
     schema: {
@@ -309,17 +311,52 @@ export class TicketsController {
   })
   @ApiBadRequestResponse({
     description:
-      'Invalid transition or missing completion photo for INSTALLATION ticket (PHOTO_REQUIRED_FOR_INSTALLATION)',
+      'Invalid transition, missing completion photo (PHOTO_REQUIRED_FOR_INSTALLATION), missing routerId (ROUTER_REQUIRED_FOR_INSTALLATION), or missing allocated IP (IP_REQUIRED_FOR_INSTALLATION)',
+  })
+  @ApiConflictResponse({
+    description:
+      'Router not SERVICEABLE, custody mismatch (ROUTER_CUSTODY_MISMATCH), or IP not RESERVED (IP_NOT_RESERVED)',
   })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
   @ApiForbiddenResponse({ description: 'Only assigned technician can complete ticket' })
-  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  @ApiNotFoundResponse({ description: 'Ticket, router, customer, or IP not found' })
   async complete(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CompleteTicketDto,
     @CurrentUser() user: JwtUser,
   ): Promise<TicketResponseDto> {
     return this.ticketsService.complete(id, dto, user);
+  }
+
+  @Post(routes.tickets.rating)
+  @Roles(Role.ADMIN, Role.CS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Submit a customer satisfaction rating for a COMPLETED ticket',
+    description:
+      'Records an integer rating from 1 to 5 and optional feedback on a COMPLETED ticket. Technicians are forbidden.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'Ticket UUID' })
+  @ApiOkResponse({
+    description: 'Rating recorded',
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(TicketResponseDto) } },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid rating value or ticket is not COMPLETED (TICKET_NOT_COMPLETED)',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  @ApiNotFoundResponse({ description: 'Ticket not found' })
+  async rate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SubmitTicketRatingDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<TicketResponseDto> {
+    return this.ticketsService.rate(id, dto, user);
   }
 
   @Post(routes.tickets.cancel)

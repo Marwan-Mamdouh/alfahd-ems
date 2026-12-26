@@ -8,7 +8,18 @@ import {
 } from '@nestjs/common';
 import { Role } from '@alfahd/types';
 import type { Db } from '../../database/database.module.js';
-import { customers, ipAddresses, users, warehouses } from '../../database/schema/index.js';
+import {
+  customers,
+  ipAddresses,
+  ipHistory,
+  products,
+  routerAssignments,
+  routers,
+  tickets,
+  ticketStatusHistory,
+  users,
+  warehouses,
+} from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { CustomersService } from '../customers/customers.service.js';
 import type { EmailService } from '../../email/email.service.js';
@@ -16,7 +27,10 @@ import type { NotificationsService } from '../../notifications/notifications.ser
 import type { SessionService } from '../../redis/session.service.js';
 import type { StorageService } from '../../storage/storage.interface.js';
 import { UsersService } from '../../users/users.service.js';
+import { InventoryService } from '../inventory/inventory.service.js';
 import { IpService } from '../ip-management/ip.service.js';
+import { RoutersService } from '../routers/routers.service.js';
+import { and, eq, isNull } from 'drizzle-orm';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
   TicketsService,
@@ -51,6 +65,8 @@ const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444';
 describe('TicketsService (PGLite)', () => {
   let testDb: PgliteTestDb;
   let service: TicketsService;
+  let routersService: RoutersService;
+  let ipService: IpService;
   const enqueuePush = vi.fn();
   const storage = {
     uploadFile: vi.fn(),
@@ -58,16 +74,54 @@ describe('TicketsService (PGLite)', () => {
     getOptimizedUrl: vi.fn(),
   };
 
+  async function seedInstallAssets(technicianId: string, serial = 'SN-A5-001') {
+    const db = testDb.db as unknown as Db;
+    const [prod] = await db
+      .insert(products)
+      .values({
+        name: 'ONT Router',
+        sku: `SKU-${serial}`,
+        model: 'HG8245',
+        category: 'ROUTER',
+        isSerialized: true,
+        isActive: true,
+      })
+      .returning();
+    const router = await routersService.create(
+      {
+        serialNumber: serial,
+        productId: prod.id,
+        warehouseId: WAREHOUSE_ID,
+        isNewReceipt: true,
+      },
+      CS_USER.userId,
+    );
+    await routersService.assign(router.id, { technicianId }, CS_USER.userId);
+    const [ip] = await db
+      .insert(ipAddresses)
+      .values({ address: '10.99.0.10', status: 'FREE', isArchived: false })
+      .returning();
+    return { router, ip };
+  }
+
   beforeAll(async () => {
     testDb = await createPgliteTestDb();
     const db = testDb.db as unknown as Db;
+    const customersService = new CustomersService(db);
+    const usersService = new UsersService(db, {} as EmailService, {} as SessionService);
+    const inventoryService = new InventoryService(db, usersService);
+    ipService = new IpService(db);
+    routersService = new RoutersService(db, inventoryService, usersService, customersService, {
+      add: vi.fn(),
+    } as never);
     service = new TicketsService(
       db,
       { enqueuePush } as unknown as NotificationsService,
       storage as unknown as StorageService,
-      new CustomersService(testDb.db as unknown as Db),
-      new UsersService(testDb.db as unknown as Db, {} as EmailService, {} as SessionService),
-      new IpService(db),
+      customersService,
+      usersService,
+      ipService,
+      routersService,
     );
   });
 
@@ -403,8 +457,12 @@ describe('TicketsService (PGLite)', () => {
       expect(photo2.sizeBytes).toBe(validJpeg.length);
       expect(await service.countByTicketId(install.id)).toBe(2);
 
-      const completed = await service.complete(install.id, {}, TECH_1);
+      const { router } = await seedInstallAssets(TECH_1.userId, 'SN-A3-001');
+      await service.allocateIp(install.id, TECH_1);
+
+      const completed = await service.complete(install.id, { routerId: router.id }, TECH_1);
       expect(completed.status).toBe('COMPLETED');
+      expect(completed.assignedRouterId).toBe(router.id);
     });
 
     it('rejects upload on non-IN_PROGRESS ticket and allows TECHNICAL_ISSUE / COMPLAINT with 0 photos', async () => {
@@ -538,6 +596,219 @@ describe('TicketsService (PGLite)', () => {
 
       await service.start(install.id, TECH_1);
       await expect(service.allocateIp(install.id, TECH_2)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('atomic installation close & CS rating (A5)', () => {
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    async function prepareReadyInstall(serial: string) {
+      vi.mocked(storage.uploadFile).mockResolvedValueOnce({
+        url: `https://cdn.example.com/${serial}.png`,
+        publicId: `tickets/${serial}`,
+      });
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install A5' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(install.id, TECH_1);
+      await service.uploadPhoto(
+        install.id,
+        { buffer: validPng, mimetype: 'image/png', size: validPng.length } as Express.Multer.File,
+        TECH_1,
+      );
+      const { router, ip } = await seedInstallAssets(TECH_1.userId, serial);
+      return { install, router, ip };
+    }
+
+    it('rejects missing routerId and missing allocated IP on INSTALLATION complete', async () => {
+      const { install, router } = await prepareReadyInstall('SN-A5-MISS');
+
+      await expect(service.complete(install.id, {}, TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'ROUTER_REQUIRED_FOR_INSTALLATION' }),
+      });
+
+      await expect(
+        service.complete(install.id, { routerId: router.id }, TECH_1),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'IP_REQUIRED_FOR_INSTALLATION' }),
+      });
+    });
+
+    it('rejects router custody mismatch (wrong tech) and non-SERVICEABLE router on INSTALLATION complete', async () => {
+      const db = testDb.db as unknown as Db;
+      const { install } = await prepareReadyInstall('SN-A5-OWN');
+      await service.allocateIp(install.id, TECH_1);
+
+      // Router held by TECH_2 instead of TECH_1 -> 409 ROUTER_CUSTODY_MISMATCH
+      const [otherProd] = await db
+        .insert(products)
+        .values({
+          name: 'Other Router',
+          sku: 'SKU-SN-A5-TECH2',
+          model: 'HG8245',
+          category: 'ROUTER',
+          isSerialized: true,
+          isActive: true,
+        })
+        .returning();
+      const tech2Router = await routersService.create(
+        {
+          serialNumber: 'SN-A5-TECH2',
+          productId: otherProd.id,
+          warehouseId: WAREHOUSE_ID,
+          isNewReceipt: true,
+        },
+        CS_USER.userId,
+      );
+      await routersService.assign(tech2Router.id, { technicianId: TECH_2.userId }, CS_USER.userId);
+
+      await expect(
+        service.complete(install.id, { routerId: tech2Router.id }, TECH_1),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'ROUTER_CUSTODY_MISMATCH' }),
+      });
+
+      // Non-SERVICEABLE router held by TECH_1 -> 409 ROUTER_NOT_SERVICEABLE
+      const [dmgProd] = await db
+        .insert(products)
+        .values({
+          name: 'Damaged Router',
+          sku: 'SKU-SN-A5-DMG',
+          model: 'HG8245',
+          category: 'ROUTER',
+          isSerialized: true,
+          isActive: true,
+        })
+        .returning();
+      const damagedRouter = await routersService.create(
+        {
+          serialNumber: 'SN-A5-DMG',
+          productId: dmgProd.id,
+          warehouseId: WAREHOUSE_ID,
+          isNewReceipt: true,
+        },
+        CS_USER.userId,
+      );
+      await routersService.assign(
+        damagedRouter.id,
+        { technicianId: TECH_1.userId },
+        CS_USER.userId,
+      );
+      await routersService.updateCondition(
+        damagedRouter.id,
+        { physicalCondition: 'DAMAGED', reason: 'Broken antenna' },
+        CS_USER.userId,
+      );
+
+      await expect(
+        service.complete(install.id, { routerId: damagedRouter.id }, TECH_1),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'ROUTER_NOT_SERVICEABLE' }),
+      });
+
+      // Ticket stays IN_PROGRESS
+      const [reloaded] = await db.select().from(tickets).where(eq(tickets.id, install.id));
+      expect(reloaded.status).toBe('IN_PROGRESS');
+      expect(reloaded.assignedRouterId).toBeNull();
+    });
+
+    it('rolls back ticket, status history, router custody, and IP bind when router transition fails', async () => {
+      const db = testDb.db as unknown as Db;
+      const { install, router, ip } = await prepareReadyInstall('SN-A5-RFAIL');
+      await service.allocateIp(install.id, TECH_1);
+
+      const transitionSpy = vi
+        .spyOn(routersService, 'transition')
+        .mockRejectedValueOnce(new Error('Injected router failure'));
+
+      await expect(service.complete(install.id, { routerId: router.id }, TECH_1)).rejects.toThrow(
+        'Injected router failure',
+      );
+      transitionSpy.mockRestore();
+
+      const [reloadedTicket] = await db.select().from(tickets).where(eq(tickets.id, install.id));
+      expect(reloadedTicket.status).toBe('IN_PROGRESS');
+      expect(reloadedTicket.assignedRouterId).toBeNull();
+
+      const completedHistory = await db
+        .select()
+        .from(ticketStatusHistory)
+        .where(
+          and(
+            eq(ticketStatusHistory.ticketId, install.id),
+            eq(ticketStatusHistory.toStatus, 'COMPLETED'),
+          ),
+        );
+      expect(completedHistory).toHaveLength(0);
+
+      const [reloadedIp] = await db.select().from(ipAddresses).where(eq(ipAddresses.id, ip.id));
+      expect(reloadedIp.customerId).toBeNull();
+      const bindRows = await db
+        .select()
+        .from(ipHistory)
+        .where(and(eq(ipHistory.ipId, ip.id), eq(ipHistory.action, 'UPDATE_METADATA')));
+      expect(bindRows).toHaveLength(0);
+    });
+
+    it('rolls back ticket, status history, and router custody when IP bindCustomer fails', async () => {
+      const db = testDb.db as unknown as Db;
+      const { install, router } = await prepareReadyInstall('SN-A5-IFAIL');
+      await service.allocateIp(install.id, TECH_1);
+
+      const bindSpy = vi
+        .spyOn(ipService, 'bindCustomer')
+        .mockRejectedValueOnce(new Error('Injected IP failure'));
+
+      await expect(service.complete(install.id, { routerId: router.id }, TECH_1)).rejects.toThrow(
+        'Injected IP failure',
+      );
+      bindSpy.mockRestore();
+
+      const [reloadedTicket] = await db.select().from(tickets).where(eq(tickets.id, install.id));
+      expect(reloadedTicket.status).toBe('IN_PROGRESS');
+      expect(reloadedTicket.assignedRouterId).toBeNull();
+
+      const [reloadedRouter] = await db.select().from(routers).where(eq(routers.id, router.id));
+      expect(reloadedRouter.status).toBe('ASSIGNED_TO_TECHNICIAN');
+
+      const activeCustody = await db
+        .select()
+        .from(routerAssignments)
+        .where(
+          and(eq(routerAssignments.routerId, router.id), isNull(routerAssignments.releasedAt)),
+        );
+      expect(activeCustody).toHaveLength(1);
+      expect(activeCustody[0].holderType).toBe('TECHNICIAN');
+      expect(activeCustody[0].technicianId).toBe(TECH_1.userId);
+    });
+
+    it('rejects rating non-COMPLETED tickets and records rating/feedback on COMPLETED tickets', async () => {
+      const { install, router } = await prepareReadyInstall('SN-A5-RATE');
+      await service.allocateIp(install.id, TECH_1);
+
+      await expect(
+        service.rate(install.id, { rating: 5, feedback: 'Too early' }, CS_USER),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TICKET_NOT_COMPLETED' }),
+      });
+
+      await service.complete(install.id, { routerId: router.id }, TECH_1);
+
+      const rated = await service.rate(
+        install.id,
+        { rating: 5, feedback: '  Great job  ' },
+        CS_USER,
+      );
+      expect(rated.customerRating).toBe(5);
+      expect(rated.ratingFeedback).toBe('Great job');
+      expect(rated.ratedBy).toBe(CS_USER.userId);
+      expect(rated.ratedAt).toBeTruthy();
+
+      const blankFeedback = await service.rate(install.id, { rating: 4, feedback: '   ' }, CS_USER);
+      expect(blankFeedback.customerRating).toBe(4);
+      expect(blankFeedback.ratingFeedback).toBeNull();
     });
   });
 });
