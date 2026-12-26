@@ -9,6 +9,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 import { corsOrigins } from './config/refresh-cookie.js';
 import { createSwaggerDocumentConfig } from './swagger/swagger-config.js';
+import { createSocketIoAdapter } from './tracking/socket-io-adapter.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -39,6 +40,7 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useWebSocketAdapter(await createSocketIoAdapter(app, configService));
   app.enableShutdownHooks();
 
   const config = createSwaggerDocumentConfig();
