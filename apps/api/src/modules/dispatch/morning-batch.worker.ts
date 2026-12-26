@@ -1,0 +1,35 @@
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { Job, UnrecoverableError } from 'bullmq';
+import { closeWorkerSafely } from '../../jobs/worker-providers.js';
+import { DispatchService, MORNING_BATCH_QUEUE_NAME } from './dispatch.service.js';
+
+export interface MorningBatchJobData {
+  triggeredBy?: string | null;
+}
+
+@Processor(MORNING_BATCH_QUEUE_NAME)
+@Injectable()
+export class MorningBatchWorker extends WorkerHost implements OnApplicationShutdown {
+  private readonly logger = new Logger(MorningBatchWorker.name);
+
+  constructor(private readonly dispatchService: DispatchService) {
+    super();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await closeWorkerSafely(this);
+  }
+
+  async process(job: Job<MorningBatchJobData>): Promise<void> {
+    if (job.name !== 'run-morning-batch') {
+      throw new UnrecoverableError(`Unsupported morning batch job name: ${String(job.name)}`);
+    }
+
+    this.logger.log(`Starting morning batch job ${job.id}`);
+    const batch = await this.dispatchService.runMorningBatch(job.data?.triggeredBy ?? null);
+    this.logger.log(
+      `Finished morning batch job ${job.id}: batch=${batch.id}, suggestions=${batch.suggestions?.length ?? 0}, unplaced=${batch.unplacedTicketIds.length}`,
+    );
+  }
+}

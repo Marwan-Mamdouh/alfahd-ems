@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { Role } from '@alfahd/types';
 import type { Db } from '../../database/database.module.js';
-import { systemSettingHistory, systemSettings, users } from '../../database/schema/index.js';
+import {
+  customers,
+  systemSettingHistory,
+  systemSettings,
+  tickets,
+  users,
+  warehouses,
+} from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
@@ -14,6 +21,7 @@ import {
   MORNING_BATCH_SCHEDULER_ID,
   MORNING_BATCH_SETTING_KEY,
   buildMorningBatchCronPattern,
+  normalizeMorningBatchSettings,
 } from './dispatch.service.js';
 
 const ADMIN: JwtUser = {
@@ -141,5 +149,355 @@ describe('DispatchService (B1, PGLite)', () => {
     ).rejects.toThrow(BadRequestException);
     const rows = await db.select().from(systemSettings);
     expect(rows).toHaveLength(0);
+  });
+
+  it('runMorningBatch persists DRAFT batch and PROPOSED suggestions without mutating tickets', async () => {
+    const warehouseId = 'bbbb1111-1111-4111-8111-111111111111';
+    const techId = 'cccc1111-1111-4111-8111-111111111111';
+    const customerId = 'dddd1111-1111-4111-8111-111111111111';
+    const ticketId = 'eeee1111-1111-4111-8111-111111111111';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values({
+      id: techId,
+      name: 'Tech 1',
+      email: 'tech1@alfahd.local',
+      passwordHash: 'hash',
+      role: Role.TECHNICIAN,
+      department: 'TECHNICAL',
+      status: 'ACTIVE',
+      isActive: true,
+      assignedWarehouseId: warehouseId,
+    });
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Customer 1',
+      phone: '+201000000001',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      id: ticketId,
+      ticketNumber: 'TCK-20261219-0001',
+      customerId,
+      type: 'INSTALLATION',
+      priority: 'HIGH',
+      status: 'PENDING',
+      description: 'Install fiber',
+      createdByUserId: ADMIN.userId,
+    });
+
+    const batch = await service.runMorningBatch(ADMIN.userId);
+    expect(batch.type).toBe('MORNING');
+    expect(batch.status).toBe('DRAFT');
+    expect(batch.suggestions).toHaveLength(1);
+    expect(batch.suggestions![0].suggestedTechnicianId).toBe(techId);
+    expect(batch.technicianSnapshots[techId]).toEqual({
+      monthlyCompletedInstalls: 0,
+      activeLoadAtRun: 0,
+      warehouseId,
+    });
+  });
+
+  it('excludes ON_LEAVE, INACTIVE, and inactive-warehouse techs while including eligible techs without check-in', async () => {
+    const activeWhId = 'bbbb1111-1111-4111-8111-111111111111';
+    const inactiveWhId = 'bbbb2222-2222-4222-8222-222222222222';
+    const eligibleTechId = 'cccc1111-1111-4111-8111-111111111111';
+    const onLeaveTechId = 'cccc2222-2222-4222-8222-222222222222';
+    const inactiveTechId = 'cccc3333-3333-4333-8333-333333333333';
+    const inactiveWhTechId = 'cccc4444-4444-4444-8444-444444444444';
+    const customerId = 'dddd1111-1111-4111-8111-111111111111';
+
+    await db.insert(warehouses).values([
+      { id: activeWhId, name: 'Active WH', gpsLat: 30.04, gpsLng: 31.23, isActive: true },
+      { id: inactiveWhId, name: 'Inactive WH', gpsLat: 30.04, gpsLng: 31.23, isActive: false },
+    ]);
+    await db.insert(users).values([
+      {
+        id: eligibleTechId,
+        name: 'Eligible Tech',
+        email: 'eligible@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: activeWhId,
+      },
+      {
+        id: onLeaveTechId,
+        name: 'On Leave Tech',
+        email: 'leave@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ON_LEAVE',
+        isActive: true,
+        assignedWarehouseId: activeWhId,
+      },
+      {
+        id: inactiveTechId,
+        name: 'Inactive Tech',
+        email: 'inactive@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'INACTIVE',
+        isActive: false,
+        assignedWarehouseId: activeWhId,
+      },
+      {
+        id: inactiveWhTechId,
+        name: 'Inactive WH Tech',
+        email: 'inactivewh@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: inactiveWhId,
+      },
+    ]);
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Customer 1',
+      phone: '+201000000001',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      ticketNumber: 'TCK-20261225-0001',
+      customerId,
+      type: 'MAINTENANCE',
+      priority: 'HIGH',
+      status: 'PENDING',
+      description: 'Repair',
+      createdByUserId: ADMIN.userId,
+    });
+
+    const batch = await service.runMorningBatch(ADMIN.userId);
+    expect(Object.keys(batch.technicianSnapshots)).toEqual([eligibleTechId]);
+    expect(batch.suggestions![0].suggestedTechnicianId).toBe(eligibleTechId);
+  });
+
+  it('normalizes weekdays by deduping and sorting', () => {
+    expect(normalizeMorningBatchSettings({ weekdays: [4, 0, 2, 0] }).weekdays).toEqual([0, 2, 4]);
+  });
+
+  it('counts Cairo month installs, active load, and enforces dailyCap from system_settings', async () => {
+    const warehouseId = 'bbbb1111-1111-4111-8111-111111111111';
+    const techBusyId = 'cccc1111-1111-4111-8111-111111111111';
+    const techFreeId = 'cccc2222-2222-4222-8222-222222222222';
+    const customerId = 'dddd1111-1111-4111-8111-111111111111';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Cairo WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values([
+      {
+        id: techBusyId,
+        name: 'Tech Busy',
+        email: 'busy@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+      {
+        id: techFreeId,
+        name: 'Tech Free',
+        email: 'free@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+    ]);
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Customer Cairo',
+      phone: '+201000000009',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+
+    await db.insert(systemSettings).values({
+      key: MORNING_BATCH_SETTING_KEY,
+      value: {
+        ...DEFAULT_MORNING_BATCH_SETTINGS,
+        dailyCap: 1,
+      },
+      updatedBy: ADMIN.userId,
+    });
+
+    await db.insert(tickets).values([
+      // Completed Dec 1 00:30 Cairo time (2026-11-30T22:30:00Z) -> counts in Dec 2026
+      {
+        ticketNumber: 'TCK-20261201-0001',
+        customerId,
+        type: 'INSTALLATION',
+        priority: 'MEDIUM',
+        status: 'COMPLETED',
+        description: 'Dec boundary install',
+        assignedTechnicianId: techBusyId,
+        completedAt: new Date('2026-11-30T22:30:00.000Z'),
+        createdByUserId: ADMIN.userId,
+      },
+      // Completed Nov 30 23:30 Cairo time (2026-11-30T21:30:00Z) -> excluded from Dec 2026
+      {
+        ticketNumber: 'TCK-20261130-0001',
+        customerId,
+        type: 'INSTALLATION',
+        priority: 'MEDIUM',
+        status: 'COMPLETED',
+        description: 'Nov install',
+        assignedTechnicianId: techBusyId,
+        completedAt: new Date('2026-11-30T21:30:00.000Z'),
+        createdByUserId: ADMIN.userId,
+      },
+      // Active ticket puts techBusy at dailyCap (1)
+      {
+        ticketNumber: 'TCK-20261215-0001',
+        customerId,
+        type: 'MAINTENANCE',
+        priority: 'MEDIUM',
+        status: 'IN_PROGRESS',
+        description: 'Active job',
+        assignedTechnicianId: techBusyId,
+        createdByUserId: ADMIN.userId,
+      },
+      // Pending ticket should go to techFree
+      {
+        ticketNumber: 'TCK-20261215-0002',
+        customerId,
+        type: 'INSTALLATION',
+        priority: 'HIGH',
+        status: 'PENDING',
+        description: 'New install',
+        createdByUserId: ADMIN.userId,
+      },
+    ]);
+
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-15T06:00:00.000Z'));
+      const batch = await service.runMorningBatch(ADMIN.userId);
+      expect(batch.runDate).toBe('2026-12-15');
+      expect(batch.technicianSnapshots[techBusyId]).toEqual({
+        monthlyCompletedInstalls: 1,
+        activeLoadAtRun: 1,
+        warehouseId,
+      });
+      expect(batch.technicianSnapshots[techFreeId]).toEqual({
+        monthlyCompletedInstalls: 0,
+        activeLoadAtRun: 0,
+        warehouseId,
+      });
+      expect(batch.suggestions).toHaveLength(1);
+      expect(batch.suggestions![0].suggestedTechnicianId).toBe(techFreeId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips already-PROPOSED tickets on re-run without hitting the unique index', async () => {
+    const warehouseId = 'bbbb1111-1111-4111-8111-111111111111';
+    const techId = 'cccc1111-1111-4111-8111-111111111111';
+    const customerId = 'dddd1111-1111-4111-8111-111111111111';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values({
+      id: techId,
+      name: 'Tech 1',
+      email: 'tech1@alfahd.local',
+      passwordHash: 'hash',
+      role: Role.TECHNICIAN,
+      department: 'TECHNICAL',
+      status: 'ACTIVE',
+      isActive: true,
+      assignedWarehouseId: warehouseId,
+    });
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Customer 1',
+      phone: '+201000000001',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      ticketNumber: 'TCK-20261225-0002',
+      customerId,
+      type: 'INSTALLATION',
+      priority: 'HIGH',
+      status: 'PENDING',
+      description: 'Install fiber',
+      createdByUserId: ADMIN.userId,
+    });
+
+    const first = await service.runMorningBatch(ADMIN.userId);
+    expect(first.suggestions).toHaveLength(1);
+
+    const second = await service.runMorningBatch(ADMIN.userId);
+    expect(second.suggestions).toHaveLength(0);
+    expect(second.unplacedTicketIds).toEqual([]);
+  });
+
+  it('filters listBatches by type, status, runDate and throws NotFoundException for unknown batch id', async () => {
+    const batch = await service.runMorningBatch(ADMIN.userId);
+
+    const matching = await service.listBatches({
+      type: 'MORNING',
+      status: 'DRAFT',
+      runDate: batch.runDate,
+      page: 1,
+      limit: 10,
+    });
+    expect(matching.total).toBe(1);
+    expect(matching.items[0].id).toBe(batch.id);
+
+    const nonMatchingDate = await service.listBatches({
+      type: 'MORNING',
+      status: 'DRAFT',
+      runDate: '2000-01-01',
+    });
+    expect(nonMatchingDate.total).toBe(0);
+    expect(nonMatchingDate.items).toEqual([]);
+
+    const nonMatchingStatus = await service.listBatches({
+      status: 'COMPLETED',
+    });
+    expect(nonMatchingStatus.total).toBe(0);
+
+    await expect(service.getBatchById('99999999-9999-4999-8999-999999999999')).rejects.toThrow(
+      NotFoundException,
+    );
   });
 });

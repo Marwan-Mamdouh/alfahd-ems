@@ -128,6 +128,9 @@ export const routes = {
   dispatch: {
     root: 'dispatch',
     morningBatchSettings: 'settings/morning-batch',
+    runMorningBatch: 'batches/morning/run',
+    batches: 'batches',
+    batchId: 'batches/:id',
   },
 } as const;
 

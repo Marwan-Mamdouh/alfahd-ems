@@ -60,7 +60,7 @@ export function isAfterCutoff(
 
 const offsetPartFormatters = new Map<string, Intl.DateTimeFormat>();
 
-function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
+export function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {
   let formatter = offsetPartFormatters.get(timeZone);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-CA', {
