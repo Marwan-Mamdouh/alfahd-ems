@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -15,11 +16,13 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
   Role,
@@ -104,17 +107,35 @@ export class RoutersController {
 
   @Patch(routes.routers.transition)
   @Roles(Role.ADMIN, Role.WAREHOUSE_STAFF)
-  @ApiOperation({ summary: 'Transition router lifecycle status along the approved whitelist' })
-  @ApiParam({ name: 'id', description: 'Router UUID' })
+  @ApiOperation({
+    summary: 'Transition router lifecycle status along the approved whitelist',
+    description:
+      'Direct REST transitions to INSTALLED_AT_CUSTOMER are restricted to ADMIN and require a valid customerId and SERVICEABLE router condition.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid', description: 'Router UUID' })
   @ApiOkResponse({ description: 'Router lifecycle status transitioned successfully' })
   @ApiBadRequestResponse({
-    description: 'Invalid status transition, missing/empty reason, or invalid target warehouse',
+    description:
+      'Invalid status transition, missing/empty reason, missing customerId, or invalid target warehouse',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({
+    description: 'Only ADMIN can directly transition a router to INSTALLED_AT_CUSTOMER',
+  })
+  @ApiNotFoundResponse({ description: 'Router, warehouse, or customer not found' })
+  @ApiConflictResponse({
+    description: 'Router is not SERVICEABLE or active technician custody does not match',
   })
   transition(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: TransitionRouterDto,
     @CurrentUser() user: JwtUser,
   ): Promise<RouterDto> {
+    if (dto.status === 'INSTALLED_AT_CUSTOMER' && user.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Only ADMIN can directly transition a router to INSTALLED_AT_CUSTOMER',
+      );
+    }
     return this.routersService.transition(id, dto, user.userId);
   }
 

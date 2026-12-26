@@ -30,6 +30,22 @@ export class TransitionRouterDto implements ITransitionRouterDto {
   @IsUUID()
   targetWarehouseId?: string;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Customer UUID (required when status is INSTALLED_AT_CUSTOMER)',
+  })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Expected active technician custodian UUID verified during customer installation',
+  })
+  @IsOptional()
+  @IsUUID()
+  expectedTechnicianId?: string;
+
   @ApiPropertyOptional({ description: 'Optional operational notes' })
   @IsOptional()
   @IsString()

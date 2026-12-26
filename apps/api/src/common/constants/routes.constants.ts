@@ -75,6 +75,8 @@ export const routes = {
     allocateIpById: (id: string) => `tickets/${id}/allocate-ip`,
     photos: ':id/photos',
     photosById: (id: string) => `tickets/${id}/photos`,
+    rating: ':id/rating',
+    ratingById: (id: string) => `tickets/${id}/rating`,
   },
   inventory: {
     root: 'inventory',

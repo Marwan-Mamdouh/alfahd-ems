@@ -23,6 +23,7 @@ import {
 } from '@alfahd/types';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { applyStockDeltaLocked } from '../inventory/stock-delta.js';
+import { CustomersService } from '../customers/customers.service.js';
 import { UsersService } from '../../users/users.service.js';
 import { reportRetentionOptions } from '../../jobs/report-retention.js';
 import type {
@@ -43,8 +44,10 @@ interface CustodySnapshot {
   holderType: schema.RouterAssignment['holderType'];
   warehouseId: string | null;
   technicianId: string | null;
+  customerId: string | null;
   warehouseName?: string | null;
   technicianName?: string | null;
+  customerName?: string | null;
 }
 
 interface RouterDetailWithCustodyRow {
@@ -64,8 +67,10 @@ interface RouterDetailWithCustodyRow {
     holderType: schema.RouterAssignment['holderType'] | null;
     warehouseId: string | null;
     technicianId: string | null;
+    customerId: string | null;
     warehouseName: string | null;
     technicianName: string | null;
+    customerName: string | null;
   } | null;
 }
 
@@ -75,6 +80,7 @@ export class RoutersService {
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly inventoryService: InventoryService,
     private readonly usersService: UsersService,
+    private readonly customersService: CustomersService,
     @InjectQueue('reports') private readonly reportsQueue: Queue,
   ) {}
 
@@ -100,8 +106,10 @@ export class RoutersService {
           holderType: schema.routerAssignments.holderType,
           warehouseId: schema.routerAssignments.warehouseId,
           technicianId: schema.routerAssignments.technicianId,
+          customerId: schema.routerAssignments.customerId,
           warehouseName: custodyWarehouse.name,
           technicianName: custodyTechnician.name,
+          customerName: schema.customers.name,
         },
       })
       .from(schema.routers)
@@ -115,7 +123,8 @@ export class RoutersService {
         ),
       )
       .leftJoin(custodyWarehouse, eq(schema.routerAssignments.warehouseId, custodyWarehouse.id))
-      .leftJoin(custodyTechnician, eq(schema.routerAssignments.technicianId, custodyTechnician.id));
+      .leftJoin(custodyTechnician, eq(schema.routerAssignments.technicianId, custodyTechnician.id))
+      .leftJoin(schema.customers, eq(schema.routerAssignments.customerId, schema.customers.id));
   }
 
   private mapJoinedRowToDto(row: RouterDetailWithCustodyRow): RouterDto {
@@ -125,8 +134,10 @@ export class RoutersService {
             holderType: row.custody.holderType,
             warehouseId: row.custody.warehouseId,
             technicianId: row.custody.technicianId,
+            customerId: row.custody.customerId,
             warehouseName: row.custody.warehouseName,
             technicianName: row.custody.technicianName,
+            customerName: row.custody.customerName,
           }
         : null;
 
@@ -601,10 +612,63 @@ export class RoutersService {
         // Custody is closed and remains empty
         await this.releaseActiveAssignment(id, tx);
       } else if (dto.status === 'INSTALLED_AT_CUSTOMER') {
-        // Customer identity and target validation are deferred to a later milestone.
-        throw new BadRequestException(
-          'Customer installation is unavailable until customer custody targets are supported',
-        );
+        const customerId = dto.customerId?.trim();
+        if (!customerId) {
+          throw new BadRequestException(
+            'A valid customerId is required when transitioning a router to INSTALLED_AT_CUSTOMER',
+          );
+        }
+
+        if (router.physicalCondition !== 'SERVICEABLE') {
+          throw new ConflictException({
+            code: 'ROUTER_NOT_SERVICEABLE',
+            message: `Router ${router.serialNumber} cannot be installed because its physical condition is ${router.physicalCondition}`,
+          });
+        }
+
+        // Application-level customer check (no DB FK on router_assignments.customer_id until M4a).
+        await this.customersService.findById(customerId, tx);
+
+        const [openAssignment] = await tx
+          .select()
+          .from(schema.routerAssignments)
+          .where(
+            and(
+              eq(schema.routerAssignments.routerId, id),
+              isNull(schema.routerAssignments.releasedAt),
+            ),
+          )
+          .limit(1);
+
+        if (
+          !openAssignment ||
+          openAssignment.holderType !== 'TECHNICIAN' ||
+          !openAssignment.technicianId
+        ) {
+          throw new ConflictException({
+            code: 'ROUTER_CUSTODY_MISMATCH',
+            message: `Router ${router.serialNumber} does not have active technician custody`,
+          });
+        }
+
+        if (dto.expectedTechnicianId && openAssignment.technicianId !== dto.expectedTechnicianId) {
+          throw new ConflictException({
+            code: 'ROUTER_CUSTODY_MISMATCH',
+            message: `Router ${router.serialNumber} is not held by the expected technician`,
+          });
+        }
+
+        await this.releaseActiveAssignment(id, tx);
+        await tx.insert(schema.routerAssignments).values({
+          routerId: id,
+          holderType: 'CUSTOMER',
+          warehouseId: null,
+          technicianId: null,
+          customerId,
+          assignedBy: responsibleUserId,
+          notes: dto.notes ?? trimmedReason,
+        });
+        newWarehouseId = null;
       } else if (dto.status === 'RETURNED') {
         if (router.status === 'INSTALLED_AT_CUSTOMER' && !dto.targetWarehouseId) {
           throw new BadRequestException(
@@ -685,6 +749,7 @@ export class RoutersService {
         .set({
           status: dto.status,
           warehouseId: newWarehouseId,
+          ...(dto.status === 'INSTALLED_AT_CUSTOMER' ? { externalLocation: null } : {}),
           notes: dto.notes ?? router.notes,
           updatedAt: new Date(),
         })
@@ -934,6 +999,7 @@ export class RoutersService {
       warehouseName: normalizeOptionalName(warehouseName),
       technicianId: a.technicianId,
       technicianName: normalizeOptionalName(technicianName),
+      customerId: a.customerId,
       assignedAt: a.assignedAt.toISOString(),
       releasedAt: a.releasedAt ? a.releasedAt.toISOString() : null,
       assignedBy: a.assignedBy,
@@ -1039,6 +1105,8 @@ export class RoutersService {
     let currentHolderName: string | null = null;
     if (custody?.holderType === 'TECHNICIAN') {
       currentHolderName = normalizeOptionalName(custody.technicianName);
+    } else if (custody?.holderType === 'CUSTOMER') {
+      currentHolderName = normalizeOptionalName(custody.customerName);
     } else if (custody?.holderType === 'WAREHOUSE') {
       currentHolderName =
         normalizeOptionalName(custody.warehouseName) ??
@@ -1056,7 +1124,7 @@ export class RoutersService {
       warehouseId: router.warehouseId,
       externalLocation: router.externalLocation,
       currentHolderType: custody?.holderType ?? null,
-      currentHolderId: custody?.technicianId ?? custody?.warehouseId ?? null,
+      currentHolderId: custody?.technicianId ?? custody?.customerId ?? custody?.warehouseId ?? null,
       currentHolderName,
       notes: router.notes,
       createdAt: router.createdAt.toISOString(),

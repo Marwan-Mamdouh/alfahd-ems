@@ -11,6 +11,7 @@ import { EmailService } from '../../email/email.service.js';
 import { SessionService } from '../../redis/session.service.js';
 import { UsersService } from '../../users/users.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { CustomersService } from '../customers/customers.service.js';
 import { RoutersService } from './routers.service.js';
 
 describe('RoutersService (PGLite)', () => {
@@ -38,6 +39,7 @@ describe('RoutersService (PGLite)', () => {
         { provide: DRIZZLE, useValue: harness.db },
         RoutersService,
         InventoryService,
+        CustomersService,
         UsersService,
         { provide: EmailService, useValue: {} },
         { provide: SessionService, useValue: {} },
@@ -455,7 +457,7 @@ describe('RoutersService (PGLite)', () => {
       expect(statusHistory[0].changedByName).toBe('Admin User');
     });
 
-    it('rejects disallowed transitions, missing reason, and INSTALLED_AT_CUSTOMER gate with 400', async () => {
+    it('rejects disallowed transitions, missing reason, and missing customerId on INSTALLED_AT_CUSTOMER with 400', async () => {
       const created = await service.create(
         {
           serialNumber: 'SN-GATE-1',
@@ -483,6 +485,110 @@ describe('RoutersService (PGLite)', () => {
           adminUser.id,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('transitions ASSIGNED_TO_TECHNICIAN -> INSTALLED_AT_CUSTOMER with customer custody and guards mismatch', async () => {
+      const [customer] = await db
+        .insert(schema.customers)
+        .values({
+          name: 'Nile Subscriber',
+          phone: '+201001234567',
+          address: 'Cairo',
+          status: 'ACTIVE',
+        })
+        .returning();
+
+      const created = await service.create(
+        {
+          serialNumber: 'SN-INSTALL-1',
+          productId: routerProduct.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+      await service.assign(created.id, { technicianId: activeTech.id }, adminUser.id);
+
+      // Unknown customer -> 404
+      await expect(
+        service.transition(
+          created.id,
+          {
+            status: 'INSTALLED_AT_CUSTOMER',
+            customerId: '99999999-9999-4999-8999-999999999999',
+            expectedTechnicianId: activeTech.id,
+            reason: 'Missing customer',
+          },
+          adminUser.id,
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      // Wrong expectedTechnicianId -> 409
+      await expect(
+        service.transition(
+          created.id,
+          {
+            status: 'INSTALLED_AT_CUSTOMER',
+            customerId: customer.id,
+            expectedTechnicianId: csUser.id,
+            reason: 'Wrong tech',
+          },
+          adminUser.id,
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      // Non-SERVICEABLE router -> 409 ROUTER_NOT_SERVICEABLE
+      const damaged = await service.create(
+        {
+          serialNumber: 'SN-INSTALL-DMG',
+          productId: routerProduct.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+      await service.assign(damaged.id, { technicianId: activeTech.id }, adminUser.id);
+      await service.updateCondition(
+        damaged.id,
+        { physicalCondition: 'DAMAGED', reason: 'Dropped in transit' },
+        adminUser.id,
+      );
+      await expect(
+        service.transition(
+          damaged.id,
+          {
+            status: 'INSTALLED_AT_CUSTOMER',
+            customerId: customer.id,
+            expectedTechnicianId: activeTech.id,
+            reason: 'Install damaged unit',
+          },
+          adminUser.id,
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'ROUTER_NOT_SERVICEABLE' }),
+      });
+
+      const installed = await service.transition(
+        created.id,
+        {
+          status: 'INSTALLED_AT_CUSTOMER',
+          customerId: customer.id,
+          expectedTechnicianId: activeTech.id,
+          reason: 'Installed for TCK-1',
+        },
+        adminUser.id,
+      );
+      expect(installed.status).toBe('INSTALLED_AT_CUSTOMER');
+      expect(installed.warehouseId).toBeNull();
+      expect(installed.currentHolderType).toBe('CUSTOMER');
+      expect(installed.currentHolderId).toBe(customer.id);
+      expect(installed.currentHolderName).toBe('Nile Subscriber');
+
+      const assignments = await service.getAssignments(created.id);
+      const active = assignments.filter((a) => a.releasedAt === null);
+      expect(active).toHaveLength(1);
+      expect(active[0].holderType).toBe('CUSTOMER');
+      expect(active[0].customerId).toBe(customer.id);
     });
 
     it('supports caller-supplied externalTx without independently committing', async () => {
