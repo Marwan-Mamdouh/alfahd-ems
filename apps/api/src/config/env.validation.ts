@@ -63,6 +63,12 @@ export const envSchema = z
         }
       }, 'Must be a valid IANA timezone')
       .default('Africa/Cairo'),
+    // Socket.io multi-replica adapter (opt-in only for >1 API replica; ADR 0002).
+    // Not z.coerce.boolean(): Boolean("false") === true.
+    SOCKETIO_REDIS_ADAPTER_ENABLED: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
   })
   .refine((data) => data.REDIS_URL || (data.REDIS_HOST && data.REDIS_PORT), {
     message: 'Either REDIS_URL or both REDIS_HOST and REDIS_PORT are required',
