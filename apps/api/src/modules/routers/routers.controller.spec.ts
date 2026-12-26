@@ -50,6 +50,7 @@ describe('RoutersController', () => {
     holderType: 'TECHNICIAN',
     warehouseId: null,
     technicianId: '66666666-6666-6666-6666-666666666666',
+    customerId: null,
     assignedBy: mockUser.userId,
     assignedAt: '2026-01-02T00:00:00.000Z',
     releasedAt: null,
@@ -182,6 +183,23 @@ describe('RoutersController', () => {
         mockUser.userId,
       );
       expect(result.status).toBe('RETURNED');
+    });
+
+    it('rejects WAREHOUSE_STAFF direct transition to INSTALLED_AT_CUSTOMER with 403', async () => {
+      const staffUser: JwtUser = {
+        ...mockUser,
+        role: Role.WAREHOUSE_STAFF,
+      };
+      const dto: TransitionRouterDto = {
+        status: 'INSTALLED_AT_CUSTOMER',
+        customerId: '88888888-8888-4888-8888-888888888888',
+        reason: 'Direct install attempt',
+      };
+
+      expect(() => controller.transition(mockRouter.id, dto, staffUser)).toThrow(
+        'Only ADMIN can directly transition a router to INSTALLED_AT_CUSTOMER',
+      );
+      expect(mockRoutersService.transition).not.toHaveBeenCalled();
     });
   });
 

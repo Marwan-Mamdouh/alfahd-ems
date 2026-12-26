@@ -4,11 +4,19 @@ import { UsersModule } from '../../users/users.module.js';
 import { StorageModule } from '../../storage/storage.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { IpModule } from '../ip-management/ip.module.js';
+import { RoutersModule } from '../routers/routers.module.js';
 import { TicketsController } from './tickets.controller.js';
 import { TicketsService } from './tickets.service.js';
 
 @Module({
-  imports: [NotificationsModule, CustomersModule, UsersModule, StorageModule, IpModule],
+  imports: [
+    NotificationsModule,
+    CustomersModule,
+    UsersModule,
+    StorageModule,
+    IpModule,
+    RoutersModule,
+  ],
   controllers: [TicketsController],
   providers: [TicketsService],
   exports: [TicketsService],

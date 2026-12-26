@@ -11,6 +11,7 @@ import { EmailService } from '../../email/email.service.js';
 import { SessionService } from '../../redis/session.service.js';
 import { UsersService } from '../../users/users.service.js';
 import { InventoryService } from '../inventory/inventory.service.js';
+import { CustomersService } from '../customers/customers.service.js';
 import { RoutersService } from './routers.service.js';
 import type { TransitionRouterDto } from './dto/transition-router.dto.js';
 
@@ -41,6 +42,7 @@ describe('RoutersService', () => {
         { provide: DRIZZLE, useValue: harness.db },
         RoutersService,
         InventoryService,
+        CustomersService,
         UsersService,
         { provide: EmailService, useValue: {} },
         { provide: SessionService, useValue: {} },
@@ -402,7 +404,7 @@ describe('RoutersService', () => {
           { status: 'INSTALLED_AT_CUSTOMER', reason: 'Install attempt' },
           adminUser.id,
         ),
-      ).rejects.toThrow('Customer installation is unavailable');
+      ).rejects.toThrow('customerId');
 
       const reloaded = await service.findById(created.id);
       expect(reloaded.status).toBe('ASSIGNED_TO_TECHNICIAN');

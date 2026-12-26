@@ -417,8 +417,7 @@ export interface RouterAssignmentDto {
   warehouseName?: string | null;
   technicianId: string | null;
   technicianName?: string | null;
-  /** Optional until M3a adds `router_assignments.customer_id` */
-  customerId?: string | null;
+  customerId: string | null;
   assignedAt: string;
   releasedAt: string | null;
   assignedBy: string;
