@@ -6,12 +6,11 @@ import {
   Injectable,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { isIP } from 'class-validator';
-import { and, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AllocateTicketIpResponseDto,
   IpAddressDto,
@@ -100,8 +99,8 @@ export class IpService {
     }
   }
 
-  async findById(id: string): Promise<IpAddressDto> {
-    const [ip] = await this.db
+  async findById(id: string, dbOrTx: DbOrTx = this.db): Promise<IpAddressDto> {
+    const [ip] = await dbOrTx
       .select()
       .from(schema.ipAddresses)
       .where(eq(schema.ipAddresses.id, id))
@@ -615,31 +614,99 @@ export class IpService {
     return this.processImportJob(csvContent, actorId, randomUUID());
   }
 
+  /** Allocates the next non-archived FREE IP (`FREE -> RESERVED`) inside the caller-owned transaction. */
   async allocateForTicket(
-    _ticketId: string,
-    _ticketNumber: string,
-    _actorId: string,
-    _tx: DbOrTx,
+    ticketId: string,
+    ticketNumber: string,
+    actorId: string,
+    tx: DbOrTx,
   ): Promise<AllocateTicketIpResponseDto> {
-    // TODO(WS-C): Implement atomic FREE -> RESERVED allocation per docs/contracts/allocate-ip.md §2-§3
-    throw new ServiceUnavailableException({
-      code: 'contract-pending',
-      message: 'IpService.allocateForTicket is not yet implemented (pending WS-C)',
+    const [candidate] = await tx
+      .select()
+      .from(schema.ipAddresses)
+      .where(and(eq(schema.ipAddresses.status, 'FREE'), eq(schema.ipAddresses.isArchived, false)))
+      .orderBy(asc(schema.ipAddresses.address))
+      .limit(1)
+      .for('update', { skipLocked: true });
+
+    if (!candidate) {
+      throw new ConflictException({
+        code: 'IP_POOL_EXHAUSTED',
+        message: 'No FREE non-archived IP addresses available',
+      });
+    }
+
+    const [updated] = await tx
+      .update(schema.ipAddresses)
+      .set({ status: 'RESERVED', updatedAt: new Date() })
+      .where(eq(schema.ipAddresses.id, candidate.id))
+      .returning();
+
+    if (!updated) {
+      throw new ConflictException({
+        code: 'IP_POOL_EXHAUSTED',
+        message: 'Selected IP address could not be reserved',
+      });
+    }
+
+    await tx.insert(schema.ipHistory).values({
+      ipId: updated.id,
+      fromStatus: 'FREE',
+      toStatus: 'RESERVED',
+      action: 'RESERVE',
+      actorId,
+      reason: `Allocated for ticket ${ticketNumber}`,
+      metadataAfter: { ticketId, ticketNumber },
     });
+
+    return {
+      ticketId,
+      ipAddress: this.mapToDto(updated),
+      alreadyAllocated: false,
+    };
   }
 
+  /** Binds a customer UUID onto a RESERVED IP inside the caller-owned transaction (used at install close in A5). */
   async bindCustomer(
-    _ipId: string,
-    _customerId: string,
-    _ticketNumber: string,
-    _actorId: string,
-    _tx: DbOrTx,
+    ipId: string,
+    customerId: string,
+    ticketNumber: string,
+    actorId: string,
+    tx: DbOrTx,
   ): Promise<IpAddressDto> {
-    // TODO(WS-C): Implement customer binding on ticket close per docs/contracts/allocate-ip.md §3
-    throw new ServiceUnavailableException({
-      code: 'contract-pending',
-      message: 'IpService.bindCustomer is not yet implemented (pending WS-C)',
+    const existing = await this.findByIdForUpdate(ipId, tx);
+
+    if (!existing) {
+      throw new NotFoundException(`IP address ${ipId} not found`);
+    }
+
+    if (existing.status !== 'RESERVED') {
+      throw new ConflictException({
+        code: 'IP_NOT_RESERVED',
+        message: `Cannot bind customer to IP "${existing.address}" with status ${existing.status}; IP must be RESERVED`,
+      });
+    }
+
+    const [updated] = await tx
+      .update(schema.ipAddresses)
+      .set({ customerId, updatedAt: new Date() })
+      .where(eq(schema.ipAddresses.id, existing.id))
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundException(`IP address ${ipId} not found`);
+    }
+
+    await tx.insert(schema.ipHistory).values({
+      ipId: updated.id,
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      action: 'UPDATE_METADATA',
+      actorId,
+      reason: `Bound to customer on ticket ${ticketNumber}`,
     });
+
+    return this.mapToDto(updated);
   }
 
   private async findByIdForUpdate(id: string, tx: DbOrTx): Promise<schema.IpAddress | null> {

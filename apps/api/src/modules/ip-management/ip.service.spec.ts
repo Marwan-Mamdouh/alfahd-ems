@@ -763,34 +763,4 @@ not-an-ip,Invalid IP
       ).rejects.toThrow('db connection lost');
     });
   });
-
-  describe('M3a transaction seam stubs', () => {
-    it('throws 503 contract-pending for allocateForTicket stub', async () => {
-      const fakeTx = {} as unknown as Db;
-
-      await expect(
-        service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.allocateForTicket('ticket-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
-      });
-    });
-
-    it('throws 503 contract-pending for bindCustomer stub', async () => {
-      const fakeTx = {} as unknown as Db;
-
-      await expect(
-        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
-      await expect(
-        service.bindCustomer('ip-1', 'customer-1', 'TCK-20261216-0001', 'tech-1', fakeTx),
-      ).rejects.toMatchObject({
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        response: { code: 'contract-pending' },
-      });
-    });
-  });
 });

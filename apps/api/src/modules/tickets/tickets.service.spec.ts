@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '@alfahd/types';
 import type { Db } from '../../database/database.module.js';
-import { customers, users, warehouses } from '../../database/schema/index.js';
+import { customers, ipAddresses, users, warehouses } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { CustomersService } from '../customers/customers.service.js';
 import type { EmailService } from '../../email/email.service.js';
@@ -16,6 +16,7 @@ import type { NotificationsService } from '../../notifications/notifications.ser
 import type { SessionService } from '../../redis/session.service.js';
 import type { StorageService } from '../../storage/storage.interface.js';
 import { UsersService } from '../../users/users.service.js';
+import { IpService } from '../ip-management/ip.service.js';
 import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
   TicketsService,
@@ -59,12 +60,14 @@ describe('TicketsService (PGLite)', () => {
 
   beforeAll(async () => {
     testDb = await createPgliteTestDb();
+    const db = testDb.db as unknown as Db;
     service = new TicketsService(
-      testDb.db as unknown as Db,
+      db,
       { enqueuePush } as unknown as NotificationsService,
       storage as unknown as StorageService,
       new CustomersService(testDb.db as unknown as Db),
       new UsersService(testDb.db as unknown as Db, {} as EmailService, {} as SessionService),
+      new IpService(db),
     );
   });
 
@@ -480,6 +483,61 @@ describe('TicketsService (PGLite)', () => {
 
       expect(storage.deleteFile).not.toHaveBeenCalled();
       expect(await service.countByTicketId(install.id)).toBe(0);
+    });
+  });
+
+  describe('allocateIp & cancel auto-release (A4)', () => {
+    it('allocates a FREE IP idempotently, skips archived IPs, and auto-releases on cancel', async () => {
+      const db = testDb.db as unknown as Db;
+      await db.insert(ipAddresses).values([
+        { address: '10.0.0.10', status: 'FREE', isArchived: true },
+        { address: '10.0.0.20', status: 'FREE', isArchived: false },
+      ]);
+
+      const ticket = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install IP' },
+        CS_USER,
+      );
+      await service.assign(ticket.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(ticket.id, TECH_1);
+
+      const first = await service.allocateIp(ticket.id, TECH_1);
+      expect(first.alreadyAllocated).toBe(false);
+      expect(first.ipAddress.address).toBe('10.0.0.20');
+      expect(first.ipAddress.status).toBe('RESERVED');
+
+      const second = await service.allocateIp(ticket.id, TECH_1);
+      expect(second.alreadyAllocated).toBe(true);
+      expect(second.ipAddress.id).toBe(first.ipAddress.id);
+
+      const cancelled = await service.cancel(ticket.id, { reason: 'Customer cancelled' }, CS_USER);
+      expect(cancelled.assignedIpId).toBeNull();
+    });
+
+    it('rejects non-INSTALLATION, non-IN_PROGRESS, and wrong technician', async () => {
+      const maint = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'MAINTENANCE', description: 'Fix' },
+        CS_USER,
+      );
+      await service.assign(maint.id, { technicianId: TECH_1.userId }, CS_USER);
+      await service.start(maint.id, TECH_1);
+
+      await expect(service.allocateIp(maint.id, TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TICKET_TYPE_NOT_ELIGIBLE' }),
+      });
+
+      const install = await service.createTicket(
+        { customerId: CUSTOMER_ID, type: 'INSTALLATION', description: 'Install' },
+        CS_USER,
+      );
+      await service.assign(install.id, { technicianId: TECH_1.userId }, CS_USER);
+
+      await expect(service.allocateIp(install.id, TECH_1)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TICKET_NOT_IN_PROGRESS' }),
+      });
+
+      await service.start(install.id, TECH_1);
+      await expect(service.allocateIp(install.id, TECH_2)).rejects.toThrow(ForbiddenException);
     });
   });
 });

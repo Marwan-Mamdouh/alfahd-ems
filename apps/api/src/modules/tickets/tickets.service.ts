@@ -10,6 +10,7 @@ import {
 import { and, asc, count, desc, eq, gte, ilike, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
   Role,
+  type AllocateTicketIpResponseDto,
   type SendPushJobPayload,
   type TicketDto,
   type TicketPhotoDto,
@@ -32,6 +33,7 @@ import { getLocalWorkDate } from '../../common/services/clock.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
 import { StorageService } from '../../storage/storage.interface.js';
+import { IpService } from '../ip-management/ip.service.js';
 import { getImageMimeTypeFromBuffer } from '../../common/utils/file.utils.js';
 import { isEligibleTechnician } from '../../users/user-eligibility.js';
 import { UsersService } from '../../users/users.service.js';
@@ -151,6 +153,7 @@ export class TicketsService {
     private readonly storage: StorageService,
     private readonly customersService: CustomersService,
     private readonly usersService: UsersService,
+    private readonly ipService: IpService,
   ) {}
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
@@ -658,7 +661,58 @@ export class TicketsService {
     return toTicketDto(updated);
   }
 
-  /** Cancels a non-terminal ticket with a mandatory non-blank reason and supersedes any open `PROPOSED` suggestions. */
+  /** Allocates a FREE IPv4 address idempotently to an `IN_PROGRESS` `INSTALLATION` ticket for its assigned technician. */
+  async allocateIp(id: string, currentUser: JwtUser): Promise<AllocateTicketIpResponseDto> {
+    return this.db.transaction(async (tx) => {
+      const ticket = await this.requireTicketForUpdate(id, tx);
+
+      if (ticket.type !== 'INSTALLATION') {
+        throw new BadRequestException({
+          code: 'TICKET_TYPE_NOT_ELIGIBLE',
+          message: 'IP allocation is only allowed for INSTALLATION tickets',
+        });
+      }
+
+      if (ticket.status !== 'IN_PROGRESS') {
+        throw new BadRequestException({
+          code: 'TICKET_NOT_IN_PROGRESS',
+          message: 'IP allocation is only allowed while ticket is IN_PROGRESS',
+        });
+      }
+
+      if (ticket.assignedTechnicianId !== currentUser.userId) {
+        throw new ForbiddenException({
+          code: 'FORBIDDEN_TICKET_ACCESS',
+          message: 'Only the assigned technician can allocate an IP',
+        });
+      }
+
+      if (ticket.assignedIpId) {
+        const existingIp = await this.ipService.findById(ticket.assignedIpId, tx);
+        return {
+          ticketId: ticket.id,
+          ipAddress: existingIp,
+          alreadyAllocated: true,
+        };
+      }
+
+      const allocation = await this.ipService.allocateForTicket(
+        ticket.id,
+        ticket.ticketNumber,
+        currentUser.userId,
+        tx,
+      );
+
+      await tx
+        .update(tickets)
+        .set({ assignedIpId: allocation.ipAddress.id, updatedAt: new Date() })
+        .where(eq(tickets.id, ticket.id));
+
+      return allocation;
+    });
+  }
+
+  /** Cancels a non-terminal ticket with a mandatory non-blank reason, auto-releases any reserved IP, and supersedes any open `PROPOSED` suggestions. */
   async cancel(id: string, dto: CancelTicketDto, currentUser: JwtUser): Promise<TicketDto> {
     const reason = dto.reason.trim();
     if (!reason) {
@@ -672,6 +726,17 @@ export class TicketsService {
         throw new BadRequestException(`Cannot cancel ticket in ${ticket.status} status`);
       }
 
+      let releasedIpAddress: string | null = null;
+      if (ticket.assignedIpId) {
+        const releasedIp = await this.ipService.release(
+          ticket.assignedIpId,
+          `Auto-released on cancellation of ${ticket.ticketNumber}: ${reason}`,
+          currentUser.userId,
+          tx,
+        );
+        releasedIpAddress = releasedIp.address;
+      }
+
       const [result] = await tx
         .update(tickets)
         .set({
@@ -679,6 +744,7 @@ export class TicketsService {
           cancelledAt: new Date(),
           cancellationReason: reason,
           cancelledBy: currentUser.userId,
+          ...(ticket.assignedIpId ? { assignedIpId: null } : {}),
           updatedAt: new Date(),
         })
         .where(eq(tickets.id, ticket.id))
@@ -693,7 +759,7 @@ export class TicketsService {
         fromStatus: ticket.status,
         toStatus: 'CANCELLED',
         changedBy: currentUser.userId,
-        reason,
+        reason: releasedIpAddress ? `${reason} (released IP ${releasedIpAddress})` : reason,
       });
 
       await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
