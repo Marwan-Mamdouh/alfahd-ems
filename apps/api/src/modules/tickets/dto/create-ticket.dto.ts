@@ -9,6 +9,9 @@ import {
   type TicketType,
 } from '@alfahd/types';
 
+export const trimString = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
+
 export class CreateTicketDto implements SharedCreateTicketDto {
   @ApiProperty({ format: 'uuid', description: 'Customer stub UUID' })
   @IsUUID()
@@ -27,8 +30,8 @@ export class CreateTicketDto implements SharedCreateTicketDto {
   @IsIn(TICKET_PRIORITIES)
   priority?: TicketPriority;
 
-  @ApiProperty({ example: 'New fiber router installation at 15 Tahrir St' })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({ example: 'New fiber router installation at 15 Tahrir St', maxLength: 2000 })
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)

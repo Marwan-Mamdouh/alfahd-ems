@@ -23,15 +23,16 @@ import {
   ticketPhotos,
   tickets,
   ticketStatusHistory,
-  users,
   type Ticket,
   type TicketPhoto,
   type TicketStatusHistory,
 } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
+import { getLocalWorkDate } from '../../common/services/clock.service.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
-import { isEligibleTechnician, validateActiveTechnician } from '../../users/user-eligibility.js';
+import { isEligibleTechnician } from '../../users/user-eligibility.js';
+import { UsersService } from '../../users/users.service.js';
 import type {
   AssignTicketDto,
   CancelTicketDto,
@@ -51,13 +52,7 @@ export function resolveDefaultPriority(type: TicketType): TicketPriority {
 
 /** Formats the `TCK-YYYYMMDD-` ticket number prefix using the `Africa/Cairo` calendar date. */
 export function formatCairoTicketDatePrefix(date: Date = new Date()): string {
-  const formatted = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Africa/Cairo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-  return `TCK-${formatted.replaceAll('-', '')}-`;
+  return `TCK-${getLocalWorkDate(date, 'Africa/Cairo').replaceAll('-', '')}-`;
 }
 
 /** Maps a `ticket_status_history` database row to its API DTO. */
@@ -149,6 +144,7 @@ export class TicketsService {
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly notifications: NotificationsService,
     private readonly customersService: CustomersService,
+    private readonly usersService: UsersService,
   ) {}
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
@@ -167,10 +163,23 @@ export class TicketsService {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed + 1 : 1;
   }
 
-  /** Fetches a single ticket by ID with a `FOR UPDATE` row lock for safe status transitions. */
-  private async findByIdForUpdate(id: string, tx: DbOrTx): Promise<Ticket | null> {
+  /** Fetches a ticket by ID with a `FOR UPDATE` row lock or throws `NotFoundException`. */
+  private async requireTicketForUpdate(id: string, tx: DbOrTx): Promise<Ticket> {
     const [row] = await tx.select().from(tickets).where(eq(tickets.id, id)).for('update').limit(1);
-    return row ?? null;
+    if (!row) {
+      throw new NotFoundException('Ticket not found');
+    }
+    return row;
+  }
+
+  /** Ensures a `TECHNICIAN` caller only accesses or mutates tickets assigned to them. */
+  private assertTechnicianOwnership(ticket: Ticket, currentUser: JwtUser, message: string): void {
+    if (
+      currentUser.role === Role.TECHNICIAN &&
+      ticket.assignedTechnicianId !== currentUser.userId
+    ) {
+      throw new ForbiddenException(message);
+    }
   }
 
   /** Marks any open `PROPOSED` assignment suggestions for the ticket as `SUPERSEDED`. */
@@ -222,16 +231,7 @@ export class TicketsService {
       return ticket;
     });
 
-    return toTicketDto(created, {
-      customer: {
-        id: customer.id,
-        name: customer.name,
-        phone: customer.phone,
-        address: customer.address,
-        gpsLat: customer.gpsLat,
-        gpsLng: customer.gpsLng,
-      },
-    });
+    return toTicketDto(created, { customer });
   }
 
   /** Lists tickets with pagination and filters, automatically scoping `TECHNICIAN` callers to their own tickets. */
@@ -292,12 +292,11 @@ export class TicketsService {
       throw new NotFoundException('Ticket not found');
     }
 
-    if (
-      currentUser.role === Role.TECHNICIAN &&
-      ticket.assignedTechnicianId !== currentUser.userId
-    ) {
-      throw new ForbiddenException('Technicians can only view tickets assigned to them');
-    }
+    this.assertTechnicianOwnership(
+      ticket,
+      currentUser,
+      'Technicians can only view tickets assigned to them',
+    );
 
     const [customer, statusHistory, photos] = await Promise.all([
       this.customersService.findById(ticket.customerId).catch((err: unknown) => {
@@ -317,16 +316,7 @@ export class TicketsService {
     ]);
 
     return toTicketDto(ticket, {
-      customer: customer
-        ? {
-            id: customer.id,
-            name: customer.name,
-            phone: customer.phone,
-            address: customer.address,
-            gpsLat: customer.gpsLat,
-            gpsLng: customer.gpsLng,
-          }
-        : null,
+      customer,
       statusHistory,
       photos,
     });
@@ -337,21 +327,17 @@ export class TicketsService {
     const pushJobs: SendPushJobPayload[] = [];
 
     const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.findByIdForUpdate(id, tx);
-      if (!ticket) {
-        throw new NotFoundException('Ticket not found');
-      }
+      const ticket = await this.requireTicketForUpdate(id, tx);
 
       if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
         throw new BadRequestException(`Cannot assign ticket in ${ticket.status} status`);
       }
 
-      const [targetUser] = await tx
-        .select()
-        .from(users)
-        .where(eq(users.id, dto.technicianId))
-        .limit(1);
-      validateActiveTechnician(targetUser, dto.technicianId, 'assign tickets');
+      const targetUser = await this.usersService.ensureActiveTechnician(
+        dto.technicianId,
+        tx,
+        'assign tickets',
+      );
       if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
         throw new ConflictException(
           `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
@@ -453,17 +439,13 @@ export class TicketsService {
   /** Transitions an `ASSIGNED` ticket to `IN_PROGRESS`, sets `startedAt`, and enforces technician ownership. */
   async start(id: string, currentUser: JwtUser): Promise<TicketDto> {
     const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.findByIdForUpdate(id, tx);
-      if (!ticket) {
-        throw new NotFoundException('Ticket not found');
-      }
+      const ticket = await this.requireTicketForUpdate(id, tx);
 
-      if (
-        currentUser.role === Role.TECHNICIAN &&
-        ticket.assignedTechnicianId !== currentUser.userId
-      ) {
-        throw new ForbiddenException('Only the assigned technician can start this ticket');
-      }
+      this.assertTechnicianOwnership(
+        ticket,
+        currentUser,
+        'Only the assigned technician can start this ticket',
+      );
 
       if (ticket.status !== 'ASSIGNED') {
         throw new BadRequestException(`Cannot start ticket from ${ticket.status} status`);
@@ -487,6 +469,8 @@ export class TicketsService {
         reason: 'Technician started work',
       });
 
+      await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
       return result;
     });
 
@@ -496,10 +480,7 @@ export class TicketsService {
   /** Unassigns an `ASSIGNED` ticket back to `PENDING` and supersedes any open `PROPOSED` suggestions. */
   async unassign(id: string, currentUser: JwtUser): Promise<TicketDto> {
     const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.findByIdForUpdate(id, tx);
-      if (!ticket) {
-        throw new NotFoundException('Ticket not found');
-      }
+      const ticket = await this.requireTicketForUpdate(id, tx);
 
       if (ticket.status !== 'ASSIGNED') {
         throw new BadRequestException(`Cannot unassign ticket from ${ticket.status} status`);
@@ -539,17 +520,13 @@ export class TicketsService {
   /** Transitions an `IN_PROGRESS` ticket to `COMPLETED` (shared entry point extended by A3 photo guard and A5 install close). */
   async complete(id: string, dto: CompleteTicketDto, currentUser: JwtUser): Promise<TicketDto> {
     const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.findByIdForUpdate(id, tx);
-      if (!ticket) {
-        throw new NotFoundException('Ticket not found');
-      }
+      const ticket = await this.requireTicketForUpdate(id, tx);
 
-      if (
-        currentUser.role === Role.TECHNICIAN &&
-        ticket.assignedTechnicianId !== currentUser.userId
-      ) {
-        throw new ForbiddenException('Only the assigned technician can complete this ticket');
-      }
+      this.assertTechnicianOwnership(
+        ticket,
+        currentUser,
+        'Only the assigned technician can complete this ticket',
+      );
 
       if (ticket.status !== 'IN_PROGRESS') {
         throw new BadRequestException(`Cannot complete ticket from ${ticket.status} status`);
@@ -587,6 +564,8 @@ export class TicketsService {
         reason: dto.notes?.trim() || 'Ticket completed',
       });
 
+      await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+
       return result;
     });
 
@@ -601,10 +580,7 @@ export class TicketsService {
     }
 
     const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.findByIdForUpdate(id, tx);
-      if (!ticket) {
-        throw new NotFoundException('Ticket not found');
-      }
+      const ticket = await this.requireTicketForUpdate(id, tx);
 
       if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
         throw new BadRequestException(`Cannot cancel ticket in ${ticket.status} status`);

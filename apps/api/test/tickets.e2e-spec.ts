@@ -524,6 +524,10 @@ describe('Tickets (e2e, PGLite)', () => {
       .set(csHeader)
       .expect(400);
 
+    // Non-existent calendar dates fail strict ISO-8601 validation (400).
+    await request(app.getHttpServer()).get('/tickets?from=2026-02-30').set(csHeader).expect(400);
+    await request(app.getHttpServer()).get('/tickets?to=2026-02-29').set(csHeader).expect(400);
+
     // Tech 2 calling /complete on Tech 1's ASSIGNED ticket -> 403 (not 400).
     await request(app.getHttpServer())
       .post(`/tickets/${ticket.id}/assign`)
@@ -545,5 +549,191 @@ describe('Tickets (e2e, PGLite)', () => {
       .post(`/tickets/${ticket.id}/start`)
       .set(tech2Header)
       .expect(403);
+  });
+
+  it('supersedes open PROPOSED suggestions on start and complete', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+    const db = testDb.db as unknown as Db;
+
+    const createRes = await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({
+        customerId: CUSTOMER_ID,
+        type: 'MAINTENANCE',
+        description: 'Supersede on start/complete',
+      })
+      .expect(201);
+    const ticket = envelopeData<TicketDto>(createRes);
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+
+    const [batch] = await db
+      .insert(assignmentBatches)
+      .values({
+        type: 'REDISTRIBUTION',
+        runDate: '2026-12-26',
+        status: 'DRAFT',
+        triggeredBy: ADMIN_ID,
+      })
+      .returning({ id: assignmentBatches.id });
+
+    const [startSuggestion] = await db
+      .insert(assignmentSuggestions)
+      .values({
+        batchId: batch.id,
+        ticketId: ticket.id,
+        suggestedTechnicianId: TECH_2_ID,
+        status: 'PROPOSED',
+        scoreDetails: {
+          rule: 'test',
+          monthlyInstalls: 0,
+          activeLoad: 0,
+          distanceKm: 1.0,
+          warehouseFallback: false,
+        },
+      })
+      .returning({ id: assignmentSuggestions.id });
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/start`)
+      .set(tech1Header)
+      .expect(200);
+
+    const [afterStart] = await db
+      .select({ status: assignmentSuggestions.status })
+      .from(assignmentSuggestions)
+      .where(eq(assignmentSuggestions.id, startSuggestion.id));
+    expect(afterStart.status).toBe('SUPERSEDED');
+
+    const [completeSuggestion] = await db
+      .insert(assignmentSuggestions)
+      .values({
+        batchId: batch.id,
+        ticketId: ticket.id,
+        suggestedTechnicianId: TECH_2_ID,
+        status: 'PROPOSED',
+        scoreDetails: {
+          rule: 'test',
+          monthlyInstalls: 0,
+          activeLoad: 0,
+          distanceKm: 1.0,
+          warehouseFallback: false,
+        },
+      })
+      .returning({ id: assignmentSuggestions.id });
+
+    await request(app.getHttpServer())
+      .post(`/tickets/${ticket.id}/complete`)
+      .set(tech1Header)
+      .send({ notes: 'Completed before redistribution' })
+      .expect(200);
+
+    const [afterComplete] = await db
+      .select({ status: assignmentSuggestions.status })
+      .from(assignmentSuggestions)
+      .where(eq(assignmentSuggestions.id, completeSuggestion.id));
+    expect(afterComplete.status).toBe('SUPERSEDED');
+  });
+
+  it('covers 404 create, invalid unassigns, ASSIGNED reassign/cancel, and multi-page pagination', async () => {
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const tech1Header = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_1_ID);
+
+    // Non-existent customer on POST /tickets -> 404
+    await request(app.getHttpServer())
+      .post('/tickets')
+      .set(csHeader)
+      .send({
+        customerId: '99999999-9999-4999-8999-999999999999',
+        type: 'COMPLAINT',
+        description: 'Missing customer',
+      })
+      .expect(404);
+
+    // Create 3 tickets to test pagination across pages and transitions
+    const t1 = envelopeData<TicketDto>(
+      await request(app.getHttpServer())
+        .post('/tickets')
+        .set(csHeader)
+        .send({ customerId: CUSTOMER_ID, type: 'COMPLAINT', description: 'Page item 1' })
+        .expect(201),
+    );
+    const t2 = envelopeData<TicketDto>(
+      await request(app.getHttpServer())
+        .post('/tickets')
+        .set(csHeader)
+        .send({ customerId: CUSTOMER_ID, type: 'COMPLAINT', description: 'Page item 2' })
+        .expect(201),
+    );
+    const t3 = envelopeData<TicketDto>(
+      await request(app.getHttpServer())
+        .post('/tickets')
+        .set(csHeader)
+        .send({ customerId: CUSTOMER_ID, type: 'COMPLAINT', description: 'Page item 3' })
+        .expect(201),
+    );
+    expect([t2.id, t3.id]).toHaveLength(2);
+
+    const page1 = envelopeData<{ items: TicketDto[]; total: number }>(
+      await request(app.getHttpServer()).get('/tickets?page=1&limit=1').set(csHeader).expect(200),
+    );
+    const page2 = envelopeData<{ items: TicketDto[]; total: number }>(
+      await request(app.getHttpServer()).get('/tickets?page=2&limit=1').set(csHeader).expect(200),
+    );
+    expect(page1.total).toBe(3);
+    expect(page2.total).toBe(3);
+    expect(page1.items).toHaveLength(1);
+    expect(page2.items).toHaveLength(1);
+    expect(page1.items[0].id).not.toBe(page2.items[0].id);
+
+    // Invalid unassign from PENDING -> 400
+    await request(app.getHttpServer()).post(`/tickets/${t1.id}/unassign`).set(csHeader).expect(400);
+
+    // ASSIGNED -> ASSIGNED direct reassignment + pushes
+    await request(app.getHttpServer())
+      .post(`/tickets/${t1.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    enqueuePushSpy.mockClear();
+
+    const reassigned = envelopeData<TicketDto>(
+      await request(app.getHttpServer())
+        .post(`/tickets/${t1.id}/assign`)
+        .set(csHeader)
+        .send({ technicianId: TECH_2_ID, reason: 'Reassign while ASSIGNED' })
+        .expect(200),
+    );
+    expect(reassigned.status).toBe('ASSIGNED');
+    expect(reassigned.assignedTechnicianId).toBe(TECH_2_ID);
+    expect(enqueuePushSpy).toHaveBeenCalledWith([
+      expect.objectContaining({ recipientUserId: TECH_1_ID, type: 'TICKET_REASSIGNED_OUT' }),
+      expect.objectContaining({ recipientUserId: TECH_2_ID, type: 'TICKET_REASSIGNED_IN' }),
+    ]);
+
+    // ASSIGNED -> CANCELLED
+    const cancelled = envelopeData<TicketDto>(
+      await request(app.getHttpServer())
+        .post(`/tickets/${t1.id}/cancel`)
+        .set(csHeader)
+        .send({ reason: 'Cancelled from ASSIGNED' })
+        .expect(200),
+    );
+    expect(cancelled.status).toBe('CANCELLED');
+
+    // Invalid unassign from IN_PROGRESS -> 400
+    await request(app.getHttpServer())
+      .post(`/tickets/${t2.id}/assign`)
+      .set(csHeader)
+      .send({ technicianId: TECH_1_ID })
+      .expect(200);
+    await request(app.getHttpServer()).post(`/tickets/${t2.id}/start`).set(tech1Header).expect(200);
+    await request(app.getHttpServer()).post(`/tickets/${t2.id}/unassign`).set(csHeader).expect(400);
   });
 });
