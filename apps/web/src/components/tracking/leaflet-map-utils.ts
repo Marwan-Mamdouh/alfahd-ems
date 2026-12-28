@@ -34,7 +34,6 @@ export interface PopupLine {
   dir?: "ltr" | "rtl";
   onClick?: () => void;
   testId?: string;
-  className?: string;
 }
 
 export function mountLeafletMap(container: HTMLElement): MountedLeafletMap {
@@ -130,50 +129,37 @@ export function buildPopupElement(lines: ReadonlyArray<PopupLine>): HTMLElement 
   L.DomEvent?.disableClickPropagation?.(wrapper);
 
   for (const line of lines) {
+    let el: HTMLElement;
     if (line.onClick) {
       const handleClick = line.onClick;
-      const el = document.createElement("button");
-      el.type = "button";
-      el.textContent = line.text;
-      if (line.dir) {
-        el.setAttribute("dir", line.dir);
-      }
-      if (line.testId) {
-        el.setAttribute("data-testid", line.testId);
-      }
-      if (line.className) {
-        el.className = line.className;
-      }
-      el.style.display = "block";
-      el.style.background = "transparent";
-      el.style.border = "0";
-      el.style.padding = "0";
-      el.style.color = "#0f766e";
-      el.style.font = "inherit";
-      el.style.fontWeight = "600";
-      el.style.cursor = "pointer";
-      el.style.textAlign = "start";
-      el.style.textDecoration = "underline";
-      el.addEventListener("click", (event) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.style.display = "block";
+      button.style.background = "transparent";
+      button.style.border = "0";
+      button.style.padding = "0";
+      button.style.color = "#0f766e";
+      button.style.font = "inherit";
+      button.style.fontWeight = "600";
+      button.style.cursor = "pointer";
+      button.style.textAlign = "start";
+      button.style.textDecoration = "underline";
+      button.addEventListener("click", (event) => {
         event.stopPropagation();
         handleClick();
       });
-      wrapper.appendChild(el);
-      continue;
-    }
-
-    const el = document.createElement(line.strong ? "strong" : "div");
-    if (line.strong) {
-      el.style.display = "block";
+      el = button;
+    } else {
+      el = document.createElement(line.strong ? "strong" : "div");
+      if (line.strong) {
+        el.style.display = "block";
+      }
     }
     if (line.dir) {
       el.setAttribute("dir", line.dir);
     }
     if (line.testId) {
       el.setAttribute("data-testid", line.testId);
-    }
-    if (line.className) {
-      el.className = line.className;
     }
     el.textContent = line.text;
     wrapper.appendChild(el);
