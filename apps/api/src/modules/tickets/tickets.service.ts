@@ -52,6 +52,8 @@ import type {
   TicketListResponseDto,
 } from './dto/index.js';
 
+type DispatchServiceRef = DispatchService;
+
 export const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_PHOTO_MIMES = new Set(['image/jpeg', 'image/png']);
 
@@ -163,7 +165,7 @@ export class TicketsService {
     private readonly routersService: RoutersService,
     @Optional()
     @Inject(forwardRef(() => DispatchService))
-    private readonly dispatchService?: DispatchService,
+    private readonly dispatchService?: DispatchServiceRef,
   ) {}
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
