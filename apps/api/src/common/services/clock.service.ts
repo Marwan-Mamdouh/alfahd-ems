@@ -58,6 +58,23 @@ export function isAfterCutoff(
   return localTimeString(date, timeZone) > cutoff;
 }
 
+/**
+ * Checks whether the given date's local time in `timeZone` falls within the inclusive
+ * `[startHHmm, endHHmm]` window (`HH:MM` or `HH:MM:SS`, evaluated at second precision so
+ * e.g. `17:00:01` is outside a `09:00`–`17:00` window).
+ */
+export function isWithinWorkHours(
+  date: Date,
+  startHHmm = '09:00',
+  endHHmm = '17:00',
+  timeZone = 'Africa/Cairo',
+): boolean {
+  const start = startHHmm.length === 5 ? `${startHHmm}:00` : startHHmm;
+  const end = endHHmm.length === 5 ? `${endHHmm}:00` : endHHmm;
+  const current = localTimeString(date, timeZone);
+  return current >= start && current <= end;
+}
+
 const offsetPartFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function getTimezoneOffsetMs(utcMs: number, timeZone: string): number {

@@ -85,6 +85,20 @@ export const envSchema = z
     // specs/009-m3c-tracking-notifications/spec.md FR-002). Applies only to raw
     // ticket_routes GPS breadcrumbs — never deletes customers, tickets, or history.
     GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
+    // Intraday nearest+load-aware suggestions (M3b / #156, feature-flagged off by default)
+    // Not z.coerce.boolean(): Boolean("false") === true.
+    ENABLE_INTRADAY_SUGGESTIONS: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
+    WORK_HOURS_START: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Must be HH:MM format (00:00–23:59)')
+      .default('09:00'),
+    WORK_HOURS_END: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Must be HH:MM format (00:00–23:59)')
+      .default('17:00'),
   })
   .refine((data) => data.REDIS_URL || (data.REDIS_HOST && data.REDIS_PORT), {
     message: 'Either REDIS_URL or both REDIS_HOST and REDIS_PORT are required',
@@ -96,6 +110,10 @@ export const envSchema = z
         'REFRESH_COOKIE_SAME_SITE=none requires REFRESH_COOKIE_SECURE=true — browsers reject SameSite=None without Secure',
     },
   )
+  .refine((data) => data.WORK_HOURS_START <= data.WORK_HOURS_END, {
+    error: 'WORK_HOURS_START must not be later than WORK_HOURS_END',
+    path: ['WORK_HOURS_END'],
+  })
   .superRefine((data, ctx) => {
     if (data.REPORT_STORAGE_PROVIDER === 'local' && !data.REPORT_STORAGE_DIR) {
       ctx.addIssue({
