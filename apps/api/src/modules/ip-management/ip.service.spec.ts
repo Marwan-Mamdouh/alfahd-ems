@@ -1,13 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test, type TestingModule } from '@nestjs/testing';
-import {
-  BadRequestException,
-  ConflictException,
-  HttpStatus,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
-import { DRIZZLE, type Db } from '../../database/database.module.js';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { DRIZZLE } from '../../database/database.module.js';
 import { IpService } from './ip.service.js';
 import type { IpAddress, IpHistory } from '../../database/schema/index.js';
 

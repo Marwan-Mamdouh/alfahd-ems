@@ -5,7 +5,6 @@ import {
   ConflictException,
   HttpStatus,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
