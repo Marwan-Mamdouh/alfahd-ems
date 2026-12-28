@@ -133,6 +133,9 @@ export const routes = {
     runMorningBatch: 'batches/morning/run',
     batches: 'batches',
     batchId: 'batches/:id',
+    confirmBatch: 'batches/:id/confirm',
+    decideSuggestion: 'suggestions/:id/decision',
+    redistributePreview: 'redistribute/:technicianId/preview',
   },
   notifications: {
     root: 'notifications',

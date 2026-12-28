@@ -1,7 +1,9 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -17,14 +19,18 @@ import {
   inArray,
   isNotNull,
   lt,
+  ne,
   notExists,
   type SQL,
 } from 'drizzle-orm';
 import {
   Role,
   type AssignmentBatchDto,
+  type AssignmentBatchStatus,
   type AssignmentSuggestionDto,
   type MorningBatchSettingsDto,
+  type RedistributionPreviewResponseDto,
+  type SendPushJobPayload,
 } from '@alfahd/types';
 import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
 import {
@@ -33,22 +39,30 @@ import {
   customers,
   systemSettingHistory,
   systemSettings,
+  technicianLocations,
   tickets,
   users,
   warehouses,
   type AssignmentBatch as AssignmentBatchRow,
   type AssignmentSuggestion as AssignmentSuggestionRow,
+  type Ticket as TicketRow,
 } from '../../database/schema/index.js';
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import type { UpdateMorningBatchSettingsDto } from './dto/update-morning-batch-settings.dto.js';
 import type { ListAssignmentBatchesQueryDto } from './dto/list-assignment-batches-query.dto.js';
+import type { ConfirmAssignmentBatchRequestDto } from './dto/confirm-assignment-batch.dto.js';
+import type { DecideAssignmentSuggestionRequestDto } from './dto/decide-assignment-suggestion.dto.js';
 import { isEligibleTechnician } from '../../users/user-eligibility.js';
 import {
   ClockService,
   getLocalWorkDate,
   localMidnightToUtc,
 } from '../../common/services/clock.service.js';
+import { AttendanceService } from '../../attendance/attendance.service.js';
+import { NotificationsService } from '../../notifications/notifications.service.js';
+import { TicketsService } from '../tickets/tickets.service.js';
 import { computeMorningBatch } from './morning-batch.engine.js';
+import { computeRedistributionBatch } from './redistribution.engine.js';
 
 export const MORNING_BATCH_SETTING_KEY = 'dispatch.morning_batch';
 export const MORNING_BATCH_QUEUE_NAME = 'dispatch-morning-batch';
@@ -151,7 +165,9 @@ function toBatchDto(
 
 @Injectable()
 export class DispatchService {
+  private readonly logger = new Logger(DispatchService.name);
   private readonly timezone: string;
+  private readonly gpsOfflineThresholdSec: number;
 
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
@@ -159,8 +175,13 @@ export class DispatchService {
     private readonly morningBatchQueue: Queue,
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly clockService?: ClockService,
+    @Optional() private readonly ticketsService?: TicketsService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly attendanceService?: AttendanceService,
   ) {
     this.timezone = this.configService?.get<string>('APP_TIMEZONE') ?? DISPATCH_TIMEZONE;
+    this.gpsOfflineThresholdSec =
+      this.configService?.get<number>('GPS_OFFLINE_THRESHOLD_SEC') ?? 180;
   }
 
   private async findSettingByKey(key: string, dbOrTx: DbOrTx = this.db) {
@@ -442,5 +463,538 @@ export class DispatchService {
       .where(eq(assignmentSuggestions.batchId, id));
 
     return toBatchDto(batch, suggestions);
+  }
+
+  private async enqueuePushSafely(jobs: SendPushJobPayload[]): Promise<void> {
+    if (jobs.length === 0 || !this.notificationsService) {
+      return;
+    }
+    try {
+      await this.notificationsService.enqueuePush(jobs);
+    } catch (error) {
+      this.logger.warn(
+        `Failed to enqueue ${jobs.length} push notification(s): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  private buildBatchConfirmedPushJobs(
+    batchId: string,
+    confirmedByTechnician: Map<string, TicketRow[]>,
+  ): SendPushJobPayload[] {
+    const jobs: SendPushJobPayload[] = [];
+    for (const [technicianId, assignedTickets] of confirmedByTechnician.entries()) {
+      const single = assignedTickets.length === 1;
+      jobs.push({
+        recipientUserId: technicianId,
+        type: 'BATCH_CONFIRMED',
+        title: 'تم تأكيد مهامك اليومية',
+        body: single
+          ? `تم تعيين التذكرة ${assignedTickets[0].ticketNumber} لك`
+          : `تم تعيين ${assignedTickets.length} تذاكر لك`,
+        data: {
+          type: 'BATCH_CONFIRMED',
+          batchId,
+          ticketCount: String(assignedTickets.length),
+          ...(single ? { firstTicketId: assignedTickets[0].id } : {}),
+          deepLink: single ? `alfahd://tickets/${assignedTickets[0].id}` : 'alfahd://tickets',
+        },
+      });
+    }
+    return jobs;
+  }
+
+  private async recomputeBatchStatus(batchId: string, tx: DbOrTx): Promise<AssignmentBatchStatus> {
+    const rows = await tx
+      .select({ status: assignmentSuggestions.status })
+      .from(assignmentSuggestions)
+      .where(eq(assignmentSuggestions.batchId, batchId));
+
+    const hasProposed = rows.some((r) => r.status === 'PROPOSED');
+    const hasDecided = rows.some((r) => r.status !== 'PROPOSED');
+
+    if (!hasProposed && rows.length > 0) {
+      return 'COMPLETED';
+    }
+    if (hasProposed && hasDecided) {
+      return 'PARTIAL';
+    }
+    return hasProposed ? 'DRAFT' : 'COMPLETED';
+  }
+
+  private resolveOverrideReason(
+    overrideTechnicianId: string | undefined,
+    overrideReason: string | undefined,
+  ): string | null {
+    const trimmed = overrideReason?.trim() ?? '';
+    if (overrideTechnicianId && !trimmed) {
+      throw new BadRequestException(
+        'overrideReason is required and must be non-blank when overriding a suggestion',
+      );
+    }
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  private async applySuggestionDecisionInTransaction(
+    batch: AssignmentBatchRow,
+    suggestion: AssignmentSuggestionRow,
+    decision: DecideAssignmentSuggestionRequestDto,
+    currentUser: JwtUser,
+    tx: DbOrTx,
+    now: Date,
+  ): Promise<{
+    updatedSuggestion: AssignmentSuggestionRow;
+    confirmedTicket: TicketRow | null;
+    targetTechnicianId: string | null;
+    pushJobs: SendPushJobPayload[];
+  }> {
+    if (suggestion.status !== 'PROPOSED') {
+      throw new ConflictException(
+        `Suggestion ${suggestion.id} is already ${suggestion.status} and cannot be decided again`,
+      );
+    }
+
+    if (decision.decision === 'REJECTED') {
+      const [rejected] = await tx
+        .update(assignmentSuggestions)
+        .set({
+          status: 'REJECTED',
+          decidedBy: currentUser.userId,
+          decidedAt: now,
+        })
+        .where(eq(assignmentSuggestions.id, suggestion.id))
+        .returning();
+
+      return {
+        updatedSuggestion: rejected,
+        confirmedTicket: null,
+        targetTechnicianId: null,
+        pushJobs: [],
+      };
+    }
+
+    if (!this.ticketsService) {
+      throw new Error('TicketsService is required to confirm assignment suggestions');
+    }
+
+    const overrideReason = this.resolveOverrideReason(
+      decision.overrideTechnicianId,
+      decision.overrideReason,
+    );
+    const targetTechnicianId = decision.overrideTechnicianId ?? suggestion.suggestedTechnicianId;
+
+    const assignResult = await this.ticketsService.assignInTransaction(
+      suggestion.ticketId,
+      {
+        technicianId: targetTechnicianId,
+        reason: overrideReason ?? `Confirmed from ${batch.type} dispatch batch`,
+      },
+      currentUser,
+      tx,
+      { supersedeOpenSuggestions: false },
+    );
+
+    const [confirmed] = await tx
+      .update(assignmentSuggestions)
+      .set({
+        status: 'CONFIRMED',
+        confirmedTechnicianId: targetTechnicianId,
+        overrideReason,
+        decidedBy: currentUser.userId,
+        decidedAt: now,
+      })
+      .where(eq(assignmentSuggestions.id, suggestion.id))
+      .returning();
+
+    const pushJobs: SendPushJobPayload[] = [];
+    if (batch.type === 'REDISTRIBUTION') {
+      // Redistribution always notifies BOTH the original technician and the replacement technician.
+      pushJobs.push(...assignResult.pushJobs);
+    } else if (assignResult.ticket.priority === 'URGENT') {
+      pushJobs.push({
+        recipientUserId: targetTechnicianId,
+        type: 'URGENT_ASSIGNED',
+        title: 'تذكرة عاجلة جديدة',
+        body: `تم تعيين التذكرة العاجلة ${assignResult.ticket.ticketNumber} لك`,
+        data: {
+          type: 'URGENT_ASSIGNED',
+          ticketId: assignResult.ticket.id,
+          ticketNumber: assignResult.ticket.ticketNumber,
+          priority: assignResult.ticket.priority,
+          deepLink: `alfahd://tickets/${assignResult.ticket.id}`,
+        },
+      });
+    }
+
+    return {
+      updatedSuggestion: confirmed,
+      confirmedTicket: assignResult.ticket,
+      targetTechnicianId,
+      pushJobs,
+    };
+  }
+
+  /**
+   * Confirms, overrides (with mandatory non-blank `overrideReason`), or rejects decisions in an
+   * assignment batch atomically. Enqueues BullMQ push notifications strictly AFTER commit.
+   */
+  async confirmBatch(
+    batchId: string,
+    dto: ConfirmAssignmentBatchRequestDto,
+    currentUser: JwtUser,
+  ): Promise<AssignmentBatchDto> {
+    const seen = new Set<string>();
+    for (const item of dto.decisions) {
+      if (seen.has(item.suggestionId)) {
+        throw new BadRequestException(`Duplicate decision for suggestionId ${item.suggestionId}`);
+      }
+      seen.add(item.suggestionId);
+    }
+
+    const now = this.clockService?.now() ?? new Date();
+    const pushJobs: SendPushJobPayload[] = [];
+
+    const result = await this.db.transaction(async (tx) => {
+      const [batch] = await tx
+        .select()
+        .from(assignmentBatches)
+        .where(eq(assignmentBatches.id, batchId))
+        .for('update')
+        .limit(1);
+      if (!batch) {
+        throw new NotFoundException('Assignment batch not found');
+      }
+
+      const targetIds = dto.decisions.map((d) => d.suggestionId);
+      const lockedSuggestions = await tx
+        .select()
+        .from(assignmentSuggestions)
+        .where(
+          and(
+            eq(assignmentSuggestions.batchId, batchId),
+            inArray(assignmentSuggestions.id, targetIds),
+          ),
+        )
+        .for('update');
+
+      const suggestionMap = new Map(lockedSuggestions.map((row) => [row.id, row]));
+      for (const decision of dto.decisions) {
+        if (!suggestionMap.has(decision.suggestionId)) {
+          throw new NotFoundException(
+            `Suggestion ${decision.suggestionId} not found in batch ${batchId}`,
+          );
+        }
+      }
+
+      const confirmedByTech = new Map<string, TicketRow[]>();
+      const urgentJobs: SendPushJobPayload[] = [];
+
+      for (const decision of dto.decisions) {
+        const suggestion = suggestionMap.get(decision.suggestionId)!;
+        const outcome = await this.applySuggestionDecisionInTransaction(
+          batch,
+          suggestion,
+          decision,
+          currentUser,
+          tx,
+          now,
+        );
+
+        if (batch.type === 'REDISTRIBUTION') {
+          urgentJobs.push(...outcome.pushJobs);
+        } else {
+          if (outcome.confirmedTicket && outcome.targetTechnicianId) {
+            const list = confirmedByTech.get(outcome.targetTechnicianId) ?? [];
+            list.push(outcome.confirmedTicket);
+            confirmedByTech.set(outcome.targetTechnicianId, list);
+          }
+          urgentJobs.push(...outcome.pushJobs);
+        }
+      }
+
+      if (batch.type !== 'REDISTRIBUTION') {
+        pushJobs.push(...this.buildBatchConfirmedPushJobs(batch.id, confirmedByTech));
+      }
+      pushJobs.push(...urgentJobs);
+
+      const nextStatus = await this.recomputeBatchStatus(batch.id, tx);
+      const [updatedBatch] = await tx
+        .update(assignmentBatches)
+        .set({ status: nextStatus, updatedAt: now })
+        .where(eq(assignmentBatches.id, batch.id))
+        .returning();
+
+      const allSuggestions = await tx
+        .select()
+        .from(assignmentSuggestions)
+        .where(eq(assignmentSuggestions.batchId, batch.id));
+
+      return toBatchDto(updatedBatch, allSuggestions);
+    });
+
+    await this.enqueuePushSafely(pushJobs);
+    return result;
+  }
+
+  /**
+   * Confirms, overrides (mandatory non-blank `overrideReason`), or rejects a single suggestion
+   * atomically. Enqueues push notifications strictly AFTER commit.
+   */
+  async decideSuggestion(
+    suggestionId: string,
+    dto: DecideAssignmentSuggestionRequestDto,
+    currentUser: JwtUser,
+  ): Promise<AssignmentSuggestionDto> {
+    const now = this.clockService?.now() ?? new Date();
+    const pushJobs: SendPushJobPayload[] = [];
+
+    const updated = await this.db.transaction(async (tx) => {
+      const [suggestion] = await tx
+        .select()
+        .from(assignmentSuggestions)
+        .where(eq(assignmentSuggestions.id, suggestionId))
+        .for('update')
+        .limit(1);
+      if (!suggestion) {
+        throw new NotFoundException('Assignment suggestion not found');
+      }
+
+      const [batch] = await tx
+        .select()
+        .from(assignmentBatches)
+        .where(eq(assignmentBatches.id, suggestion.batchId))
+        .for('update')
+        .limit(1);
+      if (!batch) {
+        throw new NotFoundException('Assignment batch not found');
+      }
+
+      const outcome = await this.applySuggestionDecisionInTransaction(
+        batch,
+        suggestion,
+        dto,
+        currentUser,
+        tx,
+        now,
+      );
+
+      if (batch.type === 'REDISTRIBUTION') {
+        pushJobs.push(...outcome.pushJobs);
+      } else {
+        if (outcome.confirmedTicket && outcome.targetTechnicianId) {
+          const confirmedByTech = new Map<string, TicketRow[]>([
+            [outcome.targetTechnicianId, [outcome.confirmedTicket]],
+          ]);
+          pushJobs.push(...this.buildBatchConfirmedPushJobs(batch.id, confirmedByTech));
+        }
+        pushJobs.push(...outcome.pushJobs);
+      }
+
+      const nextStatus = await this.recomputeBatchStatus(batch.id, tx);
+      await tx
+        .update(assignmentBatches)
+        .set({ status: nextStatus, updatedAt: now })
+        .where(eq(assignmentBatches.id, batch.id));
+
+      return outcome.updatedSuggestion;
+    });
+
+    await this.enqueuePushSafely(pushJobs);
+    return toSuggestionDto(updated);
+  }
+
+  /**
+   * Builds a `REDISTRIBUTION` batch preview for a technician's open `ASSIGNED` and `IN_PROGRESS`
+   * tickets using checked-in eligible technicians. Mutates ZERO tickets and sends ZERO pushes.
+   */
+  async previewRedistribution(
+    technicianId: string,
+    currentUser: JwtUser,
+  ): Promise<RedistributionPreviewResponseDto> {
+    const [sourceTech] = await this.db
+      .select({ id: users.id, role: users.role, status: users.status })
+      .from(users)
+      .where(eq(users.id, technicianId))
+      .limit(1);
+
+    if (!sourceTech) {
+      throw new NotFoundException('Technician not found');
+    }
+    if (sourceTech.role !== Role.TECHNICIAN) {
+      throw new BadRequestException('Target user is not a technician');
+    }
+
+    const settings = await this.getMorningBatchSettings();
+    const now = this.clockService?.now() ?? new Date();
+    const runDate = getLocalWorkDate(now, this.timezone);
+    const { start: monthStart, end: monthEnd } = getLocalMonthWindowUtc(now, this.timezone);
+
+    const [openTickets, activeTechs, activeCountRows, monthlyInstallRows, locationRows] =
+      await Promise.all([
+        this.db
+          .select({
+            id: tickets.id,
+            type: tickets.type,
+            priority: tickets.priority,
+            createdAt: tickets.createdAt,
+            gpsLat: customers.gpsLat,
+            gpsLng: customers.gpsLng,
+          })
+          .from(tickets)
+          .leftJoin(customers, eq(tickets.customerId, customers.id))
+          .where(
+            and(
+              eq(tickets.assignedTechnicianId, technicianId),
+              inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
+            ),
+          ),
+        this.db
+          .select({
+            id: users.id,
+            role: users.role,
+            status: users.status,
+            isActive: users.isActive,
+            assignedWarehouseId: users.assignedWarehouseId,
+            warehouseLat: warehouses.gpsLat,
+            warehouseLng: warehouses.gpsLng,
+          })
+          .from(users)
+          .innerJoin(warehouses, eq(users.assignedWarehouseId, warehouses.id))
+          .where(
+            and(
+              ne(users.id, technicianId),
+              eq(users.role, Role.TECHNICIAN),
+              eq(users.status, 'ACTIVE'),
+              eq(users.isActive, true),
+              eq(warehouses.isActive, true),
+              isNotNull(warehouses.gpsLat),
+              isNotNull(warehouses.gpsLng),
+            ),
+          ),
+        this.db
+          .select({
+            technicianId: tickets.assignedTechnicianId,
+            total: count(),
+          })
+          .from(tickets)
+          .where(
+            and(
+              isNotNull(tickets.assignedTechnicianId),
+              inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
+            ),
+          )
+          .groupBy(tickets.assignedTechnicianId),
+        this.db
+          .select({
+            technicianId: tickets.assignedTechnicianId,
+            total: count(),
+          })
+          .from(tickets)
+          .where(
+            and(
+              eq(tickets.type, 'INSTALLATION'),
+              eq(tickets.status, 'COMPLETED'),
+              isNotNull(tickets.assignedTechnicianId),
+              gte(tickets.completedAt, monthStart),
+              lt(tickets.completedAt, monthEnd),
+            ),
+          )
+          .groupBy(tickets.assignedTechnicianId),
+        this.db.select().from(technicianLocations),
+      ]);
+
+    const checkedInCandidates = [];
+    for (const tech of activeTechs) {
+      if (!isEligibleTechnician(tech, { requireWarehouse: true })) {
+        continue;
+      }
+      if (this.attendanceService) {
+        const checkedIn = await this.attendanceService.isCheckedIn(tech.id);
+        if (!checkedIn) {
+          continue;
+        }
+      }
+      checkedInCandidates.push(tech);
+    }
+
+    const activeCounts = toCountMap(activeCountRows);
+    const monthlyInstalls = toCountMap(monthlyInstallRows);
+    const locationsByTech = new Map(locationRows.map((row) => [row.technicianId, row]));
+
+    const output = computeRedistributionBatch(
+      openTickets,
+      checkedInCandidates.map((tech) => {
+        const loc = locationsByTech.get(tech.id);
+        return {
+          id: tech.id,
+          warehouseId: tech.assignedWarehouseId,
+          warehouseLat: tech.warehouseLat,
+          warehouseLng: tech.warehouseLng,
+          activeTicketsCount: activeCounts.get(tech.id) ?? 0,
+          monthlyCompletedInstalls: monthlyInstalls.get(tech.id) ?? 0,
+          lastLocationLat: loc?.lat ?? null,
+          lastLocationLng: loc?.lng ?? null,
+          lastLocationUpdatedAt: loc?.updatedAt ?? null,
+        };
+      }),
+      {
+        dailyCap: settings.dailyCap,
+        loadPenaltyKm: settings.loadPenaltyKm,
+      },
+      now,
+      this.gpsOfflineThresholdSec,
+    );
+
+    const openTicketIds = openTickets.map((t) => t.id);
+
+    const batchDto = await this.db.transaction(async (tx) => {
+      if (openTicketIds.length > 0) {
+        await tx
+          .update(assignmentSuggestions)
+          .set({ status: 'SUPERSEDED' })
+          .where(
+            and(
+              inArray(assignmentSuggestions.ticketId, openTicketIds),
+              eq(assignmentSuggestions.status, 'PROPOSED'),
+            ),
+          );
+      }
+
+      const [batch] = await tx
+        .insert(assignmentBatches)
+        .values({
+          type: 'REDISTRIBUTION',
+          status: 'DRAFT',
+          runDate,
+          triggeredBy: currentUser.userId,
+          technicianSnapshots: output.technicianSnapshots,
+          unplacedTicketIds: output.unplacedTicketIds,
+        })
+        .returning();
+
+      const suggestions =
+        output.suggestions.length > 0
+          ? await tx
+              .insert(assignmentSuggestions)
+              .values(
+                output.suggestions.map((s) => ({
+                  batchId: batch.id,
+                  ticketId: s.ticketId,
+                  suggestedTechnicianId: s.suggestedTechnicianId,
+                  scoreDetails: s.scoreDetails,
+                })),
+              )
+              .returning()
+          : [];
+
+      return toBatchDto(batch, suggestions);
+    });
+
+    return {
+      sourceTechnicianId: technicianId,
+      batch: batchDto,
+    };
   }
 }
