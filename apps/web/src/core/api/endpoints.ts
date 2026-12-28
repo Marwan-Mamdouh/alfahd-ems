@@ -121,4 +121,14 @@ export const ENDPOINTS = {
     user: (id: string) => `/users/${id}`,
     system: "/settings/system",
   },
+
+  dispatch: {
+    morningBatchSettings: "/dispatch/settings/morning-batch",
+    runMorningBatch: "/dispatch/batches/morning/run",
+    batches: "/dispatch/batches",
+    batchById: (id: string) => `/dispatch/batches/${id}`,
+    confirmBatch: (id: string) => `/dispatch/batches/${id}/confirm`,
+    decideSuggestion: (id: string) => `/dispatch/suggestions/${id}/decision`,
+    redistributePreview: (technicianId: string) => `/dispatch/redistribute/${technicianId}/preview`,
+  },
 } as const;

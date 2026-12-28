@@ -195,7 +195,7 @@ export function MorningAssignmentPreviewWorkspace() {
     setBatch((prev) => ({
       ...prev,
       unplacedTickets: (prev.unplacedTickets ?? []).map((t) =>
-        t.customerId === editCustomerTarget.id
+        t.customerId === editCustomerTarget.id && t.customer
           ? {
               ...t,
               customer: {
