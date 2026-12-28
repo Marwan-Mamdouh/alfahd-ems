@@ -81,9 +81,10 @@ export const envSchema = z
       .transform((v) => v === 'true'),
     // Live GPS tracking (M3c)
     GPS_OFFLINE_THRESHOLD_SEC: z.coerce.number().int().positive().default(180),
-    // Provisional default per OI-12 (PLAN.md §2b, docs/contracts/ping-schema.md §6,
-    // specs/009-m3c-tracking-notifications/spec.md FR-002). Note: issue #154 mentions 90.
-    GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
+    // Locked at 90 days per OI-12 (PLAN.md §2b, docs/contracts/ping-schema.md §6,
+    // specs/009-m3c-tracking-notifications/spec.md FR-002). Applies only to raw
+    // ticket_routes GPS breadcrumbs — never deletes customers, tickets, or history.
+    GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   })
   .refine((data) => data.REDIS_URL || (data.REDIS_HOST && data.REDIS_PORT), {
     message: 'Either REDIS_URL or both REDIS_HOST and REDIS_PORT are required',

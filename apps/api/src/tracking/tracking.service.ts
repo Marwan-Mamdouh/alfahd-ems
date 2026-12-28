@@ -13,9 +13,10 @@ import { DRIZZLE, type Db } from '../database/database.module.js';
 import { technicianLocations, ticketRoutes, tickets, users } from '../database/schema/index.js';
 
 export const DEFAULT_GPS_OFFLINE_THRESHOLD_SEC = 180;
-// Provisional retention default per OI-12 (PLAN.md §2b, docs/contracts/ping-schema.md §6,
-// specs/009-m3c-tracking-notifications/spec.md FR-002). Note: issue #154 mentions 90.
-export const DEFAULT_GPS_RETENTION_DAYS = 365;
+// Locked at 90 days per OI-12 (PLAN.md §2b, docs/contracts/ping-schema.md §6,
+// specs/009-m3c-tracking-notifications/spec.md FR-002). Prunes raw ticket_routes
+// GPS breadcrumbs only — never deletes customers, tickets, or ticket history.
+export const DEFAULT_GPS_RETENTION_DAYS = 90;
 export const DEFAULT_PRUNE_BATCH_SIZE = 1000;
 const DAY_MS = 86_400_000;
 
@@ -198,7 +199,7 @@ export class TrackingService {
   /**
    * Deletes `ticket_routes` rows older than `retentionDays` in bounded batches.
    * Explicitly permitted under Constitution Principle IV's telemetry retention
-   * exception (OI-12: provisional default 365 days in `PLAN.md` / `ping-schema.md`).
+   * exception (OI-12: locked at 90 days for raw GPS breadcrumbs only).
    */
   async pruneExpiredRoutes(options?: {
     retentionDays?: number;

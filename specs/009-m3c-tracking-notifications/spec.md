@@ -14,7 +14,7 @@
 - Q: How is check-in gating checked without overloading Postgres on every ping? → A: `AttendanceService.isCheckedIn(userId)` is a direct indexed Postgres lookup on `(user_id, work_date)` with `check_out_at IS NULL` (`ClockService` + `APP_TIMEZONE` for `workDate`). No Redis cache: at <100 users/day the read costs a few indexed lookups per second and avoids midnight-TTL/invalidation drift (ADR 0002, epic #176 / #183).
 - Q: How is online/offline status computed? → A: `isOnline = isCheckedIn && (now - lastUpdatedAt) <= GPS_OFFLINE_THRESHOLD_SEC` (default `180`s). Mobile client emits every `GPS_PING_INTERVAL_SEC` (provisional `30`s per OI-10).
 - Q: How do local dev and CI run without Firebase credentials? → A: `PUSH_PROVIDER=fcm|noop` (`noop` allowed in dev/test; `fcm` + `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` required when `PUSH_PROVIDER=fcm` or `NODE_ENV=production`).
-- Q: How does `ticket_routes` retention align with Constitution Principle IV? → A: Constitution v2.3.0 adds an explicit telemetry retention exception allowing scheduled BullMQ `DELETE` on `ticket_routes` older than `GPS_RETENTION_DAYS` (provisional `365`d / 1 year per OI-12).
+- Q: How does `ticket_routes` retention align with Constitution Principle IV? → A: Constitution v2.3.0 adds an explicit telemetry retention exception allowing scheduled BullMQ `DELETE` on `ticket_routes` older than `GPS_RETENTION_DAYS` (locked at `90` days per OI-12; applies only to raw GPS breadcrumb trails, never customers or ticket history).
 
 ---
 
@@ -36,7 +36,7 @@ As a checked-in field technician, my device sends periodic GPS pings over an aut
 
 ---
 
-### User Story 2 - Live Map Snapshot, Route History & 365-Day Retention Cleanup (Priority: P1)
+### User Story 2 - Live Map Snapshot, Route History & 90-Day Retention Cleanup (Priority: P1)
 
 As CS or Admin, I view all technicians' live online/offline locations and inspect the route trail of any ticket, while old route data is bounded by a retention cleanup job.
 
@@ -47,7 +47,7 @@ As CS or Admin, I view all technicians' live online/offline locations and inspec
 **Acceptance Scenarios**:
 1. **Given** `ADMIN` or `CS` calling `GET /tracking/live`, **Then** each technician entry includes `technicianId, name, lat, lng, activeTicketId, activeTicketNumber, isOnline, isCheckedIn, lastUpdatedAt`, where `isOnline` is false if the last ping is older than `GPS_OFFLINE_THRESHOLD_SEC` (180s) or the technician checked out.
 2. **Given** a `TECHNICIAN` trying to join the `live-map` WebSocket room or call `GET /tracking/live` or `GET /tracking/tickets/:id/route`, **Then** access is denied (`403` / `FORBIDDEN`).
-3. **Given** `ticket_routes` rows older than `GPS_RETENTION_DAYS` (provisional `365` days / 1 year, OI-12), **When** the daily BullMQ `upsertJobScheduler` cleanup job executes (under Constitution Principle IV's telemetry exception), **Then** expired rows are pruned cleanly in batches.
+3. **Given** `ticket_routes` rows older than `GPS_RETENTION_DAYS` (locked at `90` days per OI-12 for raw GPS breadcrumbs only; customers and ticket history are never deleted), **When** the daily BullMQ `upsertJobScheduler` cleanup job executes (under Constitution Principle IV's telemetry exception), **Then** expired rows are pruned cleanly in batches.
 
 ---
 
@@ -80,13 +80,13 @@ As a Technician, my Android device registers its FCM token idempotently so I rec
 ### Functional Requirements
 
 - **FR-001**: System MUST authenticate `/tracking` Socket.io handshakes via JWT, derive `technicianId` solely from `socket.data.user.userId`, run single-node by default (`@socket.io/redis-adapter` opt-in via config for >1 API replica only), and gate `location:ping` via `AttendanceService.isCheckedIn()` (direct indexed Postgres lookup; no Redis cache).
-- **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=365`, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md). REST endpoints use global `APP_GUARD` JWT authentication (`#178`) and explicit Swagger decorators per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`). The `tracking-cleanup` worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`).
+- **FR-002**: System MUST expose `GET /tracking/live` (`GPS_OFFLINE_THRESHOLD_SEC=180`), `GET /tracking/tickets/:ticketId/route`, and a daily BullMQ `tracking-cleanup` retention job (`GPS_RETENTION_DAYS=90`, OI-12 locked — raw `ticket_routes` breadcrumbs only, Constitution §IV telemetry exception) per [ping-schema.md](../../docs/contracts/ping-schema.md). REST endpoints use global `APP_GUARD` JWT authentication (`#178`) and explicit Swagger decorators per [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`). The `tracking-cleanup` worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`).
 - **FR-003**: System MUST provide idempotent `POST /notifications/device-tokens` upsert, soft-deactivate `DELETE /notifications/device-tokens/:deviceId`, and BullMQ `notifications` worker (`PUSH_PROVIDER=fcm|noop`, chunked at `<= 500`, string `data` values) per [push-payload.md](../../docs/contracts/push-payload.md). REST endpoints use global `APP_GUARD` (`#178`) and follow [phase-3-4-openapi-conventions.md](../../docs/contracts/phase-3-4-openapi-conventions.md) (`#180`). The `notifications` worker MUST register via `workerProviders()` and shut down via `closeWorkerSafely()` (`apps/api/src/jobs/worker-providers.ts`, `#190`).
 
 ### Key Entities
 
 - **Technician Location**: Latest coordinate snapshot per technician (`technician_locations`, upserted on valid ping).
-- **Ticket Route**: Append-only telemetry trail (`ticket_routes`, tagged with active `IN_PROGRESS` `ticketId`, subject to 365-day retention cleanup).
+- **Ticket Route**: Append-only telemetry trail (`ticket_routes`, tagged with active `IN_PROGRESS` `ticketId`, subject to 90-day retention cleanup; customers and ticket history are unaffected).
 - **Device Token**: Soft-deactivated FCM registration per `(userId, deviceId)`.
 
 ## Success Criteria *(mandatory)*
