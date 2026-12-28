@@ -516,4 +516,104 @@ describe('DispatchService (B1, PGLite)', () => {
       NotFoundException,
     );
   });
+
+  it('places tickets with missing customer GPS and dailyCap overflow into unplacedTicketIds and leaves them PENDING', async () => {
+    const warehouseId = 'bbbb1111-1111-4111-8111-111111111111';
+    const techId = 'cccc1111-1111-4111-8111-111111111111';
+    const gpsCustomerId = 'dddd1111-1111-4111-8111-111111111111';
+    const noGpsCustomerId = 'dddd2222-2222-4222-8222-222222222222';
+    const placedTicketId = 'eeee1111-1111-4111-8111-111111111111';
+    const overflowTicketId = 'eeee2222-2222-4222-8222-222222222222';
+    const noGpsTicketId = 'eeee3333-3333-4333-8333-333333333333';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values({
+      id: techId,
+      name: 'Tech 1',
+      email: 'tech-cap@alfahd.local',
+      passwordHash: 'hash',
+      role: Role.TECHNICIAN,
+      department: 'TECHNICAL',
+      status: 'ACTIVE',
+      isActive: true,
+      assignedWarehouseId: warehouseId,
+    });
+    await db.insert(customers).values([
+      {
+        id: gpsCustomerId,
+        name: 'GPS Customer',
+        phone: '+201000000010',
+        address: 'Cairo',
+        gpsLat: 30.05,
+        gpsLng: 31.24,
+        status: 'ACTIVE',
+      },
+      {
+        id: noGpsCustomerId,
+        name: 'No GPS Customer',
+        phone: '+201000000011',
+        address: 'Unknown',
+        gpsLat: null,
+        gpsLng: null,
+        status: 'ACTIVE',
+      },
+    ]);
+    await db.insert(systemSettings).values({
+      key: MORNING_BATCH_SETTING_KEY,
+      value: {
+        ...DEFAULT_MORNING_BATCH_SETTINGS,
+        dailyCap: 1,
+      },
+      updatedBy: ADMIN.userId,
+    });
+    await db.insert(tickets).values([
+      {
+        id: placedTicketId,
+        ticketNumber: 'TCK-20261226-0001',
+        customerId: gpsCustomerId,
+        type: 'INSTALLATION',
+        priority: 'URGENT',
+        status: 'PENDING',
+        description: 'Placed urgent install',
+        createdByUserId: ADMIN.userId,
+      },
+      {
+        id: overflowTicketId,
+        ticketNumber: 'TCK-20261226-0002',
+        customerId: gpsCustomerId,
+        type: 'MAINTENANCE',
+        priority: 'LOW',
+        status: 'PENDING',
+        description: 'Overflow due to dailyCap',
+        createdByUserId: ADMIN.userId,
+      },
+      {
+        id: noGpsTicketId,
+        ticketNumber: 'TCK-20261226-0003',
+        customerId: noGpsCustomerId,
+        type: 'INSTALLATION',
+        priority: 'HIGH',
+        status: 'PENDING',
+        description: 'Missing customer GPS',
+        createdByUserId: ADMIN.userId,
+      },
+    ]);
+
+    const batch = await service.runMorningBatch(ADMIN.userId);
+    expect(batch.suggestions).toHaveLength(1);
+    expect(batch.suggestions![0].ticketId).toBe(placedTicketId);
+    expect(batch.unplacedTicketIds.sort()).toEqual([overflowTicketId, noGpsTicketId].sort());
+
+    const dbTickets = await db.select().from(tickets);
+    for (const row of dbTickets) {
+      expect(row.status).toBe('PENDING');
+      expect(row.assignedTechnicianId).toBeNull();
+    }
+  });
 });

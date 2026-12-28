@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UnrecoverableError, type Job } from 'bullmq';
 import { MorningBatchWorker, type MorningBatchJobData } from './morning-batch.worker.js';
-import type { DispatchService } from './dispatch.service.js';
+import { MORNING_BATCH_JOB_NAME, type DispatchService } from './dispatch.service.js';
 
 describe('MorningBatchWorker', () => {
   let dispatchService: { runMorningBatch: ReturnType<typeof vi.fn> };
@@ -21,7 +21,7 @@ describe('MorningBatchWorker', () => {
   it('delegates run-morning-batch job with triggeredBy to DispatchService.runMorningBatch', async () => {
     const job = {
       id: 'job-1',
-      name: 'run-morning-batch',
+      name: MORNING_BATCH_JOB_NAME,
       data: { triggeredBy: 'user-1' },
     } as unknown as Job<MorningBatchJobData>;
 
@@ -33,14 +33,14 @@ describe('MorningBatchWorker', () => {
   it('defaults missing job.data or omitted triggeredBy to null for scheduled cron runs', async () => {
     const missingDataJob = {
       id: 'job-2',
-      name: 'run-morning-batch',
+      name: MORNING_BATCH_JOB_NAME,
     } as unknown as Job<MorningBatchJobData>;
 
     await worker.process(missingDataJob);
 
     const omittedTriggerJob = {
       id: 'job-3',
-      name: 'run-morning-batch',
+      name: MORNING_BATCH_JOB_NAME,
       data: {},
     } as unknown as Job<MorningBatchJobData>;
 
