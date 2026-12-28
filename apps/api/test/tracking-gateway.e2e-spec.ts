@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import cookieParser from 'cookie-parser';
+import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -31,8 +32,11 @@ const TECH_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_TECH_ID = '22222222-2222-4222-8222-222222222222';
 const ADMIN_ID = '33333333-3333-4333-8333-333333333333';
 const CS_ID = '44444444-4444-4444-8444-444444444444';
+const WAREHOUSE_ID = '45555555-5555-4555-8555-555555555555';
+const THIRD_TECH_ID = '46666666-6666-4666-8666-666666666666';
 const CUSTOMER_ID = '55555555-5555-4555-8555-555555555555';
 const TICKET_ID = '66666666-6666-4666-8666-666666666666';
+const MISSING_TICKET_ID = '77777777-7777-4777-8777-777777777777';
 
 function connectSocket(
   baseUrl: string,
@@ -84,6 +88,7 @@ describe('TrackingGateway (/tracking) — e2e', () => {
   let techToken: string;
   let adminToken: string;
   let csToken: string;
+  let warehouseToken: string;
   const fixedNow = new Date('2026-12-26T10:00:00.000Z');
   const openSockets: Socket[] = [];
 
@@ -130,6 +135,11 @@ describe('TrackingGateway (/tracking) — e2e', () => {
       role: Role.CS,
       userId: CS_ID,
       email: 'cs@alfahd.local',
+    });
+    warehouseToken = createAuthToken(jwtService, {
+      role: Role.WAREHOUSE_STAFF,
+      userId: WAREHOUSE_ID,
+      email: 'warehouse@alfahd.local',
     });
   }, 60000);
 
@@ -181,6 +191,24 @@ describe('TrackingGateway (/tracking) — e2e', () => {
         email: 'cs@alfahd.local',
         passwordHash: 'hash',
         role: 'CS',
+        status: 'ACTIVE',
+        isActive: true,
+      },
+      {
+        id: WAREHOUSE_ID,
+        name: 'Warehouse User',
+        email: 'warehouse@alfahd.local',
+        passwordHash: 'hash',
+        role: 'WAREHOUSE_STAFF',
+        status: 'ACTIVE',
+        isActive: true,
+      },
+      {
+        id: THIRD_TECH_ID,
+        name: 'Technician Samy',
+        email: 'samy@alfahd.local',
+        passwordHash: 'hash',
+        role: 'TECHNICIAN',
         status: 'ACTIVE',
         isActive: true,
       },
@@ -238,16 +266,41 @@ describe('TrackingGateway (/tracking) — e2e', () => {
       expect(wsError.code).toBe('FORBIDDEN');
     });
 
-    it('allows CS to subscribe to live-map', async () => {
-      const csSocket = trackSocket(await connectSocket(baseUrl, { token: csToken }));
+    it('denies WAREHOUSE_STAFF attempting to subscribe to live-map with ws_error FORBIDDEN', async () => {
+      const warehouseSocket = trackSocket(await connectSocket(baseUrl, { token: warehouseToken }));
+
+      const wsErrorPromise = new Promise<{ code: string }>((resolve) => {
+        warehouseSocket.once('ws_error', (err: { code: string }) => resolve(err));
+      });
 
       const ack = await emitWithAck<{ ok: boolean; code?: string }>(
+        warehouseSocket,
+        'live-map:subscribe',
+        {},
+      );
+      const wsError = await wsErrorPromise;
+
+      expect(ack).toEqual({ ok: false, code: 'FORBIDDEN' });
+      expect(wsError.code).toBe('FORBIDDEN');
+    });
+
+    it('allows CS and ADMIN to subscribe to live-map', async () => {
+      const csSocket = trackSocket(await connectSocket(baseUrl, { token: csToken }));
+      const adminSocket = trackSocket(await connectSocket(baseUrl, { token: adminToken }));
+
+      const csAck = await emitWithAck<{ ok: boolean; code?: string }>(
         csSocket,
         'live-map:subscribe',
         {},
       );
+      const adminAck = await emitWithAck<{ ok: boolean; code?: string }>(
+        adminSocket,
+        'live-map:subscribe',
+        {},
+      );
 
-      expect(ack).toEqual({ ok: true });
+      expect(csAck).toEqual({ ok: true });
+      expect(adminAck).toEqual({ ok: true });
     });
   });
 
@@ -391,6 +444,196 @@ describe('TrackingGateway (/tracking) — e2e', () => {
 
       expect(afterCheckoutAck).toEqual({ ok: false, code: 'NOT_CHECKED_IN' });
       expect(await harness.db.select().from(ticketRoutes)).toHaveLength(1);
+    });
+  });
+
+  describe('Tracking REST endpoints (/tracking)', () => {
+    it('returns 401 when unauthenticated', async () => {
+      await request(app.getHttpServer()).get('/tracking/live').expect(401);
+      await request(app.getHttpServer()).get(`/tracking/tickets/${TICKET_ID}/route`).expect(401);
+    });
+
+    it('returns 403 for TECHNICIAN and WAREHOUSE_STAFF', async () => {
+      await request(app.getHttpServer())
+        .get('/tracking/live')
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/tracking/live')
+        .set('Authorization', `Bearer ${warehouseToken}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(`/tracking/tickets/${TICKET_ID}/route`)
+        .set('Authorization', `Bearer ${techToken}`)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get(`/tracking/tickets/${TICKET_ID}/route`)
+        .set('Authorization', `Bearer ${warehouseToken}`)
+        .expect(403);
+    });
+
+    it('returns live snapshot with server-computed isOnline for ADMIN and CS', async () => {
+      const workDate = getLocalWorkDate(fixedNow, 'Africa/Cairo');
+      await harness.db.insert(attendanceRecords).values([
+        {
+          userId: TECH_ID,
+          workDate,
+          checkInAt: new Date(fixedNow.getTime() - 3600_000),
+          checkOutAt: null,
+          checkInLat: 30,
+          checkInLng: 31,
+          checkInDistanceM: 10,
+          status: 'ON_TIME',
+        },
+        {
+          userId: OTHER_TECH_ID,
+          workDate,
+          checkInAt: new Date(fixedNow.getTime() - 3600_000),
+          checkOutAt: null,
+          checkInLat: 30,
+          checkInLng: 31,
+          checkInDistanceM: 10,
+          status: 'ON_TIME',
+        },
+        {
+          userId: THIRD_TECH_ID,
+          workDate,
+          checkInAt: new Date(fixedNow.getTime() - 3600_000),
+          checkOutAt: new Date(fixedNow.getTime() - 30_000),
+          checkInLat: 30,
+          checkInLng: 31,
+          checkInDistanceM: 10,
+          status: 'ON_TIME',
+        },
+      ]);
+
+      await harness.db.insert(customers).values({
+        id: CUSTOMER_ID,
+        name: 'Customer One',
+        phone: '+201000000009',
+        address: 'Cairo',
+      });
+
+      await harness.db.insert(tickets).values({
+        id: TICKET_ID,
+        ticketNumber: 'TCK-20261226-0001',
+        customerId: CUSTOMER_ID,
+        type: 'INSTALLATION',
+        priority: 'MEDIUM',
+        status: 'IN_PROGRESS',
+        description: 'Install router',
+        assignedTechnicianId: TECH_ID,
+        createdByUserId: ADMIN_ID,
+      });
+
+      await harness.db.insert(technicianLocations).values([
+        {
+          technicianId: TECH_ID,
+          lat: 30.0444,
+          lng: 31.2357,
+          activeTicketId: TICKET_ID,
+          updatedAt: new Date(fixedNow.getTime() - 179_000),
+        },
+        {
+          technicianId: OTHER_TECH_ID,
+          lat: 30.0555,
+          lng: 31.2457,
+          activeTicketId: null,
+          updatedAt: new Date(fixedNow.getTime() - 181_000),
+        },
+        {
+          technicianId: THIRD_TECH_ID,
+          lat: 30.0666,
+          lng: 31.2557,
+          activeTicketId: null,
+          updatedAt: new Date(fixedNow.getTime() - 10_000),
+        },
+      ]);
+
+      const adminRes = await request(app.getHttpServer())
+        .get('/tracking/live')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+
+      const csRes = await request(app.getHttpServer())
+        .get('/tracking/live')
+        .set('Authorization', `Bearer ${csToken}`)
+        .expect(200);
+
+      const data = adminRes.body.data as LiveTechnicianLocationDto[];
+      expect(csRes.body.data).toEqual(data);
+      expect(data).toHaveLength(3);
+
+      const byId = new Map(data.map((entry) => [entry.technicianId, entry]));
+      expect(byId.get(TECH_ID)).toEqual({
+        technicianId: TECH_ID,
+        name: 'Technician Ali',
+        lat: 30.0444,
+        lng: 31.2357,
+        activeTicketId: TICKET_ID,
+        activeTicketNumber: 'TCK-20261226-0001',
+        isOnline: true,
+        isCheckedIn: true,
+        lastUpdatedAt: new Date(fixedNow.getTime() - 179_000).toISOString(),
+      });
+      expect(byId.get(OTHER_TECH_ID)).toMatchObject({
+        name: 'Technician Omar',
+        isCheckedIn: true,
+        isOnline: false,
+      });
+      expect(byId.get(THIRD_TECH_ID)).toMatchObject({
+        name: 'Technician Samy',
+        isCheckedIn: false,
+        isOnline: false,
+      });
+    });
+
+    it('returns 400 on invalid UUID, 404 on missing ticket, and ordered route points for ADMIN and CS', async () => {
+      await request(app.getHttpServer())
+        .get('/tracking/tickets/not-a-uuid/route')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .get(`/tracking/tickets/${MISSING_TICKET_ID}/route`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(404);
+
+      await harness.db.insert(customers).values({
+        id: CUSTOMER_ID,
+        name: 'Customer One',
+        phone: '+201000000009',
+        address: 'Cairo',
+      });
+
+      await harness.db.insert(tickets).values({
+        id: TICKET_ID,
+        ticketNumber: 'TCK-20261226-0001',
+        customerId: CUSTOMER_ID,
+        type: 'INSTALLATION',
+        priority: 'MEDIUM',
+        status: 'IN_PROGRESS',
+        description: 'Install router',
+        assignedTechnicianId: TECH_ID,
+        createdByUserId: ADMIN_ID,
+      });
+
+      const t1 = new Date('2026-12-26T09:00:00.000Z');
+      const t2 = new Date('2026-12-26T09:05:00.000Z');
+      await harness.db.insert(ticketRoutes).values([
+        { technicianId: TECH_ID, ticketId: TICKET_ID, lat: 30.2, lng: 31.2, recordedAt: t2 },
+        { technicianId: TECH_ID, ticketId: TICKET_ID, lat: 30.1, lng: 31.1, recordedAt: t1 },
+      ]);
+
+      const csRes = await request(app.getHttpServer())
+        .get(`/tracking/tickets/${TICKET_ID}/route`)
+        .set('Authorization', `Bearer ${csToken}`)
+        .expect(200);
+
+      expect(csRes.body.data).toEqual([
+        { lat: 30.1, lng: 31.1, recordedAt: t1.toISOString() },
+        { lat: 30.2, lng: 31.2, recordedAt: t2.toISOString() },
+      ]);
     });
   });
 });

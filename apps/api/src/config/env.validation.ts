@@ -79,6 +79,11 @@ export const envSchema = z
       .enum(['true', 'false'])
       .optional()
       .transform((v) => v === 'true'),
+    // Live GPS tracking (M3c)
+    GPS_OFFLINE_THRESHOLD_SEC: z.coerce.number().int().positive().default(180),
+    // Provisional default per OI-12 (PLAN.md §2b, docs/contracts/ping-schema.md §6,
+    // specs/009-m3c-tracking-notifications/spec.md FR-002). Note: issue #154 mentions 90.
+    GPS_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
   })
   .refine((data) => data.REDIS_URL || (data.REDIS_HOST && data.REDIS_PORT), {
     message: 'Either REDIS_URL or both REDIS_HOST and REDIS_PORT are required',

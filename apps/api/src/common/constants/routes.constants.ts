@@ -139,6 +139,12 @@ export const routes = {
     deviceTokens: 'device-tokens',
     deviceTokenById: 'device-tokens/:deviceId',
   },
+  tracking: {
+    root: 'tracking',
+    live: 'live',
+    ticketRoute: 'tickets/:ticketId/route',
+    ticketRouteById: (ticketId: string) => `tracking/tickets/${ticketId}/route`,
+  },
 } as const;
 
 export type AppRoutes = typeof routes;
