@@ -20,6 +20,7 @@ describe("Customer Stub UI Components (M3a Proposal)", () => {
 
     rerender(<CustomerTable data={{ kind: "empty" }} />);
     expect(screen.getByText("لا يوجد عملاء مطابقون")).toBeDefined();
+    expect(screen.queryByText(/M3a/i)).toBeNull();
 
     rerender(<CustomerTable data={{ kind: "error", message: "خطأ في الخادم", retry }} />);
     fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
@@ -75,6 +76,10 @@ describe("Customer Stub UI Components (M3a Proposal)", () => {
     // Explicitly verify M4 CRM fields are absent from M3a stub form
     expect(screen.queryByText(/الرقم القومي/)).toBeNull();
     expect(screen.queryByText(/باقة الاشتراك/)).toBeNull();
+    // Coordinate labels should not leak internal milestone tokens
+    expect(screen.getByLabelText("خط العرض (اختياري)")).toBeDefined();
+    expect(screen.getByLabelText("خط الطول (اختياري)")).toBeDefined();
+    expect(screen.queryByText(/M3a/i)).toBeNull();
     // Create mode must NOT render the status selector (frozen CreateCustomerDto has no status)
     expect(screen.queryByTestId("customer-status-select")).toBeNull();
 

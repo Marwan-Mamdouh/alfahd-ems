@@ -144,7 +144,7 @@ export function CustomerTable({
         getRowKey={(customer) => customer.id}
         onRowClick={onViewDetail}
         emptyTitle="لا يوجد عملاء مطابقون"
-        emptyDescription="لم يتم العثور على سجلات عملاء في النطاق الأولي (M3a Stub)."
+        emptyDescription="لم يتم العثور على سجلات عملاء مطابقة."
       />
 
       {pageData && onPageChange && (

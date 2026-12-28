@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { AlertCircle, AlertTriangle, Loader2, Save, X } from "lucide-react";
+import { Loader2, Save, X } from "lucide-react";
 import { CustomerStatus, type CreateCustomerDto } from "@alfahd/types";
+import { ActionFeedbackBanner } from "@/components/shared/action-feedback-banner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -128,9 +129,6 @@ function CustomerFormBody(props: CustomerFormProps) {
   const submittingRef = useRef(false);
 
   const busy = Boolean(action?.pending) || localPending;
-  const conflictMessage = action?.conflict?.trim() || null;
-  const activeError = conflictMessage || action?.error?.trim() || localError;
-  const isConflict = Boolean(conflictMessage);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -192,31 +190,11 @@ function CustomerFormBody(props: CustomerFormProps) {
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              data-variant={isConflict ? "conflict" : "error"}
-              className={
-                isConflict
-                  ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              }
-              data-testid="customer-form-error"
-            >
-              {isConflict ? (
-                <AlertTriangle
-                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                  aria-hidden="true"
-                />
-              ) : (
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              )}
-              <span>
-                {isConflict && <strong>تعارض في البيانات: </strong>}
-                {activeError}
-              </span>
-            </div>
-          )}
+          <ActionFeedbackBanner
+            action={action}
+            localError={localError}
+            testId="customer-form-error"
+          />
 
           <div className="space-y-1.5">
             <Label htmlFor="customer-name-input">اسم العميل *</Label>
@@ -308,7 +286,7 @@ function CustomerFormBody(props: CustomerFormProps) {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="customer-lat-input">خط العرض (اختياري في M3a)</Label>
+              <Label htmlFor="customer-lat-input">خط العرض (اختياري)</Label>
               <Input
                 id="customer-lat-input"
                 dir="ltr"
@@ -328,7 +306,7 @@ function CustomerFormBody(props: CustomerFormProps) {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="customer-lng-input">خط الطول (اختياري في M3a)</Label>
+              <Label htmlFor="customer-lng-input">خط الطول (اختياري)</Label>
               <Input
                 id="customer-lng-input"
                 dir="ltr"
