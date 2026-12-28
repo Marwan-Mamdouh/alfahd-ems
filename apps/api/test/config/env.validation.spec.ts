@@ -295,4 +295,19 @@ describe('envSchema validation', () => {
     expect(envSchema.safeParse({ ...validEnv, RUN_MIGRATIONS_ON_BOOT: '0' }).success).toBe(false);
     expect(envSchema.safeParse({ ...validEnv, DRIZZLE_MIGRATIONS_FOLDER: '' }).success).toBe(false);
   });
+
+  it('validates SOCKETIO_REDIS_ADAPTER_ENABLED as strict boolean string', () => {
+    expect(envSchema.parse(validEnv).SOCKETIO_REDIS_ADAPTER_ENABLED).toBe(false);
+    expect(
+      envSchema.parse({ ...validEnv, SOCKETIO_REDIS_ADAPTER_ENABLED: 'false' })
+        .SOCKETIO_REDIS_ADAPTER_ENABLED,
+    ).toBe(false);
+    expect(
+      envSchema.parse({ ...validEnv, SOCKETIO_REDIS_ADAPTER_ENABLED: 'true' })
+        .SOCKETIO_REDIS_ADAPTER_ENABLED,
+    ).toBe(true);
+    expect(
+      envSchema.safeParse({ ...validEnv, SOCKETIO_REDIS_ADAPTER_ENABLED: 'yes' }).success,
+    ).toBe(false);
+  });
 });

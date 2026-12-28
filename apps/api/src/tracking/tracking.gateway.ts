@@ -10,7 +10,7 @@ import {
   type OnGatewayInit,
 } from '@nestjs/websockets';
 import { Role, type LiveTechnicianLocationDto, type LocationPingAckDto } from '@alfahd/types';
-import type { Server, Socket } from 'socket.io';
+import type { Namespace, Socket } from 'socket.io';
 import { z } from 'zod';
 import type { AccessTokenPayload } from '../auth/auth.service.js';
 import { TrackingService } from './tracking.service.js';
@@ -34,7 +34,7 @@ type AuthenticatedSocket = Socket<
   { user?: SocketUserData }
 >;
 
-type TrackingServer = Server<
+type TrackingNamespace = Namespace<
   Record<string, never>,
   ServerToClientEvents,
   Record<string, never>,
@@ -72,20 +72,19 @@ function canAccessLiveMap(role?: Role): boolean {
 
 @WebSocketGateway({
   namespace: '/tracking',
-  cors: { origin: true, credentials: true },
 })
 export class TrackingGateway implements OnGatewayInit, OnGatewayConnection {
   private readonly logger = new Logger(TrackingGateway.name);
 
   @WebSocketServer()
-  server!: TrackingServer;
+  server!: TrackingNamespace;
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly trackingService: TrackingService,
   ) {}
 
-  afterInit(server: TrackingServer): void {
+  afterInit(server: TrackingNamespace): void {
     server.use((socket: AuthenticatedSocket, next) => {
       const token = extractHandshakeToken(socket);
       if (!token) {
