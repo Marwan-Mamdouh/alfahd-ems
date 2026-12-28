@@ -1,32 +1,65 @@
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import type { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
+import { corsOrigins } from '../config/refresh-cookie.js';
 import { buildRedisClient } from '../redis/redis.constants.js';
 
 /**
- * Opt-in Socket.io Redis pub/sub adapter for multi-replica deployments (>1 API replica).
- * Single-node deployments use Nest's stock `IoAdapter` (ADR 0002).
+ * Single-node Socket.io adapter that enforces the explicit `corsOrigins`
+ * allowlist instead of reflecting arbitrary origins.
  */
-export class RedisIoAdapter extends IoAdapter {
-  private adapterConstructor: ReturnType<typeof createAdapter> | undefined;
-  private pubClient: Redis | undefined;
-  private subClient: Redis | undefined;
-
+export class CorsIoAdapter extends IoAdapter {
   constructor(
     app: INestApplication,
-    private readonly configService: ConfigService,
+    protected readonly configService: ConfigService,
   ) {
     super(app);
   }
+
+  override createIOServer(port: number, options?: ServerOptions): Server {
+    const origins = corsOrigins({
+      CORS_ORIGINS: this.configService.get<string>('CORS_ORIGINS'),
+      FRONTEND_URL: this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:3001',
+    });
+    return super.createIOServer(port, {
+      ...options,
+      cors: {
+        origin: origins,
+        credentials: true,
+      },
+    } as ServerOptions) as Server;
+  }
+}
+
+/**
+ * Opt-in Socket.io Redis pub/sub adapter for multi-replica deployments (>1 API replica).
+ * Single-node deployments use `CorsIoAdapter` (ADR 0002).
+ */
+export class RedisIoAdapter extends CorsIoAdapter {
+  private readonly redisLogger = new Logger(RedisIoAdapter.name);
+  private adapterConstructor: ReturnType<typeof createAdapter> | undefined;
+  private pubClient: Redis | undefined;
+  private subClient: Redis | undefined;
 
   async connectToRedis(): Promise<void> {
     const pubClient = buildRedisClient(this.configService);
     const subClient = pubClient.duplicate();
 
-    await Promise.all([pubClient.ping(), subClient.ping()]);
+    const onError = (err: Error) => {
+      this.redisLogger.error(`Redis pub/sub client error: ${err.message}`);
+    };
+    pubClient.on('error', onError);
+    subClient.on('error', onError);
+
+    try {
+      await Promise.all([pubClient.ping(), subClient.ping()]);
+    } catch (err) {
+      await Promise.allSettled([pubClient.quit(), subClient.quit()]);
+      throw err;
+    }
 
     this.pubClient = pubClient;
     this.subClient = subClient;
@@ -34,7 +67,7 @@ export class RedisIoAdapter extends IoAdapter {
   }
 
   override createIOServer(port: number, options?: ServerOptions): Server {
-    const server = super.createIOServer(port, options) as Server;
+    const server = super.createIOServer(port, options);
     if (this.adapterConstructor) {
       server.adapter(this.adapterConstructor);
     }
@@ -52,7 +85,7 @@ export class RedisIoAdapter extends IoAdapter {
 
 /**
  * Selects the Socket.io WebSocket adapter from configuration.
- * Defaults to the stock single-node `IoAdapter` unless `SOCKETIO_REDIS_ADAPTER_ENABLED=true`.
+ * Defaults to the single-node `CorsIoAdapter` unless `SOCKETIO_REDIS_ADAPTER_ENABLED=true`.
  */
 export async function createSocketIoAdapter(
   app: INestApplication,
@@ -61,7 +94,7 @@ export async function createSocketIoAdapter(
   const redisAdapterEnabled = configService.get<boolean>('SOCKETIO_REDIS_ADAPTER_ENABLED') === true;
 
   if (!redisAdapterEnabled) {
-    return new IoAdapter(app);
+    return new CorsIoAdapter(app, configService);
   }
 
   const adapter = new RedisIoAdapter(app, configService);

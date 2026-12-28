@@ -6,6 +6,7 @@ import {
   type LocationPingPayloadDto,
 } from '@alfahd/types';
 import { AttendanceService } from '../attendance/attendance.service.js';
+import { ClockService } from '../common/services/clock.service.js';
 import { DRIZZLE, type Db } from '../database/database.module.js';
 import { technicianLocations, ticketRoutes, tickets, users } from '../database/schema/index.js';
 
@@ -25,6 +26,7 @@ export class TrackingService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Db,
     private readonly attendanceService: AttendanceService,
+    private readonly clock: ClockService,
   ) {}
 
   async ingestPing(userId: string, payload: LocationPingPayloadDto): Promise<IngestPingResult> {
@@ -33,7 +35,7 @@ export class TrackingService {
       return { ok: false, code: 'NOT_CHECKED_IN' };
     }
 
-    const serverTimestamp = new Date();
+    const serverTimestamp = this.clock.now();
 
     const [activeTicket] = await this.db
       .select({

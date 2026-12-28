@@ -344,7 +344,7 @@ describe('TrackingGateway (/tracking) — e2e', () => {
       });
 
       expect(ack.ok).toBe(true);
-      expect(typeof ack.serverReceivedAt).toBe('string');
+      expect(ack.serverReceivedAt).toBe(fixedNow.toISOString());
 
       const liveUpdate = await liveUpdatePromise;
       expect(liveUpdate).toMatchObject({
@@ -356,6 +356,7 @@ describe('TrackingGateway (/tracking) — e2e', () => {
         activeTicketNumber: 'TCK-20261226-0001',
         isOnline: true,
         isCheckedIn: true,
+        lastUpdatedAt: fixedNow.toISOString(),
       });
 
       const locations = await harness.db.select().from(technicianLocations);
