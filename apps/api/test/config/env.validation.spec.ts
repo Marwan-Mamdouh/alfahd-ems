@@ -310,4 +310,51 @@ describe('envSchema validation', () => {
       envSchema.safeParse({ ...validEnv, SOCKETIO_REDIS_ADAPTER_ENABLED: 'yes' }).success,
     ).toBe(false);
   });
+
+  it('validates ENABLE_INTRADAY_SUGGESTIONS as strict boolean string defaulting to false', () => {
+    expect(envSchema.parse(validEnv).ENABLE_INTRADAY_SUGGESTIONS).toBe(false);
+    expect(
+      envSchema.parse({ ...validEnv, ENABLE_INTRADAY_SUGGESTIONS: 'false' })
+        .ENABLE_INTRADAY_SUGGESTIONS,
+    ).toBe(false);
+    expect(
+      envSchema.parse({ ...validEnv, ENABLE_INTRADAY_SUGGESTIONS: 'true' })
+        .ENABLE_INTRADAY_SUGGESTIONS,
+    ).toBe(true);
+    expect(envSchema.safeParse({ ...validEnv, ENABLE_INTRADAY_SUGGESTIONS: 'yes' }).success).toBe(
+      false,
+    );
+  });
+
+  it('validates WORK_HOURS_START and WORK_HOURS_END as 24-hour HH:MM strings', () => {
+    const defaults = envSchema.parse(validEnv);
+    expect(defaults.WORK_HOURS_START).toBe('09:00');
+    expect(defaults.WORK_HOURS_END).toBe('17:00');
+
+    expect(
+      envSchema.parse({ ...validEnv, WORK_HOURS_START: '00:00', WORK_HOURS_END: '23:59' }),
+    ).toMatchObject({ WORK_HOURS_START: '00:00', WORK_HOURS_END: '23:59' });
+
+    for (const bad of ['25:00', '09:60', '9:00', 'invalid']) {
+      expect(envSchema.safeParse({ ...validEnv, WORK_HOURS_START: bad }).success).toBe(false);
+      expect(envSchema.safeParse({ ...validEnv, WORK_HOURS_END: bad }).success).toBe(false);
+    }
+
+    expect(
+      envSchema.safeParse({ ...validEnv, WORK_HOURS_START: '09:00', WORK_HOURS_END: '09:00' })
+        .success,
+    ).toBe(true);
+    const inverted = envSchema.safeParse({
+      ...validEnv,
+      WORK_HOURS_START: '18:00',
+      WORK_HOURS_END: '09:00',
+    });
+    expect(inverted.success).toBe(false);
+    if (!inverted.success) {
+      expect(inverted.error.issues[0]?.message).toBe(
+        'WORK_HOURS_START must not be later than WORK_HOURS_END',
+      );
+      expect(inverted.error.issues[0]?.path).toEqual(['WORK_HOURS_END']);
+    }
+  });
 });

@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -63,6 +64,8 @@ import { NotificationsService } from '../../notifications/notifications.service.
 import { TicketsService } from '../tickets/tickets.service.js';
 import { computeMorningBatch } from './morning-batch.engine.js';
 import { computeRedistributionBatch } from './redistribution.engine.js';
+import { computeIntradaySuggestion, isWithinWorkHours } from './intraday-suggestion.engine.js';
+import type { CheckedInCandidateInput } from './candidate-origin.js';
 
 export const MORNING_BATCH_SETTING_KEY = 'dispatch.morning_batch';
 export const MORNING_BATCH_QUEUE_NAME = 'dispatch-morning-batch';
@@ -175,7 +178,9 @@ export class DispatchService {
     private readonly morningBatchQueue: Queue,
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly clockService?: ClockService,
-    @Optional() private readonly ticketsService?: TicketsService,
+    @Optional()
+    @Inject(forwardRef(() => TicketsService))
+    private readonly ticketsService?: TicketsService,
     @Optional() private readonly notificationsService?: NotificationsService,
     @Optional() private readonly attendanceService?: AttendanceService,
   ) {
@@ -821,6 +826,97 @@ export class DispatchService {
     return toSuggestionDto(updated);
   }
 
+  private async loadCheckedInCandidates(
+    now: Date,
+    attendanceService: AttendanceService,
+    excludeTechnicianId?: string,
+  ): Promise<CheckedInCandidateInput[]> {
+    const { start: monthStart, end: monthEnd } = getLocalMonthWindowUtc(now, this.timezone);
+
+    const [activeTechs, activeCountRows, monthlyInstallRows, locationRows] = await Promise.all([
+      this.db
+        .select({
+          id: users.id,
+          role: users.role,
+          status: users.status,
+          isActive: users.isActive,
+          assignedWarehouseId: users.assignedWarehouseId,
+          warehouseLat: warehouses.gpsLat,
+          warehouseLng: warehouses.gpsLng,
+        })
+        .from(users)
+        .innerJoin(warehouses, eq(users.assignedWarehouseId, warehouses.id))
+        .where(
+          and(
+            excludeTechnicianId ? ne(users.id, excludeTechnicianId) : undefined,
+            eq(users.role, Role.TECHNICIAN),
+            eq(users.status, 'ACTIVE'),
+            eq(users.isActive, true),
+            eq(warehouses.isActive, true),
+            isNotNull(warehouses.gpsLat),
+            isNotNull(warehouses.gpsLng),
+          ),
+        ),
+      this.db
+        .select({
+          technicianId: tickets.assignedTechnicianId,
+          total: count(),
+        })
+        .from(tickets)
+        .where(
+          and(
+            isNotNull(tickets.assignedTechnicianId),
+            inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
+          ),
+        )
+        .groupBy(tickets.assignedTechnicianId),
+      this.db
+        .select({
+          technicianId: tickets.assignedTechnicianId,
+          total: count(),
+        })
+        .from(tickets)
+        .where(
+          and(
+            eq(tickets.type, 'INSTALLATION'),
+            eq(tickets.status, 'COMPLETED'),
+            isNotNull(tickets.assignedTechnicianId),
+            gte(tickets.completedAt, monthStart),
+            lt(tickets.completedAt, monthEnd),
+          ),
+        )
+        .groupBy(tickets.assignedTechnicianId),
+      this.db.select().from(technicianLocations),
+    ]);
+
+    const eligibleActiveTechs = activeTechs.filter((tech) =>
+      isEligibleTechnician(tech, { requireWarehouse: true }),
+    );
+    const checkInStatuses = await Promise.all(
+      eligibleActiveTechs.map((tech) => attendanceService.isCheckedIn(tech.id)),
+    );
+    const checkedInTechs = eligibleActiveTechs.filter((_, index) => checkInStatuses[index]);
+
+    const activeCounts = toCountMap(activeCountRows);
+    const monthlyInstalls = toCountMap(monthlyInstallRows);
+    const locationsByTech = new Map(locationRows.map((row) => [row.technicianId, row]));
+
+    return checkedInTechs.map((tech) => {
+      const loc = locationsByTech.get(tech.id);
+      return {
+        id: tech.id,
+        warehouseId: tech.assignedWarehouseId,
+        warehouseLat: tech.warehouseLat,
+        warehouseLng: tech.warehouseLng,
+        activeTicketsCount: activeCounts.get(tech.id) ?? 0,
+        monthlyCompletedInstalls: monthlyInstalls.get(tech.id) ?? 0,
+        lastLocationLat: loc?.lat ?? null,
+        lastLocationLng: loc?.lng ?? null,
+        lastLocationUpdatedAt: loc?.updatedAt ?? null,
+      };
+    });
+  }
+
   /**
    * Builds a `REDISTRIBUTION` batch preview for a technician's open `ASSIGNED` and `IN_PROGRESS`
    * tickets using checked-in eligible technicians. Mutates ZERO tickets and sends ZERO pushes.
@@ -850,110 +946,31 @@ export class DispatchService {
     const settings = await this.getMorningBatchSettings();
     const now = this.clockService?.now() ?? new Date();
     const runDate = getLocalWorkDate(now, this.timezone);
-    const { start: monthStart, end: monthEnd } = getLocalMonthWindowUtc(now, this.timezone);
 
-    const [openTickets, activeTechs, activeCountRows, monthlyInstallRows, locationRows] =
-      await Promise.all([
-        this.db
-          .select({
-            id: tickets.id,
-            type: tickets.type,
-            priority: tickets.priority,
-            createdAt: tickets.createdAt,
-            gpsLat: customers.gpsLat,
-            gpsLng: customers.gpsLng,
-          })
-          .from(tickets)
-          .leftJoin(customers, eq(tickets.customerId, customers.id))
-          .where(
-            and(
-              eq(tickets.assignedTechnicianId, technicianId),
-              inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
-            ),
+    const [openTickets, checkedInCandidates] = await Promise.all([
+      this.db
+        .select({
+          id: tickets.id,
+          type: tickets.type,
+          priority: tickets.priority,
+          createdAt: tickets.createdAt,
+          gpsLat: customers.gpsLat,
+          gpsLng: customers.gpsLng,
+        })
+        .from(tickets)
+        .leftJoin(customers, eq(tickets.customerId, customers.id))
+        .where(
+          and(
+            eq(tickets.assignedTechnicianId, technicianId),
+            inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
           ),
-        this.db
-          .select({
-            id: users.id,
-            role: users.role,
-            status: users.status,
-            isActive: users.isActive,
-            assignedWarehouseId: users.assignedWarehouseId,
-            warehouseLat: warehouses.gpsLat,
-            warehouseLng: warehouses.gpsLng,
-          })
-          .from(users)
-          .innerJoin(warehouses, eq(users.assignedWarehouseId, warehouses.id))
-          .where(
-            and(
-              ne(users.id, technicianId),
-              eq(users.role, Role.TECHNICIAN),
-              eq(users.status, 'ACTIVE'),
-              eq(users.isActive, true),
-              eq(warehouses.isActive, true),
-              isNotNull(warehouses.gpsLat),
-              isNotNull(warehouses.gpsLng),
-            ),
-          ),
-        this.db
-          .select({
-            technicianId: tickets.assignedTechnicianId,
-            total: count(),
-          })
-          .from(tickets)
-          .where(
-            and(
-              isNotNull(tickets.assignedTechnicianId),
-              inArray(tickets.status, ['ASSIGNED', 'IN_PROGRESS']),
-            ),
-          )
-          .groupBy(tickets.assignedTechnicianId),
-        this.db
-          .select({
-            technicianId: tickets.assignedTechnicianId,
-            total: count(),
-          })
-          .from(tickets)
-          .where(
-            and(
-              eq(tickets.type, 'INSTALLATION'),
-              eq(tickets.status, 'COMPLETED'),
-              isNotNull(tickets.assignedTechnicianId),
-              gte(tickets.completedAt, monthStart),
-              lt(tickets.completedAt, monthEnd),
-            ),
-          )
-          .groupBy(tickets.assignedTechnicianId),
-        this.db.select().from(technicianLocations),
-      ]);
-
-    const eligibleActiveTechs = activeTechs.filter((tech) =>
-      isEligibleTechnician(tech, { requireWarehouse: true }),
-    );
-    const checkInStatuses = await Promise.all(
-      eligibleActiveTechs.map((tech) => attendanceService.isCheckedIn(tech.id)),
-    );
-    const checkedInCandidates = eligibleActiveTechs.filter((_, index) => checkInStatuses[index]);
-
-    const activeCounts = toCountMap(activeCountRows);
-    const monthlyInstalls = toCountMap(monthlyInstallRows);
-    const locationsByTech = new Map(locationRows.map((row) => [row.technicianId, row]));
+        ),
+      this.loadCheckedInCandidates(now, attendanceService, technicianId),
+    ]);
 
     const output = computeRedistributionBatch(
       openTickets,
-      checkedInCandidates.map((tech) => {
-        const loc = locationsByTech.get(tech.id);
-        return {
-          id: tech.id,
-          warehouseId: tech.assignedWarehouseId,
-          warehouseLat: tech.warehouseLat,
-          warehouseLng: tech.warehouseLng,
-          activeTicketsCount: activeCounts.get(tech.id) ?? 0,
-          monthlyCompletedInstalls: monthlyInstalls.get(tech.id) ?? 0,
-          lastLocationLat: loc?.lat ?? null,
-          lastLocationLng: loc?.lng ?? null,
-          lastLocationUpdatedAt: loc?.updatedAt ?? null,
-        };
-      }),
+      checkedInCandidates,
       {
         dailyCap: settings.dailyCap,
         loadPenaltyKm: settings.loadPenaltyKm,
@@ -1021,5 +1038,92 @@ export class DispatchService {
       sourceTechnicianId: technicianId,
       batch: batchDto,
     };
+  }
+
+  /**
+   * Feature-flagged mid-day `INTRADAY` suggestion hook invoked after a `PENDING` ticket is created.
+   * Evaluates checked-in eligible technicians under `dailyCap` using `distanceKm + activeLoad * loadPenaltyKm`.
+   * Leaves `ticket.status = 'PENDING'` and sends ZERO push notifications (ADR 0001).
+   */
+  async suggestForIntradayTicket(
+    ticketId: string,
+    customerGps: { gpsLat: number | null; gpsLng: number | null },
+    triggeredBy: string | null,
+  ): Promise<AssignmentSuggestionDto | null> {
+    const enabled = this.configService?.get<boolean>('ENABLE_INTRADAY_SUGGESTIONS') ?? false;
+    if (!enabled) {
+      return null;
+    }
+
+    if (customerGps.gpsLat === null || customerGps.gpsLng === null) {
+      return null;
+    }
+
+    const now = this.clockService?.now() ?? new Date();
+    const workHoursStart = this.configService?.get<string>('WORK_HOURS_START') ?? '09:00';
+    const workHoursEnd = this.configService?.get<string>('WORK_HOURS_END') ?? '17:00';
+    if (!isWithinWorkHours(now, workHoursStart, workHoursEnd, this.timezone)) {
+      return null;
+    }
+
+    if (!this.attendanceService) {
+      throw new Error('AttendanceService is required for intraday suggestions');
+    }
+    const attendanceService = this.attendanceService;
+
+    const settings = await this.getMorningBatchSettings();
+    const gpsOfflineThresholdSec =
+      this.configService?.get<number>('GPS_OFFLINE_THRESHOLD_SEC') ?? this.gpsOfflineThresholdSec;
+    const runDate = getLocalWorkDate(now, this.timezone);
+
+    const checkedInCandidates = await this.loadCheckedInCandidates(now, attendanceService);
+    if (checkedInCandidates.length === 0) {
+      return null;
+    }
+
+    const output = computeIntradaySuggestion(
+      {
+        id: ticketId,
+        gpsLat: customerGps.gpsLat,
+        gpsLng: customerGps.gpsLng,
+      },
+      checkedInCandidates,
+      {
+        dailyCap: settings.dailyCap,
+        loadPenaltyKm: settings.loadPenaltyKm,
+      },
+      now,
+      gpsOfflineThresholdSec,
+    );
+
+    if (!output) {
+      return null;
+    }
+
+    return this.db.transaction(async (tx) => {
+      const [batch] = await tx
+        .insert(assignmentBatches)
+        .values({
+          type: 'INTRADAY',
+          status: 'DRAFT',
+          runDate,
+          triggeredBy,
+          technicianSnapshots: output.technicianSnapshots,
+          unplacedTicketIds: [],
+        })
+        .returning();
+
+      const [suggestion] = await tx
+        .insert(assignmentSuggestions)
+        .values({
+          batchId: batch.id,
+          ticketId,
+          suggestedTechnicianId: output.suggestedTechnicianId,
+          scoreDetails: output.scoreDetails,
+        })
+        .returning();
+
+      return toSuggestionDto(suggestion);
+    });
   }
 }

@@ -6,6 +6,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, ilike, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
@@ -32,6 +34,7 @@ import {
 import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { getLocalWorkDate } from '../../common/services/clock.service.js';
 import { CustomersService } from '../customers/customers.service.js';
+import { DispatchService } from '../dispatch/dispatch.service.js';
 import { NotificationsService } from '../../notifications/notifications.service.js';
 import { StorageService } from '../../storage/storage.interface.js';
 import { IpService } from '../ip-management/ip.service.js';
@@ -158,6 +161,9 @@ export class TicketsService {
     private readonly usersService: UsersService,
     private readonly ipService: IpService,
     private readonly routersService: RoutersService,
+    @Optional()
+    @Inject(forwardRef(() => DispatchService))
+    private readonly dispatchService?: DispatchService,
   ) {}
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
@@ -268,6 +274,22 @@ export class TicketsService {
 
       return ticket;
     });
+
+    if (this.dispatchService) {
+      try {
+        await this.dispatchService.suggestForIntradayTicket(
+          created.id,
+          { gpsLat: customer.gpsLat, gpsLng: customer.gpsLng },
+          currentUser.userId,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Failed to generate intraday suggestion for ticket ${created.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
 
     return toTicketDto(created, { customer });
   }

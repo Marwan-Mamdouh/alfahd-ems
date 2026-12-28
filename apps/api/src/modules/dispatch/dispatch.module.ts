@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { AttendanceModule } from '../../attendance/attendance.module.js';
 import { ClockService } from '../../common/services/clock.service.js';
@@ -12,7 +12,7 @@ import { MorningBatchWorker } from './morning-batch.worker.js';
 @Module({
   imports: [
     BullModule.registerQueue({ name: MORNING_BATCH_QUEUE_NAME }),
-    TicketsModule,
+    forwardRef(() => TicketsModule),
     NotificationsModule,
     AttendanceModule,
   ],

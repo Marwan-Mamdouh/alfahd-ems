@@ -5,6 +5,7 @@ import type {
   TicketType,
 } from '@alfahd/types';
 import { haversineDistanceMeters } from '../../common/utils/geo.utils.js';
+import { resolveCandidateOrigin, type CheckedInCandidateInput } from './candidate-origin.js';
 
 export interface RedistributionTicketInput {
   id: string;
@@ -15,17 +16,7 @@ export interface RedistributionTicketInput {
   gpsLng: number | null;
 }
 
-export interface RedistributionCandidateInput {
-  id: string;
-  warehouseId: string | null;
-  warehouseLat: number | null;
-  warehouseLng: number | null;
-  monthlyCompletedInstalls: number;
-  activeTicketsCount: number;
-  lastLocationLat: number | null;
-  lastLocationLng: number | null;
-  lastLocationUpdatedAt: Date | null;
-}
+export type RedistributionCandidateInput = CheckedInCandidateInput;
 
 export interface RedistributionSettingsInput {
   dailyCap: number;
@@ -99,11 +90,15 @@ export function computeRedistributionBatch(
       continue;
     }
 
-    const hasFreshPing =
-      candidate.lastLocationLat !== null &&
-      candidate.lastLocationLng !== null &&
-      candidate.lastLocationUpdatedAt !== null &&
-      now.getTime() - candidate.lastLocationUpdatedAt.getTime() <= thresholdMs;
+    const { originLat, originLng, warehouseFallback } = resolveCandidateOrigin(
+      {
+        ...candidate,
+        warehouseLat: candidate.warehouseLat,
+        warehouseLng: candidate.warehouseLng,
+      },
+      now,
+      thresholdMs,
+    );
 
     technicianSnapshots[candidate.id] = {
       monthlyCompletedInstalls: candidate.monthlyCompletedInstalls,
@@ -120,9 +115,9 @@ export function computeRedistributionBatch(
       },
       batchTotalCount: 0,
       batchInstallCount: 0,
-      originLat: hasFreshPing ? candidate.lastLocationLat! : candidate.warehouseLat,
-      originLng: hasFreshPing ? candidate.lastLocationLng! : candidate.warehouseLng,
-      warehouseFallback: !hasFreshPing,
+      originLat,
+      originLng,
+      warehouseFallback,
     });
   }
 
