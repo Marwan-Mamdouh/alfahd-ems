@@ -67,6 +67,8 @@ import { computeRedistributionBatch } from './redistribution.engine.js';
 import { computeIntradaySuggestion, isWithinWorkHours } from './intraday-suggestion.engine.js';
 import type { CheckedInCandidateInput } from './candidate-origin.js';
 
+type TicketsServiceRef = TicketsService;
+
 export const MORNING_BATCH_SETTING_KEY = 'dispatch.morning_batch';
 export const MORNING_BATCH_QUEUE_NAME = 'dispatch-morning-batch';
 export const MORNING_BATCH_SCHEDULER_ID = 'morning-batch-scheduler';
@@ -180,7 +182,7 @@ export class DispatchService {
     @Optional() private readonly clockService?: ClockService,
     @Optional()
     @Inject(forwardRef(() => TicketsService))
-    private readonly ticketsService?: TicketsService,
+    private readonly ticketsService?: TicketsServiceRef,
     @Optional() private readonly notificationsService?: NotificationsService,
     @Optional() private readonly attendanceService?: AttendanceService,
   ) {
