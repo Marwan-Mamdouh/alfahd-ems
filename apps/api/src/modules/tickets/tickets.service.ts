@@ -334,111 +334,134 @@ export class TicketsService {
     });
   }
 
-  /** Assigns or reassigns a ticket (including resetting `IN_PROGRESS` to `ASSIGNED`), supersedes open suggestions, and enqueues push notifications. */
-  async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+  /**
+   * Executes ticket assignment/reassignment inside an existing transaction without enqueueing pushes.
+   * Returns collected push payloads so callers (`TicketsService.assign`, `DispatchService.confirmBatch`, etc.)
+   * enqueue BullMQ jobs strictly after the transaction commits.
+   */
+  async assignInTransaction(
+    id: string,
+    dto: AssignTicketDto,
+    currentUser: JwtUser,
+    tx: DbOrTx,
+    options?: { supersedeOpenSuggestions?: boolean },
+  ): Promise<{
+    ticket: Ticket;
+    isReassign: boolean;
+    previousTechnicianId: string | null;
+    pushJobs: SendPushJobPayload[];
+  }> {
     const pushJobs: SendPushJobPayload[] = [];
+    const ticket = await this.requireTicketForUpdate(id, tx);
 
-    const updated = await this.db.transaction(async (tx) => {
-      const ticket = await this.requireTicketForUpdate(id, tx);
+    if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
+      throw new BadRequestException(`Cannot assign ticket in ${ticket.status} status`);
+    }
 
-      if (ticket.status === 'COMPLETED' || ticket.status === 'CANCELLED') {
-        throw new BadRequestException(`Cannot assign ticket in ${ticket.status} status`);
-      }
-
-      const targetUser = await this.usersService.ensureActiveTechnician(
-        dto.technicianId,
-        tx,
-        'assign tickets',
+    const targetUser = await this.usersService.ensureActiveTechnician(
+      dto.technicianId,
+      tx,
+      'assign tickets',
+    );
+    if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
+      throw new ConflictException(
+        `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
       );
-      if (!isEligibleTechnician(targetUser, { requireWarehouse: true })) {
-        throw new ConflictException(
-          `Cannot assign tickets to technician "${targetUser.name}" because no warehouse is assigned`,
-        );
-      }
+    }
 
-      if (ticket.assignedTechnicianId === dto.technicianId) {
-        throw new ConflictException('Ticket is already assigned to this technician');
-      }
+    if (ticket.assignedTechnicianId === dto.technicianId) {
+      throw new ConflictException('Ticket is already assigned to this technician');
+    }
 
-      const previousTechnicianId = ticket.assignedTechnicianId;
-      const isReassign = previousTechnicianId !== null && previousTechnicianId !== dto.technicianId;
-      const wasInProgress = ticket.status === 'IN_PROGRESS';
+    const previousTechnicianId = ticket.assignedTechnicianId;
+    const isReassign = previousTechnicianId !== null && previousTechnicianId !== dto.technicianId;
+    const wasInProgress = ticket.status === 'IN_PROGRESS';
 
-      const [result] = await tx
-        .update(tickets)
-        .set({
-          status: 'ASSIGNED',
-          assignedTechnicianId: dto.technicianId,
-          assignedAt: new Date(),
-          ...(wasInProgress ? { startedAt: null } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(tickets.id, ticket.id))
-        .returning();
+    const [result] = await tx
+      .update(tickets)
+      .set({
+        status: 'ASSIGNED',
+        assignedTechnicianId: dto.technicianId,
+        assignedAt: new Date(),
+        ...(wasInProgress ? { startedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(tickets.id, ticket.id))
+      .returning();
 
-      if (!result) {
-        throw new NotFoundException('Ticket not found');
-      }
+    if (!result) {
+      throw new NotFoundException('Ticket not found');
+    }
 
-      const customReason = dto.reason?.trim();
-      const historyReason = isReassign
-        ? `Reassigned from ${previousTechnicianId} to ${dto.technicianId}${customReason ? `: ${customReason}` : ''}`
-        : customReason || 'Ticket assigned';
+    const customReason = dto.reason?.trim();
+    const historyReason = isReassign
+      ? `Reassigned from ${previousTechnicianId} to ${dto.technicianId}${customReason ? `: ${customReason}` : ''}`
+      : customReason || 'Ticket assigned';
 
-      await tx.insert(ticketStatusHistory).values({
-        ticketId: ticket.id,
-        fromStatus: ticket.status,
-        toStatus: 'ASSIGNED',
-        changedBy: currentUser.userId,
-        reason: historyReason,
-      });
+    await tx.insert(ticketStatusHistory).values({
+      ticketId: ticket.id,
+      fromStatus: ticket.status,
+      toStatus: 'ASSIGNED',
+      changedBy: currentUser.userId,
+      reason: historyReason,
+    });
 
+    if (options?.supersedeOpenSuggestions !== false) {
       await this.supersedeOpenSuggestionsForTicket(ticket.id, tx);
+    }
 
-      if (isReassign) {
-        pushJobs.push(
-          {
-            recipientUserId: previousTechnicianId,
-            type: 'TICKET_REASSIGNED_OUT',
-            title: 'تم إعادة تعيين التذكرة',
-            body: `تم نقل التذكرة ${ticket.ticketNumber} إلى فني آخر`,
-            data: {
-              type: 'TICKET_REASSIGNED_OUT',
-              ticketId: ticket.id,
-              ticketNumber: ticket.ticketNumber,
-              deepLink: 'alfahd://tickets',
-            },
-          },
-          {
-            recipientUserId: dto.technicianId,
-            type: 'TICKET_REASSIGNED_IN',
-            title: 'تم تعيين تذكرة جديدة لك',
-            body: `تم تحويل التذكرة ${ticket.ticketNumber} إليك`,
-            data: {
-              type: 'TICKET_REASSIGNED_IN',
-              ticketId: ticket.id,
-              ticketNumber: ticket.ticketNumber,
-              deepLink: `alfahd://tickets/${ticket.id}`,
-            },
-          },
-        );
-      } else if (ticket.status === 'PENDING' && ticket.priority === 'URGENT') {
-        pushJobs.push({
-          recipientUserId: dto.technicianId,
-          type: 'URGENT_ASSIGNED',
-          title: 'تذكرة عاجلة جديدة',
-          body: `تم تعيين التذكرة العاجلة ${ticket.ticketNumber} لك`,
+    if (isReassign) {
+      pushJobs.push(
+        {
+          recipientUserId: previousTechnicianId,
+          type: 'TICKET_REASSIGNED_OUT',
+          title: 'تم إعادة تعيين التذكرة',
+          body: `تم نقل التذكرة ${ticket.ticketNumber} إلى فني آخر`,
           data: {
-            type: 'URGENT_ASSIGNED',
+            type: 'TICKET_REASSIGNED_OUT',
             ticketId: ticket.id,
             ticketNumber: ticket.ticketNumber,
-            priority: ticket.priority,
+            deepLink: 'alfahd://tickets',
+          },
+        },
+        {
+          recipientUserId: dto.technicianId,
+          type: 'TICKET_REASSIGNED_IN',
+          title: 'تم تعيين تذكرة جديدة لك',
+          body: `تم تحويل التذكرة ${ticket.ticketNumber} إليك`,
+          data: {
+            type: 'TICKET_REASSIGNED_IN',
+            ticketId: ticket.id,
+            ticketNumber: ticket.ticketNumber,
             deepLink: `alfahd://tickets/${ticket.id}`,
           },
-        });
-      }
+        },
+      );
+    } else if (ticket.status === 'PENDING' && ticket.priority === 'URGENT') {
+      pushJobs.push({
+        recipientUserId: dto.technicianId,
+        type: 'URGENT_ASSIGNED',
+        title: 'تذكرة عاجلة جديدة',
+        body: `تم تعيين التذكرة العاجلة ${ticket.ticketNumber} لك`,
+        data: {
+          type: 'URGENT_ASSIGNED',
+          ticketId: ticket.id,
+          ticketNumber: ticket.ticketNumber,
+          priority: ticket.priority,
+          deepLink: `alfahd://tickets/${ticket.id}`,
+        },
+      });
+    }
 
-      return result;
+    return { ticket: result, isReassign, previousTechnicianId, pushJobs };
+  }
+
+  /** Assigns or reassigns a ticket (including resetting `IN_PROGRESS` to `ASSIGNED`), supersedes open suggestions, and enqueues push notifications. */
+  async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+    const { ticket: updated, pushJobs } = await this.db.transaction(async (tx) => {
+      return this.assignInTransaction(id, dto, currentUser, tx, {
+        supersedeOpenSuggestions: true,
+      });
     });
 
     if (pushJobs.length > 0) {

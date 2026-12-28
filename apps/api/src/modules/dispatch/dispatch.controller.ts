@@ -14,6 +14,7 @@ import { Role } from '@alfahd/types';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiExtraModels,
   ApiForbiddenResponse,
@@ -36,16 +37,22 @@ import { ListAssignmentBatchesQueryDto } from './dto/list-assignment-batches-que
 import {
   AssignmentBatchListResponseDto,
   AssignmentBatchResponseDto,
+  AssignmentSuggestionResponseDto,
   TechnicianBatchSnapshotResponseDto,
 } from './dto/assignment-batch-response.dto.js';
+import { ConfirmAssignmentBatchRequestDto } from './dto/confirm-assignment-batch.dto.js';
+import { DecideAssignmentSuggestionRequestDto } from './dto/decide-assignment-suggestion.dto.js';
+import { RedistributionPreviewResponseDto } from './dto/redistribution-preview-response.dto.js';
 
 @ApiTags('dispatch')
 @ApiBearerAuth()
 @ApiExtraModels(
   MorningBatchSettingsResponseDto,
   TechnicianBatchSnapshotResponseDto,
+  AssignmentSuggestionResponseDto,
   AssignmentBatchResponseDto,
   AssignmentBatchListResponseDto,
+  RedistributionPreviewResponseDto,
 )
 @Controller(routes.dispatch.root)
 export class DispatchController {
@@ -162,5 +169,95 @@ export class DispatchController {
   @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
   async getBatchById(@Param('id', ParseUUIDPipe) id: string) {
     return this.dispatchService.getBatchById(id);
+  }
+
+  @Post(routes.dispatch.confirmBatch)
+  @Roles(Role.ADMIN, Role.CS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Confirm, override, or reject suggestions in an assignment batch',
+    description:
+      'Applies per-suggestion decisions atomically inside a DB transaction and enqueues BullMQ push notifications strictly after commit.',
+  })
+  @ApiParam({ name: 'id', description: 'Batch UUID', format: 'uuid' })
+  @ApiOkResponse({
+    description: 'Updated batch with resolved suggestion decisions',
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(AssignmentBatchResponseDto) } },
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid payload, duplicate suggestionId, or missing overrideReason',
+  })
+  @ApiNotFoundResponse({ description: 'Batch or suggestion not found' })
+  @ApiConflictResponse({ description: 'Suggestion already decided or technician ineligible' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async confirmBatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmAssignmentBatchRequestDto,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.dispatchService.confirmBatch(id, dto, user);
+  }
+
+  @Post(routes.dispatch.decideSuggestion)
+  @Roles(Role.ADMIN, Role.CS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Confirm, override, or reject a single assignment suggestion',
+    description:
+      'Applies a decision to one PROPOSED suggestion (morning, intraday, or redistribution) and enqueues push notifications strictly after commit.',
+  })
+  @ApiParam({ name: 'id', description: 'Suggestion UUID', format: 'uuid' })
+  @ApiOkResponse({
+    description: 'Updated assignment suggestion',
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(AssignmentSuggestionResponseDto) } },
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid decision payload or missing overrideReason' })
+  @ApiNotFoundResponse({ description: 'Suggestion not found' })
+  @ApiConflictResponse({ description: 'Suggestion already decided or technician ineligible' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async decideSuggestion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DecideAssignmentSuggestionRequestDto,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.dispatchService.decideSuggestion(id, dto, user);
+  }
+
+  @Post(routes.dispatch.redistributePreview)
+  @Roles(Role.ADMIN, Role.CS)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Preview bulk redistribution for a technician’s open tickets',
+    description:
+      'Creates a REDISTRIBUTION draft batch proposing checked-in eligible replacements for ASSIGNED/IN_PROGRESS tickets without mutating tickets or sending notifications.',
+  })
+  @ApiParam({ name: 'technicianId', description: 'Source technician UUID', format: 'uuid' })
+  @ApiCreatedResponse({
+    description: 'Draft redistribution batch preview',
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(RedistributionPreviewResponseDto) } },
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid technician UUID or user is not a technician' })
+  @ApiNotFoundResponse({ description: 'Technician not found' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid token' })
+  @ApiForbiddenResponse({ description: 'Requires Admin or CS role' })
+  async previewRedistribution(
+    @Param('technicianId', ParseUUIDPipe) technicianId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.dispatchService.previewRedistribution(technicianId, user);
   }
 }
