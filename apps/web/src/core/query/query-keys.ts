@@ -9,6 +9,7 @@ import type {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from "@/core/api/types";
+import type { QueryAssignmentBatchesDto } from "@alfahd/types";
 
 /**
  * Stable, hierarchical React Query key factories.
@@ -115,6 +116,14 @@ export const jobsKeys = {
   status: (id: string) => [...jobsKeys.all, "status", id] as const,
 };
 
+export const dispatchKeys = {
+  all: ["dispatch"] as const,
+  settings: () => [...dispatchKeys.all, "settings", "morning-batch"] as const,
+  batches: () => [...dispatchKeys.all, "batches"] as const,
+  batchList: (params?: QueryAssignmentBatchesDto) => [...dispatchKeys.batches(), "list", params] as const,
+  batchDetail: (id: string) => [...dispatchKeys.batches(), "detail", id] as const,
+};
+
 export const queryKeys = {
   users: usersKeys,
   employees: employeesKeys,
@@ -125,5 +134,6 @@ export const queryKeys = {
   routers: routersKeys,
   ipAddresses: ipAddressesKeys,
   jobs: jobsKeys,
+  dispatch: dispatchKeys,
 } as const;
 

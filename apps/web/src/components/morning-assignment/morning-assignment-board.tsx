@@ -533,7 +533,7 @@ function SuggestionRowCard({
           <SuggestionStatusBadge status={item.status} />
         </div>
 
-        {item.ticket && (
+        {item.ticket && item.ticket.customer && (
           <p className="text-xs font-medium text-foreground">
             {item.ticket.customer.name} —{" "}
             <span className="text-muted-foreground">{item.ticket.customer.address}</span>

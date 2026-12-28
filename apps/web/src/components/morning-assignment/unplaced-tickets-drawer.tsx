@@ -101,7 +101,7 @@ export function UnplacedTicketsDrawer({
                       </span>
                     </div>
 
-                    {detail ? (
+                    {detail && detail.customer ? (
                       <div className="space-y-1 text-xs">
                         <p className="font-medium text-foreground">{detail.customer.name}</p>
                         <p className="text-muted-foreground">{detail.customer.address}</p>
@@ -135,12 +135,16 @@ export function UnplacedTicketsDrawer({
                         </Button>
                       )}
 
-                      {canEditCustomerGps && detail?.customer.id && onEditCustomerGps && (
+                      {canEditCustomerGps && detail?.customer?.id && onEditCustomerGps && (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={() => onEditCustomerGps(detail.customer.id, detail)}
+                          onClick={() => {
+                            if (detail.customer?.id) {
+                              onEditCustomerGps(detail.customer.id, detail);
+                            }
+                          }}
                           data-testid={`unplaced-edit-gps-${ticketId}`}
                         >
                           <MapPin className="me-1.5 size-3.5" aria-hidden="true" />

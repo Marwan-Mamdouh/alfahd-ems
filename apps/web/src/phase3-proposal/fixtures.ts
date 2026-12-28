@@ -535,9 +535,9 @@ export const PREVIEW_UNPLACED_TICKET: TicketRow = {
   type: TicketType.INSTALLATION,
   priority: TicketPriority.HIGH,
   customer: {
-    ...PREVIEW_TICKETS[1].customer,
     id: "cust-103",
     name: "عيادات الشفاء التخصصية",
+    phone: "01223344556",
     address: "الدقي - ميدان المساحة - مبنى 12",
     gpsLat: null,
     gpsLng: null,

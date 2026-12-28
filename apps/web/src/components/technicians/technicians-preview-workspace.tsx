@@ -242,7 +242,7 @@ export function TechniciansPreviewWorkspace() {
             <option value="">اختر تذكرة...</option>
             {pendingTickets.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.ticketNumber} — {t.customer.name}
+                {t.ticketNumber} — {t.customer?.name ?? "—"}
               </option>
             ))}
           </select>

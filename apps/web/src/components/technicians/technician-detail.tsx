@@ -170,7 +170,7 @@ export function TechnicianDetail({
                     <TicketPriorityBadge priority={ticket.priority} />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {ticket.customer.name} — {ticket.customer.address}
+                    {ticket.customer?.name ?? "—"} — {ticket.customer?.address ?? "—"}
                   </p>
                 </div>
                 <span className="text-xs text-muted-foreground">
