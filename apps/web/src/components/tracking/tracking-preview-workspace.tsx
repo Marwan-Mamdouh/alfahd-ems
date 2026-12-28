@@ -29,6 +29,10 @@ export function TrackingPreviewWorkspace() {
 
   const capabilities = useMemo(() => getProposedTrackingCapabilities(previewRole), [previewRole]);
 
+  const handleSelectTicket = (_ticketId: string, ticketNumber: string) => {
+    setSelectedTicketNotice(`انتقال معاينة إلى التذكرة ${ticketNumber}`);
+  };
+
   const filteredMarkers = useMemo(() => {
     const q = filter.search?.trim().toLowerCase();
     return PREVIEW_TRACKING_MARKERS.filter((m) => {
@@ -133,9 +137,7 @@ export function TrackingPreviewWorkspace() {
                 canViewTicket={capabilities.viewActiveTicket}
                 onFilterChange={setFilter}
                 onSelectTechnician={setSelectedTechnicianId}
-                onSelectTicket={(_id, ticketNumber) =>
-                  setSelectedTicketNotice(`انتقال معاينة إلى التذكرة ${ticketNumber}`)
-                }
+                onSelectTicket={handleSelectTicket}
               />
             </div>
             <div className="lg:col-span-8">
@@ -144,9 +146,7 @@ export function TrackingPreviewWorkspace() {
                 selectedTechnicianId={selectedTechnicianId}
                 canViewTicket={capabilities.viewActiveTicket}
                 onSelectTechnician={setSelectedTechnicianId}
-                onSelectTicket={(_id, ticketNumber) =>
-                  setSelectedTicketNotice(`انتقال معاينة إلى التذكرة ${ticketNumber}`)
-                }
+                onSelectTicket={handleSelectTicket}
               />
             </div>
           </div>
