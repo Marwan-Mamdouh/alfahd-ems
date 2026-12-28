@@ -43,6 +43,11 @@ const PRIORITY_RANK: Record<TicketPriority, number> = {
   LOW: 3,
 };
 
+interface GeoPoint {
+  readonly lat: number;
+  readonly lng: number;
+}
+
 interface TechState {
   input: MorningBatchTechnicianInput & {
     warehouseId: string;
@@ -51,16 +56,21 @@ interface TechState {
   };
   batchTotalCount: number;
   batchInstallCount: number;
-  warehouseCoords: { lat: number; lng: number };
+  warehouseCoords: GeoPoint;
   /** Assigned tickets in this batch only (warehouse excluded after the 1st ticket). */
-  assignedTicketPoints: Array<{ lat: number; lng: number }>;
+  assignedTicketPoints: GeoPoint[];
+}
+
+function totalLoad(s: TechState): number {
+  return s.input.activeTicketsCount + s.batchTotalCount;
+}
+
+function totalInstalls(s: TechState): number {
+  return s.input.monthlyCompletedInstalls + s.batchInstallCount;
 }
 
 /** Computes the arithmetic mean centroid of all points, or `null` when empty. */
-function computeCentroid(points: Array<{ lat: number; lng: number }>): {
-  lat: number;
-  lng: number;
-} | null {
+function computeCentroid(points: readonly GeoPoint[]): GeoPoint | null {
   if (points.length === 0) {
     return null;
   }
@@ -136,9 +146,7 @@ export function computeMorningBatch(
       continue;
     }
 
-    const eligible = states.filter(
-      (s) => s.input.activeTicketsCount + s.batchTotalCount < dailyCap,
-    );
+    const eligible = states.filter((s) => totalLoad(s) < dailyCap);
     if (eligible.length === 0) {
       unplacedTicketIds.push(ticket.id);
       continue;
@@ -167,21 +175,13 @@ export function computeMorningBatch(
 
     // Rule 2: Monthly installation equity (INSTALLATION tickets only).
     if (ticket.type === 'INSTALLATION') {
-      const minInstalls = Math.min(
-        ...candidates.map((s) => s.input.monthlyCompletedInstalls + s.batchInstallCount),
-      );
-      candidates = candidates.filter(
-        (s) => s.input.monthlyCompletedInstalls + s.batchInstallCount === minInstalls,
-      );
+      const minInstalls = Math.min(...candidates.map(totalInstalls));
+      candidates = candidates.filter((s) => totalInstalls(s) === minInstalls);
     }
 
     // Rule 3: Overall load balance.
-    const minLoad = Math.min(
-      ...candidates.map((s) => s.input.activeTicketsCount + s.batchTotalCount),
-    );
-    candidates = candidates.filter(
-      (s) => s.input.activeTicketsCount + s.batchTotalCount === minLoad,
-    );
+    const minLoad = Math.min(...candidates.map(totalLoad));
+    candidates = candidates.filter((s) => totalLoad(s) === minLoad);
 
     // Rule 4: Proximity clustering via ticket-only centroid (warehouse GPS when 0 tickets assigned).
     const scored = candidates.map((s) => {
@@ -200,9 +200,8 @@ export function computeMorningBatch(
     });
 
     const winner = scored[0];
-    const monthlyInstalls =
-      winner.state.input.monthlyCompletedInstalls + winner.state.batchInstallCount;
-    const activeLoad = winner.state.input.activeTicketsCount + winner.state.batchTotalCount;
+    const monthlyInstalls = totalInstalls(winner.state);
+    const activeLoad = totalLoad(winner.state);
     // Compute before pushing so it accurately reflects whether the warehouse anchor was used.
     const warehouseFallback = winner.state.assignedTicketPoints.length === 0;
 

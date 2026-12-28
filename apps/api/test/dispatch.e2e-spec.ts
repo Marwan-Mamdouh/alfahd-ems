@@ -355,5 +355,28 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
       .set(csHeader)
       .expect(200);
     expect(envelopeData<AssignmentBatchDto>(detailRes).suggestions).toHaveLength(1);
+
+    const adminHeader = getAuthHeader(jwtService, Role.ADMIN, ADMIN_ID);
+    const adminRunRes = await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(adminHeader)
+      .expect(201);
+    const adminBatch = envelopeData<AssignmentBatchDto>(adminRunRes);
+    expect(adminBatch.type).toBe('MORNING');
+    expect(adminBatch.status).toBe('DRAFT');
+
+    const adminListRes = await request(app.getHttpServer())
+      .get('/dispatch/batches?page=1&limit=10')
+      .set(adminHeader)
+      .expect(200);
+    expect(envelopeData<{ items: AssignmentBatchDto[]; total: number }>(adminListRes).total).toBe(
+      2,
+    );
+
+    const adminDetailRes = await request(app.getHttpServer())
+      .get(`/dispatch/batches/${adminBatch.id}`)
+      .set(adminHeader)
+      .expect(200);
+    expect(envelopeData<AssignmentBatchDto>(adminDetailRes).id).toBe(adminBatch.id);
   });
 });

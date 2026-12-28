@@ -53,6 +53,7 @@ import { computeMorningBatch } from './morning-batch.engine.js';
 export const MORNING_BATCH_SETTING_KEY = 'dispatch.morning_batch';
 export const MORNING_BATCH_QUEUE_NAME = 'dispatch-morning-batch';
 export const MORNING_BATCH_SCHEDULER_ID = 'morning-batch-scheduler';
+export const MORNING_BATCH_JOB_NAME = 'run-morning-batch';
 export const DISPATCH_TIMEZONE = 'Africa/Cairo';
 
 /** Provisional defaults (OI-05) until Admin configures via `PATCH /dispatch/settings/morning-batch`. */
@@ -64,7 +65,7 @@ export const DEFAULT_MORNING_BATCH_SETTINGS: MorningBatchSettingsDto = {
   loadPenaltyKm: 3,
 };
 
-export function normalizeWeekdays(weekdays: number[]): number[] {
+function normalizeWeekdays(weekdays: number[]): number[] {
   return [...new Set(weekdays)].sort((a, b) => a - b);
 }
 
@@ -93,6 +94,16 @@ export function buildMorningBatchCronPattern(settings: MorningBatchSettingsDto):
   const minute = Number.parseInt(minuteStr, 10);
   const uniqueDays = normalizeWeekdays(settings.weekdays);
   return `${minute} ${hour} * * ${uniqueDays.join(',')}`;
+}
+
+function toCountMap(
+  rows: ReadonlyArray<{ technicianId: string | null; total: number }>,
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    if (row.technicianId) map.set(row.technicianId, Number(row.total));
+  }
+  return map;
 }
 
 function getLocalMonthWindowUtc(date: Date, timezone: string): { start: Date; end: Date } {
@@ -235,7 +246,7 @@ export class DispatchService {
     await this.morningBatchQueue.upsertJobScheduler(
       MORNING_BATCH_SCHEDULER_ID,
       { pattern, tz: this.timezone },
-      { name: 'run-morning-batch', data: { triggeredBy: null } },
+      { name: MORNING_BATCH_JOB_NAME, data: { triggeredBy: null } },
     );
   }
 
@@ -328,14 +339,8 @@ export class DispatchService {
           .groupBy(tickets.assignedTechnicianId),
       ]);
 
-      const activeCounts = new Map<string, number>();
-      for (const row of activeCountRows) {
-        if (row.technicianId) activeCounts.set(row.technicianId, Number(row.total));
-      }
-      const monthlyInstalls = new Map<string, number>();
-      for (const row of monthlyInstallRows) {
-        if (row.technicianId) monthlyInstalls.set(row.technicianId, Number(row.total));
-      }
+      const activeCounts = toCountMap(activeCountRows);
+      const monthlyInstalls = toCountMap(monthlyInstallRows);
 
       const output = computeMorningBatch(
         pendingTickets,
