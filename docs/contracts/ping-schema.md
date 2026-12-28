@@ -79,5 +79,5 @@ export interface LiveTechnicianLocationDto {
 
 - `GPS_PING_INTERVAL_SEC` (provisional default `30`, client-side emit interval per OI-10).
 - `GPS_OFFLINE_THRESHOLD_SEC` (provisional default `180`).
-- `GPS_RETENTION_DAYS` (provisional default `365` / 1 year, marked provisional per OI-12).
+- `GPS_RETENTION_DAYS` (locked default `90` days per OI-12 — **only** prunes raw `ticket_routes` GPS breadcrumb points used for route replay; customers, tickets, and ticket history are never deleted, so 365 days is unnecessary).
 - Daily BullMQ `upsertJobScheduler` job on `tracking-cleanup` queue deletes `ticket_routes WHERE recorded_at < now() - interval '<GPS_RETENTION_DAYS> days'` (explicitly permitted under Constitution Principle IV's telemetry retention exception).

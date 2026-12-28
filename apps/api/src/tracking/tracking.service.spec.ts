@@ -36,7 +36,7 @@ describe('TrackingService (PGLite)', () => {
   const configValues: Record<string, unknown> = {
     APP_TIMEZONE: 'Africa/Cairo',
     GPS_OFFLINE_THRESHOLD_SEC: 180,
-    GPS_RETENTION_DAYS: 365,
+    GPS_RETENTION_DAYS: 90,
   };
   const configStub = {
     get: <T>(key: string) => configValues[key] as T,
@@ -277,8 +277,8 @@ describe('TrackingService (PGLite)', () => {
   describe('pruneExpiredRoutes', () => {
     it('deletes expired rows in bounded batches while keeping fresh rows intact', async () => {
       const dayMs = 86_400_000;
-      const expiredBase = now.getTime() - 366 * dayMs;
-      const freshBase = now.getTime() - 10 * dayMs;
+      const expiredBase = now.getTime() - 91 * dayMs;
+      const freshBase = now.getTime() - 89 * dayMs;
 
       await harness.db.insert(ticketRoutes).values([
         {
