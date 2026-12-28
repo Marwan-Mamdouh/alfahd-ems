@@ -486,6 +486,8 @@ describe("Ticket Management UI Components (M3a Proposal)", () => {
       expect(screen.getByTestId("ticket-install-photo-guard-banner").textContent).not.toContain(
         "M3a §6"
       );
+      expect(screen.getByText("بيانات العميل")).toBeDefined();
+      expect(screen.queryByText(/M3a Stub/i)).toBeNull();
       const completeBtn = screen.getByTestId("ticket-detail-complete-btn") as HTMLButtonElement;
       expect(completeBtn.disabled).toBe(true);
       expect(screen.getByTestId("ticket-history-timeline")).toBeDefined();

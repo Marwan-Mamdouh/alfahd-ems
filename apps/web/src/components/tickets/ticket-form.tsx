@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, AlertTriangle, Loader2, Save, UserPlus, X } from "lucide-react";
+import { Loader2, Save, UserPlus, X } from "lucide-react";
 import { CustomerStatus, TicketPriority, TicketType } from "@alfahd/types";
+import { ActionFeedbackBanner } from "@/components/shared/action-feedback-banner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -131,9 +132,6 @@ function TicketFormBody({
     customerId: effectiveCustomerId,
   };
   const busy = Boolean(action?.pending) || localSubmitting;
-  const conflictMessage = action?.conflict?.trim() || null;
-  const activeError = conflictMessage || action?.error?.trim() || localError;
-  const isConflict = Boolean(conflictMessage);
   const showQuickCreate = Boolean(onQuickCreateCustomer) && canQuickCreateCustomer;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -175,31 +173,11 @@ function TicketFormBody({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {activeError && (
-            <div
-              role="alert"
-              data-variant={isConflict ? "conflict" : "error"}
-              className={
-                isConflict
-                  ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-              }
-              data-testid="ticket-form-error"
-            >
-              {isConflict ? (
-                <AlertTriangle
-                  className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                  aria-hidden="true"
-                />
-              ) : (
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              )}
-              <span>
-                {isConflict && <strong>تعارض في البيانات: </strong>}
-                {activeError}
-              </span>
-            </div>
-          )}
+          <ActionFeedbackBanner
+            action={action}
+            localError={localError}
+            testId="ticket-form-error"
+          />
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">

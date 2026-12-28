@@ -501,9 +501,7 @@ function TicketDetailContent({
             {/* Customer Stub & Technician Cards */}
             <div className="space-y-4">
               <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
-                <h3 className="text-xs font-bold text-muted-foreground">
-                  بيانات العميل (M3a Stub)
-                </h3>
+                <h3 className="text-xs font-bold text-muted-foreground">بيانات العميل</h3>
                 {ticket.customer ? (
                   <>
                     <p className="text-sm font-bold text-foreground">{ticket.customer.name}</p>

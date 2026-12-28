@@ -1,17 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  AlertCircle,
-  AlertTriangle,
-  Loader2,
-  Star,
-  Upload,
-  UserCheck,
-  X,
-  XCircle,
-} from "lucide-react";
+import { Loader2, Star, Upload, UserCheck, X, XCircle } from "lucide-react";
 import { TicketStatus, UserStatus } from "@alfahd/types";
+import { ActionFeedbackBanner } from "@/components/shared/action-feedback-banner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,48 +22,6 @@ import type {
   SubmitTicketRatingDto,
   TicketRow,
 } from "@/phase3-proposal/contracts";
-
-function DialogFeedbackBanner({
-  action,
-  localError,
-  testId,
-}: {
-  action?: ActionState;
-  localError: string | null;
-  testId: string;
-}) {
-  const conflictMessage = action?.conflict?.trim() || null;
-  const message = conflictMessage || action?.error?.trim() || localError;
-  if (!message) return null;
-
-  const isConflict = Boolean(conflictMessage);
-
-  return (
-    <div
-      role="alert"
-      data-variant={isConflict ? "conflict" : "error"}
-      className={
-        isConflict
-          ? "flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-          : "flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
-      }
-      data-testid={testId}
-    >
-      {isConflict ? (
-        <AlertTriangle
-          className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-          aria-hidden="true"
-        />
-      ) : (
-        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      )}
-      <span>
-        {isConflict && <strong>تعارض في البيانات: </strong>}
-        {message}
-      </span>
-    </div>
-  );
-}
 
 // ─── Assign Technician Dialog ─────────────────────────────────────────────────
 
@@ -142,7 +92,7 @@ function TicketAssignDialogBody({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <DialogFeedbackBanner
+          <ActionFeedbackBanner
             action={action}
             localError={validationError}
             testId="ticket-assign-error"
@@ -275,7 +225,7 @@ function TicketCancelDialogBody({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <DialogFeedbackBanner
+          <ActionFeedbackBanner
             action={action}
             localError={validationError}
             testId="ticket-cancel-error"
@@ -407,7 +357,7 @@ function TicketRatingDialogBody({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <DialogFeedbackBanner
+          <ActionFeedbackBanner
             action={action}
             localError={validationError}
             testId="ticket-rating-error"
@@ -568,7 +518,7 @@ function TicketPhotoUploadDialogBody({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <DialogFeedbackBanner
+          <ActionFeedbackBanner
             action={action}
             localError={validationError}
             testId="ticket-photo-error"
