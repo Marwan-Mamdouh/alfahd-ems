@@ -4,7 +4,10 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import * as dispatchApi from "@/core/api/dispatch";
+import { queryKeys } from "@/core/query/query-keys";
 import {
+  extractErrorMessage,
+  useAssignmentBatch,
   useAssignmentBatches,
   useConfirmAssignmentBatch,
   useDecideAssignmentSuggestion,
@@ -127,5 +130,49 @@ describe("use-dispatch hooks", () => {
       (await decide.current.mutateAsync({ id: "sug-1", dto: { decision: "REJECTED" } })).status
     ).toBe("REJECTED");
     expect((await preview.current.mutateAsync("tech-1")).sourceTechnicianId).toBe("tech-1");
+  });
+
+  it("re-exports extractErrorMessage and disables useAssignmentBatch when id is undefined", async () => {
+    expect(typeof extractErrorMessage).toBe("function");
+    const getByIdSpy = vi.spyOn(dispatchApi, "getAssignmentBatchById");
+
+    const wrapper = createWrapper();
+    const { result } = renderHook(() => useAssignmentBatch(undefined), { wrapper });
+
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(getByIdSpy).not.toHaveBeenCalled();
+  });
+
+  it("populates batchDetail cache and invalidates only batchLists on runMorningBatch", async () => {
+    const batch = {
+      id: "batch-3",
+      type: "MORNING" as const,
+      status: "DRAFT" as const,
+      runDate: "2026-12-29",
+      triggeredBy: "admin-1",
+      technicianSnapshots: {},
+      unplacedTicketIds: [],
+      createdAt: "2026-12-29T06:00:00.000Z",
+      updatedAt: "2026-12-29T06:00:00.000Z",
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    vi.spyOn(dispatchApi, "runMorningBatch").mockResolvedValueOnce(batch);
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useRunMorningBatch(), { wrapper });
+    await result.current.mutateAsync();
+
+    expect(client.getQueryData(queryKeys.dispatch.batchDetail("batch-3"))).toEqual(batch);
+    expect(client.getQueryState(queryKeys.dispatch.batchDetail("batch-3"))?.isInvalidated).toBe(
+      false
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.dispatch.batchLists() });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: queryKeys.dispatch.batches() });
   });
 });

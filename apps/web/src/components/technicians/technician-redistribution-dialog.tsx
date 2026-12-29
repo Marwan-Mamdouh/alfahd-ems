@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -398,22 +398,29 @@ export function TechnicianRedistributionDialog({
   ...rest
 }: TechnicianRedistributionDialogProps) {
   const bodyBusyRef = useRef(false);
+  const handleBusyChange = useCallback((nextBusy: boolean) => {
+    bodyBusyRef.current = nextBusy;
+  }, []);
 
   if (!isOpen || !technician) return null;
 
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) =>
-        !open && !rest.confirmAction?.pending && !bodyBusyRef.current && rest.onClose()
-      }
+      onOpenChange={(open, eventDetails) => {
+        if (!open) {
+          if (rest.confirmAction?.pending || bodyBusyRef.current) {
+            eventDetails?.cancel();
+            return;
+          }
+          rest.onClose();
+        }
+      }}
     >
       <TechnicianRedistributionDialogBody
         key={technician.id}
         technician={technician}
-        onBusyChange={(nextBusy) => {
-          bodyBusyRef.current = nextBusy;
-        }}
+        onBusyChange={handleBusyChange}
         {...rest}
       />
     </Dialog>

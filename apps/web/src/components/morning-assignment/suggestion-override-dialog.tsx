@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, UserCheck, X } from "lucide-react";
 import { UserStatus } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
@@ -208,20 +208,29 @@ export function SuggestionOverrideDialog({
   ...rest
 }: SuggestionOverrideDialogProps) {
   const bodyBusyRef = useRef(false);
+  const handleBusyChange = useCallback((nextBusy: boolean) => {
+    bodyBusyRef.current = nextBusy;
+  }, []);
 
   if (!isOpen || !suggestion) return null;
 
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) => !open && !rest.isSubmitting && !bodyBusyRef.current && rest.onClose()}
+      onOpenChange={(open, eventDetails) => {
+        if (!open) {
+          if (rest.isSubmitting || bodyBusyRef.current) {
+            eventDetails?.cancel();
+            return;
+          }
+          rest.onClose();
+        }
+      }}
     >
       <SuggestionOverrideDialogBody
         key={`${suggestion.id}-${suggestion.suggestedTechnicianId}`}
         suggestion={suggestion}
-        onBusyChange={(nextBusy) => {
-          bodyBusyRef.current = nextBusy;
-        }}
+        onBusyChange={handleBusyChange}
         {...rest}
       />
     </Dialog>

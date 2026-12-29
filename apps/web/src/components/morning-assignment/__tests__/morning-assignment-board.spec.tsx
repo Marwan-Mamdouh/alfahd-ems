@@ -646,6 +646,32 @@ describe("Admin-Only MorningBatchSettingsPanel (#158)", () => {
     await waitFor(() => expect(submitBtn.disabled).toBe(false));
   });
 
+  it("blocks empty weekdays even when scheduled batch is disabled", () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MorningBatchSettingsPanel
+        data={{ kind: "ready", value: PREVIEW_MORNING_SETTINGS }}
+        capabilities={{ view: true, edit: true }}
+        onSave={onSave}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId("dispatch-settings-enabled"));
+    for (const day of PREVIEW_MORNING_SETTINGS.weekdays) {
+      fireEvent.click(screen.getByTestId(`dispatch-weekday-${day}`));
+    }
+    fireEvent.change(screen.getByTestId("dispatch-settings-reason"), {
+      target: { value: "Pause schedule temporarily" },
+    });
+    fireEvent.click(screen.getByTestId("dispatch-settings-submit-btn"));
+
+    expect(screen.getByTestId("dispatch-settings-weekdays-error").textContent).toContain(
+      "يجب اختيار يوم عمل واحد على الأقل."
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("renders 'اسم غير متاح' instead of raw IDs or fabricated labels when names are missing", () => {
     const batchWithMissingNames = {
       ...PREVIEW_MORNING_BATCH,
