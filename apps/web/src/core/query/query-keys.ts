@@ -120,8 +120,11 @@ export const dispatchKeys = {
   all: ["dispatch"] as const,
   settings: () => [...dispatchKeys.all, "settings", "morning-batch"] as const,
   batches: () => [...dispatchKeys.all, "batches"] as const,
-  batchList: (params?: QueryAssignmentBatchesDto) => [...dispatchKeys.batches(), "list", params] as const,
-  batchDetail: (id: string) => [...dispatchKeys.batches(), "detail", id] as const,
+  batchLists: () => [...dispatchKeys.batches(), "list"] as const,
+  batchList: (params?: QueryAssignmentBatchesDto) =>
+    [...dispatchKeys.batchLists(), params] as const,
+  batchDetails: () => [...dispatchKeys.batches(), "detail"] as const,
+  batchDetail: (id: string) => [...dispatchKeys.batchDetails(), id] as const,
 };
 
 export const queryKeys = {

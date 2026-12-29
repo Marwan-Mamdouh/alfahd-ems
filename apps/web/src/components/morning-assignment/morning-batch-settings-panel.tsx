@@ -49,8 +49,8 @@ export function validateMorningBatchSettingsForm(values: {
   }
 
   const validWeekdays = values.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
-  if (values.enabled && validWeekdays.length === 0) {
-    errors.weekdays = "يجب اختيار يوم عمل واحد على الأقل عند تفعيل الجدولة.";
+  if (validWeekdays.length === 0) {
+    errors.weekdays = "يجب اختيار يوم عمل واحد على الأقل.";
   }
 
   const cap = Number(values.dailyCapText);
