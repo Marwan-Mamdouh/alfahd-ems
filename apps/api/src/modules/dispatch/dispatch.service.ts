@@ -557,6 +557,12 @@ export class DispatchService {
     }
 
     if (decision.decision === 'REJECTED') {
+      if (decision.overrideTechnicianId) {
+        throw new BadRequestException(
+          'overrideTechnicianId is only allowed when decision is CONFIRMED',
+        );
+      }
+
       const [rejected] = await tx
         .update(assignmentSuggestions)
         .set({
@@ -751,6 +757,26 @@ export class DispatchService {
     const pushJobs: SendPushJobPayload[] = [];
 
     const updated = await this.db.transaction(async (tx) => {
+      const [suggestionRef] = await tx
+        .select({ batchId: assignmentSuggestions.batchId })
+        .from(assignmentSuggestions)
+        .where(eq(assignmentSuggestions.id, suggestionId))
+        .limit(1);
+      if (!suggestionRef) {
+        throw new NotFoundException('Assignment suggestion not found');
+      }
+
+      // Lock in canonical global order: assignment_batches -> assignment_suggestions -> tickets
+      const [batch] = await tx
+        .select()
+        .from(assignmentBatches)
+        .where(eq(assignmentBatches.id, suggestionRef.batchId))
+        .for('update')
+        .limit(1);
+      if (!batch) {
+        throw new NotFoundException('Assignment batch not found');
+      }
+
       const [suggestion] = await tx
         .select()
         .from(assignmentSuggestions)
@@ -759,16 +785,6 @@ export class DispatchService {
         .limit(1);
       if (!suggestion) {
         throw new NotFoundException('Assignment suggestion not found');
-      }
-
-      const [batch] = await tx
-        .select()
-        .from(assignmentBatches)
-        .where(eq(assignmentBatches.id, suggestion.batchId))
-        .for('update')
-        .limit(1);
-      if (!batch) {
-        throw new NotFoundException('Assignment batch not found');
       }
 
       const outcome = await this.applySuggestionDecisionInTransaction(
@@ -813,6 +829,11 @@ export class DispatchService {
     technicianId: string,
     currentUser: JwtUser,
   ): Promise<RedistributionPreviewResponseDto> {
+    if (!this.attendanceService) {
+      throw new Error('AttendanceService is required to preview redistribution');
+    }
+    const attendanceService = this.attendanceService;
+
     const [sourceTech] = await this.db
       .select({ id: users.id, role: users.role, status: users.status })
       .from(users)
@@ -905,19 +926,13 @@ export class DispatchService {
         this.db.select().from(technicianLocations),
       ]);
 
-    const checkedInCandidates = [];
-    for (const tech of activeTechs) {
-      if (!isEligibleTechnician(tech, { requireWarehouse: true })) {
-        continue;
-      }
-      if (this.attendanceService) {
-        const checkedIn = await this.attendanceService.isCheckedIn(tech.id);
-        if (!checkedIn) {
-          continue;
-        }
-      }
-      checkedInCandidates.push(tech);
-    }
+    const eligibleActiveTechs = activeTechs.filter((tech) =>
+      isEligibleTechnician(tech, { requireWarehouse: true }),
+    );
+    const checkInStatuses = await Promise.all(
+      eligibleActiveTechs.map((tech) => attendanceService.isCheckedIn(tech.id)),
+    );
+    const checkedInCandidates = eligibleActiveTechs.filter((_, index) => checkInStatuses[index]);
 
     const activeCounts = toCountMap(activeCountRows);
     const monthlyInstalls = toCountMap(monthlyInstallRows);
@@ -951,7 +966,7 @@ export class DispatchService {
 
     const batchDto = await this.db.transaction(async (tx) => {
       if (openTicketIds.length > 0) {
-        await tx
+        const superseded = await tx
           .update(assignmentSuggestions)
           .set({ status: 'SUPERSEDED' })
           .where(
@@ -959,7 +974,17 @@ export class DispatchService {
               inArray(assignmentSuggestions.ticketId, openTicketIds),
               eq(assignmentSuggestions.status, 'PROPOSED'),
             ),
-          );
+          )
+          .returning({ batchId: assignmentSuggestions.batchId });
+
+        const affectedBatchIds = [...new Set(superseded.map((row) => row.batchId))];
+        for (const affectedBatchId of affectedBatchIds) {
+          const nextStatus = await this.recomputeBatchStatus(affectedBatchId, tx);
+          await tx
+            .update(assignmentBatches)
+            .set({ status: nextStatus, updatedAt: now })
+            .where(eq(assignmentBatches.id, affectedBatchId));
+        }
       }
 
       const [batch] = await tx
