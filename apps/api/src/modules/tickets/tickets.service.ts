@@ -20,6 +20,7 @@ import {
 } from '@alfahd/types';
 import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
 import {
+  assignmentBatches,
   assignmentSuggestions,
   ticketPhotos,
   tickets,
@@ -194,9 +195,9 @@ export class TicketsService {
     }
   }
 
-  /** Marks any open `PROPOSED` assignment suggestions for the ticket as `SUPERSEDED`. */
+  /** Marks any open `PROPOSED` assignment suggestions for the ticket as `SUPERSEDED` and syncs affected batch statuses. */
   private async supersedeOpenSuggestionsForTicket(ticketId: string, tx: DbOrTx): Promise<void> {
-    await tx
+    const superseded = await tx
       .update(assignmentSuggestions)
       .set({ status: 'SUPERSEDED' })
       .where(
@@ -204,7 +205,32 @@ export class TicketsService {
           eq(assignmentSuggestions.ticketId, ticketId),
           eq(assignmentSuggestions.status, 'PROPOSED'),
         ),
-      );
+      )
+      .returning({ batchId: assignmentSuggestions.batchId });
+
+    const affectedBatchIds = [...new Set(superseded.map((row) => row.batchId))];
+    for (const batchId of affectedBatchIds) {
+      const rows = await tx
+        .select({ status: assignmentSuggestions.status })
+        .from(assignmentSuggestions)
+        .where(eq(assignmentSuggestions.batchId, batchId));
+
+      const hasProposed = rows.some((r) => r.status === 'PROPOSED');
+      const hasDecided = rows.some((r) => r.status !== 'PROPOSED');
+      const nextStatus =
+        !hasProposed && rows.length > 0
+          ? 'COMPLETED'
+          : hasProposed && hasDecided
+            ? 'PARTIAL'
+            : hasProposed
+              ? 'DRAFT'
+              : 'COMPLETED';
+
+      await tx
+        .update(assignmentBatches)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(eq(assignmentBatches.id, batchId));
+    }
   }
 
   /** Creates a `PENDING` ticket with a collision-free `TCK-YYYYMMDD-XXXX` number and initial audit entry. */

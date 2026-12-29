@@ -785,6 +785,12 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
       .send({ technicianId: techAId, reason: 'Manual override' })
       .expect(200);
 
+    const [batchAfterAssign] = await db
+      .select()
+      .from(assignmentBatches)
+      .where(eq(assignmentBatches.id, batch.id));
+    expect(batchAfterAssign.status).toBe('PARTIAL');
+
     await request(app.getHttpServer())
       .post(`/tickets/${tCancelId}/cancel`)
       .set(csHeader)
@@ -799,8 +805,418 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
       .select()
       .from(assignmentSuggestions)
       .where(eq(assignmentSuggestions.id, cancelSuggestion.id));
+    const [batchAfterCancel] = await db
+      .select()
+      .from(assignmentBatches)
+      .where(eq(assignmentBatches.id, batch.id));
 
     expect(afterAssign.status).toBe('SUPERSEDED');
     expect(afterCancel.status).toBe('SUPERSEDED');
+    expect(batchAfterCancel.status).toBe('COMPLETED');
+  });
+
+  it('validates single-row decision override/reject rules, enqueues single-ticket BATCH_CONFIRMED, and rejects re-decision with 409', async () => {
+    const db = testDb.db as unknown as Db;
+    const warehouseId = '44444444-4444-4444-8444-444444444444';
+    const customerId = '55555555-5555-4555-8555-555555555555';
+    const techAId = '66666666-6666-4666-8666-666666666666';
+    const techBId = '77777777-7777-4777-8777-777777777777';
+    const ticketId = '88887777-7777-4777-8777-777777777777';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values([
+      {
+        id: techAId,
+        name: 'Tech A',
+        email: 'techa-single@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+      {
+        id: techBId,
+        name: 'Tech B',
+        email: 'techb-single@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+    ]);
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Single Decision Customer',
+      phone: '+201000000050',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      id: ticketId,
+      ticketNumber: 'TCK-20261229-0030',
+      customerId,
+      type: 'MAINTENANCE',
+      priority: 'MEDIUM',
+      status: 'PENDING',
+      description: 'Single decision ticket',
+      createdByUserId: CS_ID,
+    });
+
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const runRes = await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(csHeader)
+      .expect(201);
+    const batch = envelopeData<AssignmentBatchDto>(runRes);
+    const suggestion = batch.suggestions![0];
+    const overrideTechId = suggestion.suggestedTechnicianId === techAId ? techBId : techAId;
+
+    // Missing/blank overrideReason on CONFIRMED override -> 400
+    await request(app.getHttpServer())
+      .post(`/dispatch/suggestions/${suggestion.id}/decision`)
+      .set(csHeader)
+      .send({
+        decision: 'CONFIRMED',
+        overrideTechnicianId: overrideTechId,
+        overrideReason: '   ',
+      })
+      .expect(400);
+
+    // overrideTechnicianId on REJECTED -> 400
+    await request(app.getHttpServer())
+      .post(`/dispatch/suggestions/${suggestion.id}/decision`)
+      .set(csHeader)
+      .send({
+        decision: 'REJECTED',
+        overrideTechnicianId: overrideTechId,
+      })
+      .expect(400);
+
+    const pushSpy = vi.spyOn(NotificationsService.prototype, 'enqueuePush').mockResolvedValue();
+    try {
+      const res = await request(app.getHttpServer())
+        .post(`/dispatch/suggestions/${suggestion.id}/decision`)
+        .set(csHeader)
+        .send({
+          decision: 'CONFIRMED',
+          overrideTechnicianId: overrideTechId,
+          overrideReason: 'Tech B has spare parts',
+        })
+        .expect(200);
+
+      const decided = envelopeData<AssignmentSuggestionDto>(res);
+      expect(decided.status).toBe('CONFIRMED');
+      expect(decided.confirmedTechnicianId).toBe(overrideTechId);
+      expect(decided.overrideReason).toBe('Tech B has spare parts');
+      expect(decided.decidedBy).toBe(CS_ID);
+      expect(decided.decidedAt).not.toBeNull();
+
+      const [ticketRow] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
+      expect(ticketRow.status).toBe('ASSIGNED');
+      expect(ticketRow.assignedTechnicianId).toBe(overrideTechId);
+
+      const [batchRow] = await db
+        .select()
+        .from(assignmentBatches)
+        .where(eq(assignmentBatches.id, batch.id));
+      expect(batchRow.status).toBe('COMPLETED');
+
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      const jobs = pushSpy.mock.calls[0][0] as SendPushJobPayload[];
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0].type).toBe('BATCH_CONFIRMED');
+      expect(jobs[0].recipientUserId).toBe(overrideTechId);
+      expect(jobs[0].data.ticketCount).toBe('1');
+      expect(jobs[0].data.firstTicketId).toBe(ticketId);
+      expect(jobs[0].data.deepLink).toBe(`alfahd://tickets/${ticketId}`);
+
+      // Re-deciding an already CONFIRMED suggestion -> 409 Conflict
+      await request(app.getHttpServer())
+        .post(`/dispatch/suggestions/${suggestion.id}/decision`)
+        .set(csHeader)
+        .send({ decision: 'REJECTED' })
+        .expect(409);
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
+  it('rejects duplicate suggestionIds and rolls back the entire batch if a later decision fails', async () => {
+    const db = testDb.db as unknown as Db;
+    const warehouseId = '44444444-4444-4444-8444-444444444444';
+    const customerId = '55555555-5555-4555-8555-555555555555';
+    const techAId = '66666666-6666-4666-8666-666666666666';
+    const techBId = '77777777-7777-4777-8777-777777777777';
+    const t1Id = '88888811-1111-4111-8111-111111111111';
+    const t2Id = '88888822-2222-4222-8222-222222222222';
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values([
+      {
+        id: techAId,
+        name: 'Tech A',
+        email: 'techa-atomic@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+      {
+        id: techBId,
+        name: 'Tech B',
+        email: 'techb-atomic@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+    ]);
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Atomic Customer',
+      phone: '+201000000060',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values([
+      {
+        id: t1Id,
+        ticketNumber: 'TCK-20261229-0040',
+        customerId,
+        type: 'MAINTENANCE',
+        priority: 'HIGH',
+        status: 'PENDING',
+        description: 'Atomic 1',
+        createdByUserId: CS_ID,
+      },
+      {
+        id: t2Id,
+        ticketNumber: 'TCK-20261229-0041',
+        customerId,
+        type: 'MAINTENANCE',
+        priority: 'HIGH',
+        status: 'PENDING',
+        description: 'Atomic 2',
+        createdByUserId: CS_ID,
+      },
+    ]);
+
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const runRes = await request(app.getHttpServer())
+      .post('/dispatch/batches/morning/run')
+      .set(csHeader)
+      .expect(201);
+    const batch = envelopeData<AssignmentBatchDto>(runRes);
+    const [s1, s2] = batch.suggestions!;
+
+    // Duplicate suggestionId -> 400
+    await request(app.getHttpServer())
+      .post(`/dispatch/batches/${batch.id}/confirm`)
+      .set(csHeader)
+      .send({
+        decisions: [
+          { suggestionId: s1.id, decision: 'CONFIRMED' },
+          { suggestionId: s1.id, decision: 'REJECTED' },
+        ],
+      })
+      .expect(400);
+
+    const pushSpy = vi.spyOn(NotificationsService.prototype, 'enqueuePush').mockResolvedValue();
+    try {
+      // 2nd decision fails (blank overrideReason) -> 1st decision MUST roll back
+      await request(app.getHttpServer())
+        .post(`/dispatch/batches/${batch.id}/confirm`)
+        .set(csHeader)
+        .send({
+          decisions: [
+            { suggestionId: s1.id, decision: 'CONFIRMED' },
+            {
+              suggestionId: s2.id,
+              decision: 'CONFIRMED',
+              overrideTechnicianId: techBId,
+              overrideReason: '  ',
+            },
+          ],
+        })
+        .expect(400);
+
+      expect(pushSpy).not.toHaveBeenCalled();
+
+      const [t1After] = await db.select().from(tickets).where(eq(tickets.id, s1.ticketId));
+      const [s1After] = await db
+        .select()
+        .from(assignmentSuggestions)
+        .where(eq(assignmentSuggestions.id, s1.id));
+      const [batchAfter] = await db
+        .select()
+        .from(assignmentBatches)
+        .where(eq(assignmentBatches.id, batch.id));
+
+      expect(t1After.status).toBe('PENDING');
+      expect(t1After.assignedTechnicianId).toBeNull();
+      expect(s1After.status).toBe('PROPOSED');
+      expect(batchAfter.status).toBe('DRAFT');
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
+  it('enforces RBAC (403) for TECHNICIAN on confirm, decision, and redistribute preview endpoints', async () => {
+    const techHeader = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_ID);
+    const dummyId = '99999999-9999-4999-8999-999999999999';
+
+    await request(app.getHttpServer())
+      .post(`/dispatch/batches/${dummyId}/confirm`)
+      .set(techHeader)
+      .send({ decisions: [{ suggestionId: dummyId, decision: 'CONFIRMED' }] })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/dispatch/suggestions/${dummyId}/decision`)
+      .set(techHeader)
+      .send({ decision: 'REJECTED' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/dispatch/redistribute/${TECH_ID}/preview`)
+      .set(techHeader)
+      .expect(403);
+  });
+
+  it('handles redistribution preview 404/400 validation and supersedes prior batch status to COMPLETED on re-preview', async () => {
+    const db = testDb.db as unknown as Db;
+    const csHeader = getAuthHeader(jwtService, Role.CS, CS_ID);
+    const unknownTechId = '99999999-9999-4999-8999-999999999999';
+
+    await request(app.getHttpServer())
+      .post(`/dispatch/redistribute/${unknownTechId}/preview`)
+      .set(csHeader)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/dispatch/redistribute/${CS_ID}/preview`)
+      .set(csHeader)
+      .expect(400);
+
+    const warehouseId = '44444444-4444-4444-8444-444444444444';
+    const customerId = '55555555-5555-4555-8555-555555555555';
+    const sourceTechId = '66666666-6666-4666-8666-666666666666';
+    const checkedInTechId = '77777777-7777-4777-8777-777777777777';
+    const tktId = '88889999-9999-4999-8999-999999999999';
+    const todayCairo = getLocalWorkDate(new Date(), DISPATCH_TIMEZONE);
+
+    await db.insert(warehouses).values({
+      id: warehouseId,
+      name: 'Main WH',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      isActive: true,
+    });
+    await db.insert(users).values([
+      {
+        id: sourceTechId,
+        name: 'Source Tech',
+        email: 'source-re@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ON_LEAVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+      {
+        id: checkedInTechId,
+        name: 'Checked In Tech',
+        email: 'checkedin-re@alfahd.local',
+        passwordHash: 'hash',
+        role: Role.TECHNICIAN,
+        department: 'TECHNICAL',
+        status: 'ACTIVE',
+        isActive: true,
+        assignedWarehouseId: warehouseId,
+      },
+    ]);
+    await db.insert(attendanceRecords).values({
+      userId: checkedInTechId,
+      workDate: todayCairo,
+      checkInAt: new Date(),
+      checkInLat: 30.04,
+      checkInLng: 31.23,
+      checkInDistanceM: 10,
+      status: 'ON_TIME',
+    });
+    await db.insert(customers).values({
+      id: customerId,
+      name: 'Re-preview Customer',
+      phone: '+201000000070',
+      address: 'Cairo',
+      gpsLat: 30.05,
+      gpsLng: 31.24,
+      status: 'ACTIVE',
+    });
+    await db.insert(tickets).values({
+      id: tktId,
+      ticketNumber: 'TCK-20261229-0050',
+      customerId,
+      type: 'MAINTENANCE',
+      priority: 'HIGH',
+      status: 'ASSIGNED',
+      description: 'Re-preview ticket',
+      assignedTechnicianId: sourceTechId,
+      assignedAt: new Date(),
+      createdByUserId: CS_ID,
+    });
+
+    const firstRes = await request(app.getHttpServer())
+      .post(`/dispatch/redistribute/${sourceTechId}/preview`)
+      .set(csHeader)
+      .expect(201);
+    const first = envelopeData<RedistributionPreviewResponseDto>(firstRes);
+    expect(first.batch.status).toBe('DRAFT');
+    expect(first.batch.suggestions).toHaveLength(1);
+
+    const secondRes = await request(app.getHttpServer())
+      .post(`/dispatch/redistribute/${sourceTechId}/preview`)
+      .set(csHeader)
+      .expect(201);
+    const second = envelopeData<RedistributionPreviewResponseDto>(secondRes);
+    expect(second.batch.status).toBe('DRAFT');
+    expect(second.batch.suggestions).toHaveLength(1);
+
+    const [firstSuggestionAfter] = await db
+      .select()
+      .from(assignmentSuggestions)
+      .where(eq(assignmentSuggestions.id, first.batch.suggestions![0].id));
+    const [firstBatchAfter] = await db
+      .select()
+      .from(assignmentBatches)
+      .where(eq(assignmentBatches.id, first.batch.id));
+
+    expect(firstSuggestionAfter.status).toBe('SUPERSEDED');
+    expect(firstBatchAfter.status).toBe('COMPLETED');
   });
 });
