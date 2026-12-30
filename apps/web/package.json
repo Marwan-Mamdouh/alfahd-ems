@@ -15,16 +15,16 @@
   "dependencies": {
     "@alfahd/types": "workspace:*",
     "@base-ui/react": "^1.10.0",
-    "@hookform/resolvers": "^7.0.24",
-    "@tanstack/react-query": "^5.108.9",
-    "axios": "^1.21.1",
+    "@hookform/resolvers": "^7.0.29",
+    "@tanstack/react-query": "^5.108.10",
+    "axios": "^1.23.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
-    "immer": "^11.2.15",
+    "immer": "^11.2.26",
     "leaflet": "^1.9.4",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -35,7 +35,7 @@
     "tailwindcss-animate": "^1.0.7",
     "tw-animate-css": "^1.5.0",
     "zod": "^4.5.4",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
