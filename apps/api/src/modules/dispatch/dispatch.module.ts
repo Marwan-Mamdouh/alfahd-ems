@@ -7,7 +7,7 @@ import { NotificationsModule } from '../../notifications/notifications.module.js
 import { TicketsModule } from '../tickets/tickets.module.js';
 import { DispatchController } from './dispatch.controller.js';
 import { DispatchService, MORNING_BATCH_QUEUE_NAME } from './dispatch.service.js';
-import { MorningBatchWorker } from './morning-batch.worker.js';
+import { MorningBatchScheduler, MorningBatchWorker } from './morning-batch.worker.js';
 
 @Module({
   imports: [
@@ -17,7 +17,11 @@ import { MorningBatchWorker } from './morning-batch.worker.js';
     AttendanceModule,
   ],
   controllers: [DispatchController],
-  providers: [DispatchService, ClockService, ...workerProviders(MorningBatchWorker)],
+  providers: [
+    DispatchService,
+    ClockService,
+    ...workerProviders(MorningBatchWorker, MorningBatchScheduler),
+  ],
   exports: [DispatchService],
 })
 export class DispatchModule {}

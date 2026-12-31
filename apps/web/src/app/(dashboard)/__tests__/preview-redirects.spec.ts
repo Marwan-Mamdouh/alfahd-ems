@@ -5,6 +5,11 @@ import IpPreviewRedirectPage from "../ip-preview/page";
 import WarehousesPreviewRedirectPage from "../warehouses-preview/page";
 import InventoryPreviewRedirectPage from "../inventory-preview/page";
 import RoutersPreviewRedirectPage from "../routers-preview/page";
+import TicketsPreviewRedirectPage from "../tickets-preview/page";
+import CustomersPreviewRedirectPage from "../customers-preview/page";
+import MorningAssignmentPreviewRedirectPage from "../morning-assignment-preview/page";
+import TechniciansPreviewRedirectPage from "../technicians-preview/page";
+import TrackingPreviewRedirectPage from "../tracking-preview/page";
 
 const { redirectMock } = vi.hoisted(() => ({
   redirectMock: vi.fn((target: string) => {
@@ -49,5 +54,32 @@ describe("Retired Preview Route Redirects (#88 / #89)", () => {
   it("redirects /routers-preview to /routers", () => {
     expect(() => RoutersPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/routers");
     expect(redirectMock).toHaveBeenCalledWith("/routers");
+  });
+
+  it("redirects /tickets-preview to /tickets", () => {
+    expect(() => TicketsPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/tickets");
+    expect(redirectMock).toHaveBeenCalledWith("/tickets");
+  });
+
+  it("redirects /customers-preview to /customers", () => {
+    expect(() => CustomersPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/customers");
+    expect(redirectMock).toHaveBeenCalledWith("/customers");
+  });
+
+  it("redirects /morning-assignment-preview to /morning-assignment", () => {
+    expect(() => MorningAssignmentPreviewRedirectPage()).toThrow(
+      "NEXT_REDIRECT:/morning-assignment"
+    );
+    expect(redirectMock).toHaveBeenCalledWith("/morning-assignment");
+  });
+
+  it("redirects /technicians-preview to /technicians", () => {
+    expect(() => TechniciansPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/technicians");
+    expect(redirectMock).toHaveBeenCalledWith("/technicians");
+  });
+
+  it("redirects /tracking-preview to /live-map", () => {
+    expect(() => TrackingPreviewRedirectPage()).toThrow("NEXT_REDIRECT:/live-map");
+    expect(redirectMock).toHaveBeenCalledWith("/live-map");
   });
 });

@@ -55,7 +55,10 @@ describe("RoleGuard (#88)", () => {
   it("renders accessible ForbiddenState for CS and WAREHOUSE_STAFF on IP route", () => {
     mockNavigation.pathname = "/ip-management";
 
-    for (const deniedRole of [Role.CS, Role.WAREHOUSE_STAFF]) {
+    for (const [deniedRole, expectedFallback] of [
+      [Role.CS, "/tickets"],
+      [Role.WAREHOUSE_STAFF, "/warehouses"],
+    ] as const) {
       setUserRole(deniedRole);
       render(
         <RoleGuard permission="ips.read">
@@ -67,7 +70,7 @@ describe("RoleGuard (#88)", () => {
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toContain("غير مصرح بالوصول");
       const fallbackLink = screen.getByRole("link", { name: "العودة إلى الصفحة المتاحة" });
-      expect(fallbackLink.getAttribute("href")).toBe("/warehouses");
+      expect(fallbackLink.getAttribute("href")).toBe(expectedFallback);
 
       cleanup();
     }
@@ -85,7 +88,7 @@ describe("RoleGuard (#88)", () => {
 
     expect(screen.queryByTestId("dashboard")).toBeNull();
     const fallbackLink = screen.getByRole("link", { name: "العودة إلى الصفحة المتاحة" });
-    expect(fallbackLink.getAttribute("href")).toBe("/inventory");
+    expect(fallbackLink.getAttribute("href")).toBe("/tickets");
   });
 
   it("supports anyOf permission checks", () => {

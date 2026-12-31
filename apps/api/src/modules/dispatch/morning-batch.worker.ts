@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { Job, UnrecoverableError } from 'bullmq';
 import { closeWorkerSafely } from '../../jobs/worker-providers.js';
 import {
@@ -10,6 +10,20 @@ import {
 
 export interface MorningBatchJobData {
   triggeredBy?: string | null;
+}
+
+@Injectable()
+export class MorningBatchScheduler implements OnModuleInit {
+  constructor(private readonly dispatchService: DispatchService) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.registerSchedule();
+  }
+
+  async registerSchedule(): Promise<void> {
+    const settings = await this.dispatchService.getMorningBatchSettings();
+    await this.dispatchService.syncMorningBatchScheduler(settings);
+  }
 }
 
 @Processor(MORNING_BATCH_QUEUE_NAME)

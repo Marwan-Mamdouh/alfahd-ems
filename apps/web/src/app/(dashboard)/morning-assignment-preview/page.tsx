@@ -1,12 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { MorningAssignmentPreviewWorkspace } from "@/components/morning-assignment";
-import { RoleGuard } from "@/core/auth/guards";
-
-export default function MorningAssignmentPreviewPage() {
-  return (
-    <RoleGuard permission="dashboard.view">
-      <MorningAssignmentPreviewWorkspace />
-    </RoleGuard>
-  );
+export default function MorningAssignmentPreviewRedirectPage() {
+  redirect("/morning-assignment");
 }

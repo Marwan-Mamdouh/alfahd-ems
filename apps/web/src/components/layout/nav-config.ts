@@ -17,9 +17,8 @@ export interface NavSection {
 }
 
 /**
- * Production dashboard navigation aligned with the Phase 2 (A2) role matrix.
- * Excluded Phase 2 modules (tickets, CRM, tracking, technicians, reports, settings)
- * are intentionally omitted; all Phase 2 routes are live.
+ * Production dashboard navigation aligned with the Phase 2 (A2) and Phase 3
+ * (M3a/M3b/M3c) role matrices. All Phase 2 and Phase 3 operational routes are live.
  */
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -30,6 +29,41 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/dashboard",
         icon: "LayoutDashboard",
         permission: "dashboard.view",
+      },
+    ],
+  },
+  {
+    title: "العمليات الميدانية",
+    items: [
+      {
+        label: "التذاكر الميدانية",
+        href: "/tickets",
+        icon: "Ticket",
+        permission: "tickets.read",
+      },
+      {
+        label: "العملاء",
+        href: "/customers",
+        icon: "UserCheck",
+        permission: "customers.read",
+      },
+      {
+        label: "التوزيع الصباحي",
+        href: "/morning-assignment",
+        icon: "CalendarClock",
+        permission: "assignments.review",
+      },
+      {
+        label: "الفنيون والتوزيع",
+        href: "/technicians",
+        icon: "Wrench",
+        permission: "technicians.read",
+      },
+      {
+        label: "التتبع المباشر",
+        href: "/live-map",
+        icon: "MapPin",
+        permission: "tracking.view",
       },
     ],
   },
