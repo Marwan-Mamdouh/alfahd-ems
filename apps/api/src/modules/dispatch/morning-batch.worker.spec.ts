@@ -1,7 +1,53 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UnrecoverableError, type Job } from 'bullmq';
-import { MorningBatchWorker, type MorningBatchJobData } from './morning-batch.worker.js';
+import {
+  MorningBatchScheduler,
+  MorningBatchWorker,
+  type MorningBatchJobData,
+} from './morning-batch.worker.js';
 import { MORNING_BATCH_JOB_NAME, type DispatchService } from './dispatch.service.js';
+
+describe('MorningBatchScheduler', () => {
+  it('registers the persisted morning batch schedule on module init when enabled', async () => {
+    const settings = {
+      enabled: true,
+      cronTime: '08:00',
+      weekdays: [0, 1, 2, 3, 4],
+      dailyCap: 8,
+      loadPenaltyKm: 3,
+    };
+    const dispatchService = {
+      getMorningBatchSettings: vi.fn().mockResolvedValue(settings),
+      syncMorningBatchScheduler: vi.fn().mockResolvedValue(undefined),
+    };
+    const scheduler = new MorningBatchScheduler(dispatchService as unknown as DispatchService);
+
+    await scheduler.onModuleInit();
+
+    expect(dispatchService.getMorningBatchSettings).toHaveBeenCalledTimes(1);
+    expect(dispatchService.syncMorningBatchScheduler).toHaveBeenCalledWith(settings);
+  });
+
+  it('syncs disabled settings on module init so stale schedulers are removed', async () => {
+    const settings = {
+      enabled: false,
+      cronTime: '08:00',
+      weekdays: [0, 1, 2, 3, 4],
+      dailyCap: 8,
+      loadPenaltyKm: 3,
+    };
+    const dispatchService = {
+      getMorningBatchSettings: vi.fn().mockResolvedValue(settings),
+      syncMorningBatchScheduler: vi.fn().mockResolvedValue(undefined),
+    };
+    const scheduler = new MorningBatchScheduler(dispatchService as unknown as DispatchService);
+
+    await scheduler.onModuleInit();
+
+    expect(dispatchService.getMorningBatchSettings).toHaveBeenCalledTimes(1);
+    expect(dispatchService.syncMorningBatchScheduler).toHaveBeenCalledWith(settings);
+  });
+});
 
 describe('MorningBatchWorker', () => {
   let dispatchService: { runMorningBatch: ReturnType<typeof vi.fn> };

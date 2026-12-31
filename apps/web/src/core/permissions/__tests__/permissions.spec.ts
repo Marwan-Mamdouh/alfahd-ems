@@ -19,18 +19,17 @@ import {
 const ALL_ROLES = [Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN] as const;
 
 describe("Permissions Matrix - Phase 2 A2 Action-Level Permissions (#88)", () => {
-  it("removes broad *.manage and excluded Phase 2 permission keys", () => {
+  it("removes broad *.manage and excluded permission keys", () => {
     const keys = Object.keys(PERMISSIONS);
     expect(keys.some((k) => k.endsWith(".manage"))).toBe(false);
     expect(keys).not.toContain("tickets.view");
     expect(keys).not.toContain("customers.view");
-    expect(keys).not.toContain("tracking.view");
     expect(keys).not.toContain("technicians.view");
     expect(keys).not.toContain("reports.view");
     expect(keys).not.toContain("settings.manage");
   });
 
-  it("enforces exact A2 permission matrix across all 4 roles and undefined/null", () => {
+  it("enforces exact A2 and Phase 3 permission matrix across all 4 roles and undefined/null", () => {
     const expected: Record<Permission, readonly Role[]> = {
       "dashboard.view": [Role.ADMIN],
       "employees.read": [Role.ADMIN],
@@ -69,6 +68,29 @@ describe("Permissions Matrix - Phase 2 A2 Action-Level Permissions (#88)", () =>
       "ips.archive": [Role.ADMIN],
       "ips.history": [Role.ADMIN],
       "ips.import": [Role.ADMIN],
+      "tickets.read": [Role.ADMIN, Role.CS, Role.TECHNICIAN],
+      "tickets.create": [Role.ADMIN, Role.CS],
+      "tickets.assign": [Role.ADMIN, Role.CS],
+      "tickets.start": [Role.ADMIN, Role.TECHNICIAN],
+      "tickets.complete": [Role.ADMIN, Role.TECHNICIAN],
+      "tickets.cancel": [Role.ADMIN, Role.CS],
+      "tickets.photos.upload": [Role.ADMIN, Role.TECHNICIAN],
+      "tickets.rate": [Role.ADMIN, Role.CS],
+      "customers.read": [Role.ADMIN, Role.CS],
+      "customers.create": [Role.ADMIN, Role.CS],
+      "customers.edit": [Role.ADMIN, Role.CS],
+      "customers.status": [Role.ADMIN, Role.CS],
+      "tracking.view": [Role.ADMIN, Role.CS],
+      "tracking.route.view": [Role.ADMIN, Role.CS],
+      "technicians.read": [Role.ADMIN, Role.CS],
+      "assignments.review": [Role.ADMIN, Role.CS],
+      "assignments.run": [Role.ADMIN, Role.CS],
+      "assignments.confirm": [Role.ADMIN, Role.CS],
+      "assignments.override": [Role.ADMIN, Role.CS],
+      "assignments.reject": [Role.ADMIN, Role.CS],
+      "assignments.redistribute": [Role.ADMIN, Role.CS],
+      "dispatch.settings.read": [Role.ADMIN],
+      "dispatch.settings.edit": [Role.ADMIN],
     };
 
     for (const [permission, allowedRoles] of Object.entries(expected) as [

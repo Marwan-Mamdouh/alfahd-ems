@@ -44,16 +44,18 @@ describe("Production Navigation & Layout (#88)", () => {
     cleanup();
   });
 
-  it("excludes unsupported Phase 2 routes from NAV_SECTIONS", () => {
+  it("includes live Phase 3 routes and excludes unsupported routes from NAV_SECTIONS", () => {
     const allHrefs = NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
-    for (const excluded of [
+    for (const livePhase3 of [
       "/tickets",
       "/customers",
-      "/tracking",
+      "/morning-assignment",
       "/technicians",
-      "/reports",
-      "/settings",
+      "/live-map",
     ]) {
+      expect(allHrefs).toContain(livePhase3);
+    }
+    for (const excluded of ["/reports", "/settings"]) {
       expect(allHrefs).not.toContain(excluded);
     }
   });
@@ -124,9 +126,9 @@ describe("Production Navigation & Layout (#88)", () => {
 
   it("computes default live route per role", () => {
     expect(getDefaultRouteForRole(Role.ADMIN)).toBe("/dashboard");
-    expect(getDefaultRouteForRole(Role.TECHNICIAN)).toBe("/inventory");
+    expect(getDefaultRouteForRole(Role.TECHNICIAN)).toBe("/tickets");
     expect(getDefaultRouteForRole(Role.WAREHOUSE_STAFF)).toBe("/warehouses");
-    expect(getDefaultRouteForRole(Role.CS)).toBe("/warehouses");
+    expect(getDefaultRouteForRole(Role.CS)).toBe("/tickets");
     expect(getDefaultRouteForRole(undefined)).toBeNull();
   });
 

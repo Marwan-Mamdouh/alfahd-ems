@@ -9,7 +9,11 @@ import type {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from "@/core/api/types";
-import type { QueryAssignmentBatchesDto } from "@alfahd/types";
+import type {
+  QueryAssignmentBatchesDto,
+  QueryCustomersDto,
+  QueryTicketsDto,
+} from "@alfahd/types";
 
 /**
  * Stable, hierarchical React Query key factories.
@@ -116,6 +120,28 @@ export const jobsKeys = {
   status: (id: string) => [...jobsKeys.all, "status", id] as const,
 };
 
+export const customersKeys = {
+  all: ["customers"] as const,
+  lists: () => [...customersKeys.all, "list"] as const,
+  list: (params?: QueryCustomersDto) => [...customersKeys.lists(), params] as const,
+  details: () => [...customersKeys.all, "detail"] as const,
+  detail: (id: string) => [...customersKeys.details(), id] as const,
+};
+
+export const ticketsKeys = {
+  all: ["tickets"] as const,
+  lists: () => [...ticketsKeys.all, "list"] as const,
+  list: (params?: QueryTicketsDto) => [...ticketsKeys.lists(), params] as const,
+  details: () => [...ticketsKeys.all, "detail"] as const,
+  detail: (id: string) => [...ticketsKeys.details(), id] as const,
+};
+
+export const trackingKeys = {
+  all: ["tracking"] as const,
+  live: () => [...trackingKeys.all, "live"] as const,
+  ticketRoute: (ticketId: string) => [...trackingKeys.all, "route", ticketId] as const,
+};
+
 export const dispatchKeys = {
   all: ["dispatch"] as const,
   settings: () => [...dispatchKeys.all, "settings", "morning-batch"] as const,
@@ -137,6 +163,9 @@ export const queryKeys = {
   routers: routersKeys,
   ipAddresses: ipAddressesKeys,
   jobs: jobsKeys,
+  customers: customersKeys,
+  tickets: ticketsKeys,
+  tracking: trackingKeys,
   dispatch: dispatchKeys,
 } as const;
 

@@ -9,9 +9,18 @@ import type {
   WarehouseCapabilities,
 } from "@/phase2-handoff/interfaces";
 
+import type {
+  CustomerStubCapabilities,
+  DispatchSettingsCapabilities,
+  MorningAssignmentCapabilities,
+  TechnicianCapabilities,
+  TicketCapabilities,
+  TrackingCapabilities,
+} from "@/phase3-proposal/contracts";
+
 /**
- * Approved Phase 2 (A2) action-level UI permission matrix.
- * Mirrors `docs/contracts/phase-2-handoff.md`; backend guards remain authoritative.
+ * Approved Phase 2 (A2) and Phase 3 (M3a/M3b/M3c) action-level UI permission matrix.
+ * Mirrors backend `@Roles(...)` guards; backend guards remain authoritative.
  */
 export const PERMISSIONS = {
   "dashboard.view": ["ADMIN"],
@@ -58,6 +67,34 @@ export const PERMISSIONS = {
   "ips.archive": ["ADMIN"],
   "ips.history": ["ADMIN"],
   "ips.import": ["ADMIN"],
+
+  "tickets.read": ["ADMIN", "CS", "TECHNICIAN"],
+  "tickets.create": ["ADMIN", "CS"],
+  "tickets.assign": ["ADMIN", "CS"],
+  "tickets.start": ["ADMIN", "TECHNICIAN"],
+  "tickets.complete": ["ADMIN", "TECHNICIAN"],
+  "tickets.cancel": ["ADMIN", "CS"],
+  "tickets.photos.upload": ["ADMIN", "TECHNICIAN"],
+  "tickets.rate": ["ADMIN", "CS"],
+
+  "customers.read": ["ADMIN", "CS"],
+  "customers.create": ["ADMIN", "CS"],
+  "customers.edit": ["ADMIN", "CS"],
+  "customers.status": ["ADMIN", "CS"],
+
+  "tracking.view": ["ADMIN", "CS"],
+  "tracking.route.view": ["ADMIN", "CS"],
+
+  "technicians.read": ["ADMIN", "CS"],
+
+  "assignments.review": ["ADMIN", "CS"],
+  "assignments.run": ["ADMIN", "CS"],
+  "assignments.confirm": ["ADMIN", "CS"],
+  "assignments.override": ["ADMIN", "CS"],
+  "assignments.reject": ["ADMIN", "CS"],
+  "assignments.redistribute": ["ADMIN", "CS"],
+  "dispatch.settings.read": ["ADMIN"],
+  "dispatch.settings.edit": ["ADMIN"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -152,6 +189,65 @@ export function getIpCapabilities(role?: Role | null): IpCapabilities {
   };
 }
 
+export function getTicketCapabilities(role?: Role | null): TicketCapabilities {
+  return {
+    read: hasPermission(role, "tickets.read"),
+    create: hasPermission(role, "tickets.create"),
+    assign: hasPermission(role, "tickets.assign"),
+    start: hasPermission(role, "tickets.start"),
+    complete: hasPermission(role, "tickets.complete"),
+    cancel: hasPermission(role, "tickets.cancel"),
+    uploadPhoto: hasPermission(role, "tickets.photos.upload"),
+    rate: hasPermission(role, "tickets.rate"),
+  };
+}
+
+export function getCustomerCapabilities(role?: Role | null): CustomerStubCapabilities {
+  return {
+    read: hasPermission(role, "customers.read"),
+    create: hasPermission(role, "customers.create"),
+    edit: hasPermission(role, "customers.edit"),
+    changeStatus: hasPermission(role, "customers.status"),
+  };
+}
+
+export function getTrackingCapabilities(role?: Role | null): TrackingCapabilities {
+  return {
+    view: hasPermission(role, "tracking.view"),
+    viewActiveTicket: hasPermission(role, "tickets.read"),
+    viewTicketRoute: hasPermission(role, "tracking.route.view"),
+  };
+}
+
+export function getTechnicianCapabilities(role?: Role | null): TechnicianCapabilities {
+  return {
+    read: hasPermission(role, "technicians.read"),
+    assignTicket: hasPermission(role, "tickets.assign"),
+    redistribute: hasPermission(role, "assignments.redistribute"),
+  };
+}
+
+export function getMorningAssignmentCapabilities(
+  role?: Role | null
+): MorningAssignmentCapabilities {
+  return {
+    view: hasPermission(role, "assignments.review"),
+    runBatch: hasPermission(role, "assignments.run"),
+    confirmBatch: hasPermission(role, "assignments.confirm"),
+    overrideSuggestion: hasPermission(role, "assignments.override"),
+    rejectSuggestion: hasPermission(role, "assignments.reject"),
+  };
+}
+
+export function getDispatchSettingsCapabilities(
+  role?: Role | null
+): DispatchSettingsCapabilities {
+  return {
+    view: hasPermission(role, "dispatch.settings.read"),
+    edit: hasPermission(role, "dispatch.settings.edit"),
+  };
+}
+
 export function getModuleCapabilities(role?: Role | null) {
   return {
     employees: getEmployeeCapabilities(role),
@@ -161,5 +257,11 @@ export function getModuleCapabilities(role?: Role | null) {
     inventory: getInventoryCapabilities(role),
     routers: getRouterCapabilities(role),
     ips: getIpCapabilities(role),
+    tickets: getTicketCapabilities(role),
+    customers: getCustomerCapabilities(role),
+    tracking: getTrackingCapabilities(role),
+    technicians: getTechnicianCapabilities(role),
+    morningAssignment: getMorningAssignmentCapabilities(role),
+    dispatchSettings: getDispatchSettingsCapabilities(role),
   };
 }

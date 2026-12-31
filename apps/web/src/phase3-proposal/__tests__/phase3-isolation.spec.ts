@@ -16,29 +16,30 @@ import * as phase3Contracts from "../contracts";
 import * as phase3Fixtures from "../fixtures";
 
 describe("Phase 3 Isolation & Proposed Permissions Matrix", () => {
-  it("keeps production NAV_SECTIONS free of incomplete Phase 3 routes", () => {
+  it("exposes promoted Phase 3 production routes in NAV_SECTIONS and omits preview routes", () => {
     const allHrefs = NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
 
-    expect(allHrefs).not.toContain("/tickets");
+    expect(allHrefs).toContain("/tickets");
+    expect(allHrefs).toContain("/customers");
+    expect(allHrefs).toContain("/technicians");
+    expect(allHrefs).toContain("/morning-assignment");
+    expect(allHrefs).toContain("/live-map");
+
     expect(allHrefs).not.toContain("/tickets-preview");
-    expect(allHrefs).not.toContain("/customers");
     expect(allHrefs).not.toContain("/customers-preview");
-    expect(allHrefs).not.toContain("/technicians");
     expect(allHrefs).not.toContain("/technicians-preview");
-    expect(allHrefs).not.toContain("/morning-assignment");
     expect(allHrefs).not.toContain("/morning-assignment-preview");
-    expect(allHrefs).not.toContain("/live-map");
-    expect(allHrefs).not.toContain("/tracking");
     expect(allHrefs).not.toContain("/tracking-preview");
   });
 
-  it("keeps production PERMISSIONS free of unapproved Phase 3 keys", () => {
+  it("promotes Phase 3 permission keys into production PERMISSIONS", () => {
     const keys = Object.keys(PERMISSIONS);
-    expect(keys.some((k) => k.startsWith("tickets."))).toBe(false);
-    expect(keys.some((k) => k.startsWith("customers."))).toBe(false);
-    expect(keys.some((k) => k.startsWith("technicians."))).toBe(false);
-    expect(keys.some((k) => k.startsWith("assignments."))).toBe(false);
-    expect(keys.some((k) => k.startsWith("tracking."))).toBe(false);
+    expect(keys.some((k) => k.startsWith("tickets."))).toBe(true);
+    expect(keys.some((k) => k.startsWith("customers."))).toBe(true);
+    expect(keys.some((k) => k.startsWith("technicians."))).toBe(true);
+    expect(keys.some((k) => k.startsWith("assignments."))).toBe(true);
+    expect(keys.some((k) => k.startsWith("tracking."))).toBe(true);
+    expect(keys.some((k) => k.startsWith("dispatch.settings."))).toBe(true);
   });
 
   it("derives preliminary ticket capabilities aligned with M3a §9 RBAC", () => {

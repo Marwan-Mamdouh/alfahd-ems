@@ -1,12 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { TrackingPreviewWorkspace } from "@/components/tracking";
-import { RoleGuard } from "@/core/auth/guards";
-
-export default function TrackingPreviewPage() {
-  return (
-    <RoleGuard permission="dashboard.view">
-      <TrackingPreviewWorkspace />
-    </RoleGuard>
-  );
+export default function TrackingPreviewRedirectPage() {
+  redirect("/live-map");
 }

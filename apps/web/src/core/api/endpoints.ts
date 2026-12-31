@@ -122,6 +122,32 @@ export const ENDPOINTS = {
     system: "/settings/system",
   },
 
+  customers: {
+    list: "/customers",
+    create: "/customers",
+    byId: (id: string) => `/customers/${id}`,
+    update: (id: string) => `/customers/${id}`,
+  },
+
+  tickets: {
+    list: "/tickets",
+    create: "/tickets",
+    byId: (id: string) => `/tickets/${id}`,
+    assign: (id: string) => `/tickets/${id}/assign`,
+    unassign: (id: string) => `/tickets/${id}/unassign`,
+    start: (id: string) => `/tickets/${id}/start`,
+    allocateIp: (id: string) => `/tickets/${id}/allocate-ip`,
+    photos: (id: string) => `/tickets/${id}/photos`,
+    complete: (id: string) => `/tickets/${id}/complete`,
+    cancel: (id: string) => `/tickets/${id}/cancel`,
+    rating: (id: string) => `/tickets/${id}/rating`,
+  },
+
+  tracking: {
+    live: "/tracking/live",
+    ticketRoute: (ticketId: string) => `/tracking/tickets/${ticketId}/route`,
+  },
+
   dispatch: {
     morningBatchSettings: "/dispatch/settings/morning-batch",
     runMorningBatch: "/dispatch/batches/morning/run",

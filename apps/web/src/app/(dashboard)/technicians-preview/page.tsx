@@ -1,12 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { TechniciansPreviewWorkspace } from "@/components/technicians";
-import { RoleGuard } from "@/core/auth/guards";
-
-export default function TechniciansPreviewPage() {
-  return (
-    <RoleGuard permission="dashboard.view">
-      <TechniciansPreviewWorkspace />
-    </RoleGuard>
-  );
+export default function TechniciansPreviewRedirectPage() {
+  redirect("/technicians");
 }
