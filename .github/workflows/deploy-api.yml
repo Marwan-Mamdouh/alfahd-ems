@@ -30,4 +30,4 @@ jobs:
       - name: Run API tests
         run: pnpm --filter @alfahd/api test
 
-      # TODO: add deployment step here (deployment configuration explicitly deferred, no Railway yet)
+      # TODO: add GHCR image build/push + Hostinger VPS SSH deploy step here (Deploy Gate; see docs/adr/0003-self-hosted-vps-deployment.md)

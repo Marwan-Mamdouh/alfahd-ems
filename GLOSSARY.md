@@ -54,6 +54,10 @@ _Avoid_: Approval request for this automatic operation, installation IP allocati
 The external subscriber who receives service at a physical location; not a **CS** employee.
 _Avoid_: CS as a synonym for the subscriber.
 
+**Customer deactivation**:
+Ending a **Customer**'s service: allowed only once none of their tickets are still open. Their **RESERVED IP** goes back to being a **FREE IP**, and an installed router stays in that **Customer**'s **Custody** until the warehouse gets it back.
+_Avoid_: Deleting a customer, hardware return (deactivation does not move a router).
+
 **CS**:
 The internal Customer Service employee who creates, reviews, assigns and cancels tickets.
 _Avoid_: Customer as a synonym for the employee.

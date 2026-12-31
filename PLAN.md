@@ -22,7 +22,7 @@ Implementation ground truth for spec-kit. Every phase states what it must produc
 | Storage / Email / Push | Cloudflare R2 · SendGrid · FCM                                                                                                                     | —                                                                                                                                                                                         |
 | Mobile                 | React Native + Expo (EAS Starter), Android only                                                                                                    | iOS is a separately priced future phase.                                                                                                                                                  |
 | Maps                   | Leaflet.js + OpenStreetMap                                                                                                                         | No Google Maps.                                                                                                                                                                           |
-| Infra                  | **Docker Compose locally** (postgres:16, redis:7-alpine). Railway deploy is deferred to the deploy gate before M4a                                 | Nothing before the gate may require Railway to work.                                                                                                                                      |
+| Infra                  | **Docker Compose locally** (postgres:16, redis:7-alpine). Production & staging run on a client-owned **Hostinger VPS** with Caddy edge (`docs/adr/0003-self-hosted-vps-deployment.md`), deferred to the Deploy Gate (parallel WS-P track; latest allowed slip before M5a) | Nothing before the gate may require the VPS to work.                                                                                                                                      |
 | Monorepo               | pnpm workspaces, no Turborepo/Nx; shared code in `packages/types` (`@alfahd/types`)                                                                | `@alfahd/types` stays runtime-light: no Nest, Drizzle or Node-only imports, so Metro can consume it.                                                                                      |
 
 ```ts
@@ -298,13 +298,13 @@ _Lanes (Marwan, WS-D, Waves 4–5):_ Schemas and check-in gate freeze in Wave 4;
 
 ---
 
-### Deploy gate (before M4a)
+### Deploy gate (parallel WS-P track; latest allowed slip before M5a)
 
 Owner: Marwan (WS-P).
 
-_Lanes (WS-P):_ Starting to stand up staging during Wave 3 so it is warm by this slot. It only gates work that needs a reachable API (WS-E/M4b acceptance, WS-F on-device flows); nothing else may block on it. The "latest allowed slip" below is unchanged.
+_Lanes (WS-P):_ Runs as a parallel WS-P track alongside M4a/M4b backend work so local M4a/M4b PRs are not blocked. It only gates work that needs a reachable API (WS-E/M4b acceptance, WS-F on-device flows). The "latest allowed slip" below is unchanged.
 
-Stand up Railway staging (API with in-process BullMQ workers, Postgres, Redis — single container per `docs/adr/0002-single-node-runtime-for-low-scale.md`) with real R2, SendGrid and FCM credentials; run migrations there; re-run M1–M3 acceptance checks against it. This is a deliverable, not a footnote: SRS §8 defines acceptance as passing QA **on staging**. Latest allowed slip: before M5a starts (mobile testing needs a reachable API).
+Stand up client-owned **Hostinger VPS** staging (`edge` Caddy + isolated `staging` Compose stack with API + in-process BullMQ workers, Next.js web, Postgres 16, Redis 7 per `docs/adr/0002-single-node-runtime-for-low-scale.md` and `docs/adr/0003-self-hosted-vps-deployment.md`), Caddy basic auth on `staging.ems.<client-domain>`, GHCR image build/push + SSH CI deploy, real Cloudinary, SMTP and FCM credentials, and off-server Cloudflare R2 `pg_dump` backup verification; run migrations there; re-run M1–M3 acceptance checks against it. This is a deliverable, not a footnote: SRS §8 defines acceptance as passing QA **on staging**. Latest allowed slip: before M5a starts (mobile testing needs a reachable API).
 
 ---
 
