@@ -157,7 +157,7 @@ describe('ipHistory schema and audit columns', () => {
   });
 });
 
-describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
+describe('Phase 3 and M4a schema and linear migrations (M3a -> M3b -> M3c -> M4a)', () => {
   const drizzleDir = path.resolve(__dirname, '../../../drizzle');
 
   it('orders Phase 3 and M4a migrations linearly after 0009_mighty_domino in _journal.json', () => {
@@ -348,14 +348,37 @@ describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
   });
 });
 
-function extractPgErrorCode(error: unknown): string | undefined {
+function extractPgError(error: unknown): { code?: string; constraint?: string } {
   let current: unknown = error;
   while (current && typeof current === 'object') {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string') return code;
-    current = (current as { cause?: unknown }).cause;
+    const candidate = current as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (typeof candidate.code === 'string') {
+      return {
+        code: candidate.code,
+        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : undefined,
+      };
+    }
+    current = candidate.cause;
   }
-  return undefined;
+  return {};
+}
+
+async function expectPgError(
+  operation: () => Promise<unknown>,
+  expectedCode: string,
+  expectedConstraint?: string,
+): Promise<void> {
+  let caught: unknown;
+  try {
+    await operation();
+  } catch (err) {
+    caught = err;
+  }
+  const pgError = extractPgError(caught);
+  expect(pgError.code).toBe(expectedCode);
+  if (expectedConstraint) {
+    expect(pgError.constraint).toBe(expectedConstraint);
+  }
 }
 
 describe('M4a customer reconciliation DB constraints (PGLite)', () => {
@@ -400,35 +423,33 @@ describe('M4a customer reconciliation DB constraints (PGLite)', () => {
   });
 
   it('enforces customers_active_requires_gps check for ACTIVE customers while allowing null GPS for SUSPENDED/INACTIVE', async () => {
-    let latNullErr: unknown;
-    try {
-      await testDb.db.insert(customers).values({
-        name: 'No Lat Active',
-        phone: '+201000000001',
-        address: 'Cairo',
-        gpsLat: null,
-        gpsLng: 31.23,
-        status: 'ACTIVE',
-      });
-    } catch (err) {
-      latNullErr = err;
-    }
-    expect(extractPgErrorCode(latNullErr)).toBe('23514');
+    await expectPgError(
+      () =>
+        testDb.db.insert(customers).values({
+          name: 'No Lat Active',
+          phone: '+201000000001',
+          address: 'Cairo',
+          gpsLat: null,
+          gpsLng: 31.23,
+          status: 'ACTIVE',
+        }),
+      '23514',
+      'customers_active_requires_gps',
+    );
 
-    let lngNullErr: unknown;
-    try {
-      await testDb.db.insert(customers).values({
-        name: 'No Lng Active',
-        phone: '+201000000002',
-        address: 'Cairo',
-        gpsLat: 30.04,
-        gpsLng: null,
-        status: 'ACTIVE',
-      });
-    } catch (err) {
-      lngNullErr = err;
-    }
-    expect(extractPgErrorCode(lngNullErr)).toBe('23514');
+    await expectPgError(
+      () =>
+        testDb.db.insert(customers).values({
+          name: 'No Lng Active',
+          phone: '+201000000002',
+          address: 'Cairo',
+          gpsLat: 30.04,
+          gpsLng: null,
+          status: 'ACTIVE',
+        }),
+      '23514',
+      'customers_active_requires_gps',
+    );
 
     const inserted = await testDb.db
       .insert(customers)
@@ -482,61 +503,57 @@ describe('M4a customer reconciliation DB constraints (PGLite)', () => {
       },
     ]);
 
-    let dupErr: unknown;
-    try {
-      await testDb.db.insert(customers).values({
-        name: 'Duplicate National ID',
-        phone: '+201000000014',
-        address: 'Giza',
-        gpsLat: 30.07,
-        gpsLng: 31.21,
-        nationalId: '29501011234567',
-      });
-    } catch (err) {
-      dupErr = err;
-    }
-    expect(extractPgErrorCode(dupErr)).toBe('23505');
+    await expectPgError(
+      () =>
+        testDb.db.insert(customers).values({
+          name: 'Duplicate National ID',
+          phone: '+201000000014',
+          address: 'Giza',
+          gpsLat: 30.07,
+          gpsLng: 31.21,
+          nationalId: '29501011234567',
+        }),
+      '23505',
+      'idx_customers_national_id_unique',
+    );
   });
 
   it('rejects non-existent customer_id inserts across tickets, ip_addresses, and router_assignments', async () => {
-    let ticketErr: unknown;
-    try {
-      await testDb.db.insert(tickets).values({
-        ticketNumber: 'TKT-FK-FAIL',
-        customerId: MISSING_CUSTOMER_ID,
-        type: 'MAINTENANCE',
-        description: 'Invalid customer FK',
-        createdByUserId: USER_ID,
-      });
-    } catch (err) {
-      ticketErr = err;
-    }
-    expect(extractPgErrorCode(ticketErr)).toBe('23503');
+    await expectPgError(
+      () =>
+        testDb.db.insert(tickets).values({
+          ticketNumber: 'TKT-FK-FAIL',
+          customerId: MISSING_CUSTOMER_ID,
+          type: 'MAINTENANCE',
+          description: 'Invalid customer FK',
+          createdByUserId: USER_ID,
+        }),
+      '23503',
+      'tickets_customer_id_customers_id_fk',
+    );
 
-    let ipErr: unknown;
-    try {
-      await testDb.db.insert(ipAddresses).values({
-        address: '196.218.50.10',
-        status: 'RESERVED',
-        customerId: MISSING_CUSTOMER_ID,
-      });
-    } catch (err) {
-      ipErr = err;
-    }
-    expect(extractPgErrorCode(ipErr)).toBe('23503');
+    await expectPgError(
+      () =>
+        testDb.db.insert(ipAddresses).values({
+          address: '196.218.50.10',
+          status: 'RESERVED',
+          customerId: MISSING_CUSTOMER_ID,
+        }),
+      '23503',
+      'ip_addresses_customer_id_customers_id_fk',
+    );
 
-    let raErr: unknown;
-    try {
-      await testDb.db.insert(routerAssignments).values({
-        routerId: ROUTER_ID,
-        holderType: 'CUSTOMER',
-        customerId: MISSING_CUSTOMER_ID,
-        assignedBy: USER_ID,
-      });
-    } catch (err) {
-      raErr = err;
-    }
-    expect(extractPgErrorCode(raErr)).toBe('23503');
+    await expectPgError(
+      () =>
+        testDb.db.insert(routerAssignments).values({
+          routerId: ROUTER_ID,
+          holderType: 'CUSTOMER',
+          customerId: MISSING_CUSTOMER_ID,
+          assignedBy: USER_ID,
+        }),
+      '23503',
+      'router_assignments_customer_id_customers_id_fk',
+    );
   });
 
   it('blocks deleting a customer referenced by tickets, ip_addresses, or router_assignments (ON DELETE RESTRICT)', async () => {
@@ -568,12 +585,9 @@ describe('M4a customer reconciliation DB constraints (PGLite)', () => {
       assignedBy: USER_ID,
     });
 
-    let deleteErr: unknown;
-    try {
-      await testDb.db.delete(customers).where(eq(customers.id, CUSTOMER_ID));
-    } catch (err) {
-      deleteErr = err;
-    }
-    expect(extractPgErrorCode(deleteErr)).toBe('23001');
+    await expectPgError(
+      () => testDb.db.delete(customers).where(eq(customers.id, CUSTOMER_ID)),
+      '23001',
+    );
   });
 });
