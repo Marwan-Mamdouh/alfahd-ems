@@ -10,6 +10,7 @@ import type { ColumnDef } from "@/components/shared/data-table/types";
 import { Button } from "@/components/ui/button";
 import { departmentLabel } from "@/core/auth/employee-labels";
 import { roleLabel } from "@/core/auth/role-labels";
+import { sanitizePhotoUrl } from "@/lib/safe-photo-url";
 import { EmployeeStatusBadge } from "./employee-status-badge";
 import type {
   EmployeeCapabilities,
@@ -48,7 +49,8 @@ export function EmployeeAvatar({
   size?: "sm" | "lg" | "xl";
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(photoUrl && failedUrl !== photoUrl);
+  const safePhotoUrl = sanitizePhotoUrl(photoUrl);
+  const showImage = Boolean(safePhotoUrl && failedUrl !== safePhotoUrl);
   const sizeClass =
     size === "xl" ? "h-24 w-24" : size === "lg" ? "h-16 w-16" : "h-9 w-9";
   const iconClass =
@@ -61,9 +63,9 @@ export function EmployeeAvatar({
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={photoUrl!}
+          src={safePhotoUrl!}
           alt={name}
-          onError={() => setFailedUrl(photoUrl ?? null)}
+          onError={() => setFailedUrl(safePhotoUrl)}
           className="h-full w-full object-cover"
         />
       ) : (

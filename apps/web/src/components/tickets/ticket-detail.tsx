@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { sanitizePhotoUrl } from "@/lib/safe-photo-url";
 import type {
   AssignmentSuggestionItem,
   MorningAssignmentCapabilities,
@@ -60,22 +61,6 @@ const ACTION_ERROR_LABELS: Record<keyof TicketActionsState, string> = {
   uploadPhoto: "رفع صورة الإثبات",
   rate: "تقييم العميل",
 };
-
-const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;|,)/i;
-
-export function isSafePhotoUrl(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed) return false;
-  if (SAFE_IMAGE_DATA_URL.test(trimmed)) return true;
-  if (trimmed.startsWith("blob:")) return true;
-  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
 
 export interface TicketDetailProps {
   data: Remote<TicketDetailModel>;
@@ -628,7 +613,7 @@ function TicketDetailContent({
                 data-testid="ticket-photos-gallery"
               >
                 {ticket.photos.map((photo, index) => {
-                  const safeUrl = isSafePhotoUrl(photo.photoUrl);
+                  const safeUrl = sanitizePhotoUrl(photo.photoUrl, { allowDataImage: true });
                   const altText = `صورة إثبات التذكرة ${ticket.ticketNumber} (${index + 1})`;
                   return (
                     <div
@@ -648,7 +633,7 @@ function TicketDetailContent({
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src={photo.photoUrl}
+                            src={safeUrl}
                             alt={altText}
                             className="h-40 w-full object-cover transition-transform duration-150 hover:scale-[1.02]"
                           />
@@ -720,19 +705,24 @@ function TicketDetailContent({
                   </DialogHeader>
 
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
-                    {isSafePhotoUrl(selectedPhoto.photoUrl) ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={selectedPhoto.photoUrl}
-                        alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
-                        className="max-h-[70vh] w-full object-contain"
-                        data-testid="ticket-photo-lightbox-image"
-                      />
-                    ) : (
-                      <p className="p-8 text-center text-sm text-muted-foreground">
-                        رابط الصورة غير صالح للمعاينة.
-                      </p>
-                    )}
+                    {(() => {
+                      const safeSelectedUrl = sanitizePhotoUrl(selectedPhoto.photoUrl, {
+                        allowDataImage: true,
+                      });
+                      return safeSelectedUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={safeSelectedUrl}
+                          alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
+                          className="max-h-[70vh] w-full object-contain"
+                          data-testid="ticket-photo-lightbox-image"
+                        />
+                      ) : (
+                        <p className="p-8 text-center text-sm text-muted-foreground">
+                          رابط الصورة غير صالح للمعاينة.
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   {(selectedPhoto.mimeType || selectedPhoto.sizeBytes !== null) && (

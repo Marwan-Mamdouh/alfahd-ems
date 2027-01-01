@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Camera, Loader2, Upload, User, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { sanitizePhotoUrl } from "@/lib/safe-photo-url";
 import { ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES } from "./employee-adapters";
 import { useDialogA11y, usePhotoSelection } from "./employee-form-helpers";
 import type { ActionState, EmployeeRow } from "./types";
@@ -57,8 +58,12 @@ function EmployeePhotoDialogContent({
     dialogRef,
   });
 
+  const safePreviewUrl = sanitizePhotoUrl(previewUrl);
+  const safeEmployeePhotoUrl = sanitizePhotoUrl(employee.photoUrl);
   const activePhotoUrl =
-    employee.photoUrl && failedPhotoUrl !== employee.photoUrl ? employee.photoUrl : null;
+    safeEmployeePhotoUrl && failedPhotoUrl !== safeEmployeePhotoUrl
+      ? safeEmployeePhotoUrl
+      : null;
   const displayedError =
     photoSelectionError ?? submitError ?? errorMessage ?? action?.conflict ?? action?.error;
 
@@ -124,10 +129,10 @@ function EmployeePhotoDialogContent({
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-input bg-muted/20 p-6">
             <div className="relative flex h-32 w-32 items-center justify-center overflow-hidden rounded-full border-2 border-slate-300 bg-muted shadow-inner dark:border-slate-700">
-              {previewUrl ? (
+              {safePreviewUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={previewUrl}
+                  src={safePreviewUrl}
                   alt="معاينة الصورة الجديدة"
                   className="h-full w-full object-cover"
                 />
@@ -136,7 +141,7 @@ function EmployeePhotoDialogContent({
                 <img
                   src={activePhotoUrl}
                   alt={employee.name}
-                  onError={() => setFailedPhotoUrl(employee.photoUrl ?? null)}
+                  onError={() => setFailedPhotoUrl(safeEmployeePhotoUrl)}
                   className="h-full w-full object-cover"
                 />
               ) : (
