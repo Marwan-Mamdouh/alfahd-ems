@@ -149,12 +149,10 @@ function CustomerFormBody(props: CustomerFormProps) {
     const gpsLat = latText.trim() !== "" ? Number(latText.trim()) : null;
     const gpsLng = lngText.trim() !== "" ? Number(lngText.trim()) : null;
 
-    const basePayload: CreateCustomerDto = {
+    const basePayload = {
       name: name.trim(),
       phone: phone.trim(),
       address: address.trim(),
-      gpsLat,
-      gpsLng,
     };
 
     try {
@@ -162,10 +160,16 @@ function CustomerFormBody(props: CustomerFormProps) {
       setLocalPending(true);
       setLocalError(null);
       if (props.mode === "create") {
-        await props.onSubmit(basePayload);
+        await props.onSubmit({
+          ...basePayload,
+          ...(gpsLat !== null ? { gpsLat } : {}),
+          ...(gpsLng !== null ? { gpsLng } : {}),
+        });
       } else {
         await props.onSubmit({
           ...basePayload,
+          gpsLat,
+          gpsLng,
           status,
         });
       }

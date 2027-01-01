@@ -74,6 +74,8 @@ export function CustomersPreviewWorkspace() {
         name: values.name,
         phone: values.phone,
         address: values.address,
+        nationalId: values.nationalId ?? null,
+        subscriptionPlan: values.subscriptionPlan ?? null,
         gpsLat: values.gpsLat ?? null,
         gpsLng: values.gpsLng ?? null,
         // Simulated server default for isolated preview (POST /customers omits `status`).

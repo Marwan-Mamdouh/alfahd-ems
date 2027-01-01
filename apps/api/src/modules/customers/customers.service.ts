@@ -11,6 +11,8 @@ function toCustomerDto(row: Customer): CustomerDto {
     name: row.name,
     phone: row.phone,
     address: row.address,
+    nationalId: null,
+    subscriptionPlan: null,
     gpsLat: row.gpsLat,
     gpsLng: row.gpsLng,
     status: row.status,

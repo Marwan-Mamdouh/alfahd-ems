@@ -33,24 +33,22 @@ export class CreateCustomerDto implements SharedCreateCustomerDto {
     example: 30.0444,
     minimum: -90,
     maximum: 90,
-    nullable: true,
   })
   @IsOptional()
   @IsNumber()
   @Min(-90)
   @Max(90)
-  gpsLat?: number | null;
+  gpsLat?: number;
 
   @ApiPropertyOptional({
     type: Number,
     example: 31.2357,
     minimum: -180,
     maximum: 180,
-    nullable: true,
   })
   @IsOptional()
   @IsNumber()
   @Min(-180)
   @Max(180)
-  gpsLng?: number | null;
+  gpsLng?: number;
 }
