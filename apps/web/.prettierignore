@@ -6,8 +6,7 @@ coverage/
 node_modules/
 playwright-report/
 test-results/
-playwright/
+playwright/.auth/
 next-env.d.ts
-AGENTS.md
 *.tsbuildinfo
 *.log

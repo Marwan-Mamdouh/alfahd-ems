@@ -25,7 +25,7 @@ pnpm monorepo (ESM, Node >=24). Active packages:
 - `pnpm dev:web` — Next.js dev server (`fahd-dashboard`). Its script pins `--port 3001`, so it cannot collide with the API. Do **not** drop that flag: Next.js also defaults to 3000, and if the dashboard takes 3000 the API cannot start and `API_URL` points the rewrite back at the dashboard itself, so every login fails with a generic connection error.
 - `pnpm infra:up` / `pnpm infra:down` — start/stop local services (`docker compose up -d` / `down`)
 - `pnpm api:build` — SWC build; `pnpm types:build` — build shared types; `pnpm build` — recursive build
-- `pnpm typecheck` — `tsc --noEmit` via `pnpm -r typecheck` (both api and web define it)
+- `pnpm typecheck` — `tsc --noEmit` via `pnpm -r typecheck` (types, api, and web all define it)
 - `pnpm lint` / `pnpm test` — must stay as `pnpm -r` delegation. Do NOT replace with direct `eslint`/`vitest` calls: no ESLint config or vitest binary exists at root (they live in the workspace packages only). This broke PR #18.
 - Focused checks:
   - `pnpm --filter @alfahd/api typecheck` — type-check only the api package
