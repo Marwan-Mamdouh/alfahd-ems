@@ -108,8 +108,14 @@ export class TicketResponseDto implements TicketDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   assignedRouterId!: string | null;
 
+  @ApiProperty({ type: String, nullable: true, readOnly: true, example: 'SN-RT-001' })
+  assignedRouterSerial!: string | null;
+
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   assignedIpId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, readOnly: true, example: '10.99.0.10' })
+  assignedIpAddress!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   assignedAt!: string | null;

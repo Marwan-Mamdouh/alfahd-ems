@@ -9,11 +9,12 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, count, desc, eq, ilike, isNull, or, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js';
 import * as schema from '../../database/schema/index.js';
 import {
   ALLOWED_ROUTER_TRANSITIONS,
+  Role,
   type RouterPhysicalCondition,
   type RouterDto,
   type RouterAssignmentDto,
@@ -21,6 +22,7 @@ import {
   type RouterStatusHistoryDto,
   type RouterReportQueryDto,
 } from '@alfahd/types';
+import type { JwtUser } from '../../auth/strategies/jwt.strategy.js';
 import { InventoryService } from '../inventory/inventory.service.js';
 import { applyStockDeltaLocked } from '../inventory/stock-delta.js';
 import { CustomersService } from '../customers/customers.service.js';
@@ -435,12 +437,33 @@ export class RoutersService {
     return this.mapJoinedRowToDto(row);
   }
 
-  async findAll(query: RouterQueryDto): Promise<{ items: RouterDto[]; total: number }> {
+  async findAll(
+    query: RouterQueryDto,
+    currentUser?: JwtUser,
+  ): Promise<{ items: RouterDto[]; total: number }> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const offset = (page - 1) * limit;
 
     const conditions: (SQL | undefined)[] = [];
+
+    if (currentUser?.role === Role.TECHNICIAN) {
+      conditions.push(
+        exists(
+          this.db
+            .select({ id: sql`1` })
+            .from(schema.routerAssignments)
+            .where(
+              and(
+                eq(schema.routerAssignments.routerId, schema.routers.id),
+                isNull(schema.routerAssignments.releasedAt),
+                eq(schema.routerAssignments.holderType, 'TECHNICIAN'),
+                eq(schema.routerAssignments.technicianId, currentUser.userId),
+              ),
+            ),
+        ),
+      );
+    }
 
     if (query.status) {
       conditions.push(eq(schema.routers.status, query.status));

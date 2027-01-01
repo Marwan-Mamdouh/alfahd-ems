@@ -62,10 +62,17 @@ export class RoutersController {
 
   @Get()
   @Roles(Role.ADMIN, Role.WAREHOUSE_STAFF, Role.CS, Role.TECHNICIAN)
-  @ApiOperation({ summary: 'List and search router hardware assets' })
+  @ApiOperation({
+    summary: 'List and search router hardware assets',
+    description:
+      'For TECHNICIAN callers, results are automatically scoped to router assets currently in the caller own custody (released_at IS NULL, holder_type = TECHNICIAN, technician_id = currentUser.userId). ADMIN, WAREHOUSE_STAFF, and CS see all matching assets.',
+  })
   @ApiOkResponse({ description: 'Paginated list of router assets' })
-  findAll(@Query() query: RouterQueryDto): Promise<{ items: RouterDto[]; total: number }> {
-    return this.routersService.findAll(query);
+  findAll(
+    @Query() query: RouterQueryDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<{ items: RouterDto[]; total: number }> {
+    return this.routersService.findAll(query, user);
   }
 
   @Post(routes.routers.export)

@@ -31,6 +31,11 @@ import { ClockService, getLocalWorkDate, isAfterCutoff } from '../common/service
 import type { OverrideAttendanceRequestDto } from './dto/override-attendance.dto.js';
 import type { AttendanceQueryRequestDto } from './dto/attendance-query.dto.js';
 import type { AttendanceListRequestDto } from './dto/attendance-list.dto.js';
+import type {
+  AttendanceMeRecordResponseDto,
+  AttendanceMeRequestDto,
+  AttendanceMeResponseDto,
+} from './dto/attendance-me.dto.js';
 import { reportRetentionOptions } from '../jobs/report-retention.js';
 import { parseValidDate } from '../common/utils/date.utils.js';
 
@@ -127,6 +132,95 @@ export class AttendanceService {
                 ? counts.late
                 : counts.total,
           totals: counts,
+        };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
+
+  private toMeRecordDto(record: AttendanceRecord): AttendanceMeRecordResponseDto {
+    return {
+      id: record.id,
+      workDate: record.workDate,
+      checkInAt: record.checkInAt.toISOString(),
+      checkOutAt: record.checkOutAt?.toISOString() ?? null,
+      checkInDistanceM: record.checkInDistanceM,
+      hoursWorked: calculateHoursWorked(record.checkInAt, record.checkOutAt),
+      status: record.status as AttendanceStatus,
+      overrideReason: record.overrideReason,
+      overriddenBy: record.overriddenBy,
+      overriddenAt: record.overriddenAt?.toISOString() ?? null,
+    };
+  }
+
+  async getMe(userId: string, query: AttendanceMeRequestDto): Promise<AttendanceMeResponseDto> {
+    const todayWorkDate = getLocalWorkDate(this.clockService.now(), this.getTimezone());
+
+    return this.db.transaction(
+      async (tx) => {
+        const [userRow] = await tx
+          .select({
+            id: users.id,
+            warehouseId: warehouses.id,
+            warehouseName: warehouses.name,
+            warehouseGpsLat: warehouses.gpsLat,
+            warehouseGpsLng: warehouses.gpsLng,
+          })
+          .from(users)
+          .leftJoin(warehouses, eq(users.assignedWarehouseId, warehouses.id))
+          .where(eq(users.id, userId))
+          .limit(1);
+
+        if (!userRow) {
+          throw new NotFoundException('User not found');
+        }
+
+        const assignedWarehouse =
+          userRow.warehouseId &&
+          userRow.warehouseName &&
+          userRow.warehouseGpsLat != null &&
+          userRow.warehouseGpsLng != null
+            ? {
+                id: userRow.warehouseId,
+                name: userRow.warehouseName,
+                gpsLat: userRow.warehouseGpsLat,
+                gpsLng: userRow.warehouseGpsLng,
+              }
+            : null;
+
+        const [todayRow] = await tx
+          .select()
+          .from(attendanceRecords)
+          .where(
+            and(
+              eq(attendanceRecords.userId, userId),
+              eq(attendanceRecords.workDate, todayWorkDate),
+            ),
+          )
+          .limit(1);
+
+        const [counts] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(attendanceRecords)
+          .where(eq(attendanceRecords.userId, userId));
+
+        const historyRows = await tx
+          .select()
+          .from(attendanceRecords)
+          .where(eq(attendanceRecords.userId, userId))
+          .orderBy(desc(attendanceRecords.workDate), desc(attendanceRecords.checkInAt))
+          .limit(query.pageSize)
+          .offset((query.page - 1) * query.pageSize);
+
+        return {
+          today: todayRow ? this.toMeRecordDto(todayRow) : null,
+          assignedWarehouse,
+          history: {
+            items: historyRows.map((record) => this.toMeRecordDto(record)),
+            total: counts.total,
+            page: query.page,
+            pageSize: query.pageSize,
+          },
         };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },

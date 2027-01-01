@@ -122,13 +122,13 @@ describe('RoutersController', () => {
   });
 
   describe('findAll', () => {
-    it('should call routersService.findAll with query', async () => {
+    it('should call routersService.findAll with query and current user', async () => {
       const query: RouterQueryDto = { page: 1, limit: 10, status: 'AVAILABLE' };
       mockRoutersService.findAll.mockResolvedValue({ items: [mockRouter], total: 1 });
 
-      const result = await controller.findAll(query);
+      const result = await controller.findAll(query, mockUser);
 
-      expect(mockRoutersService.findAll).toHaveBeenCalledWith(query);
+      expect(mockRoutersService.findAll).toHaveBeenCalledWith(query, mockUser);
       expect(result.items).toHaveLength(1);
       expect(result.total).toBe(1);
     });

@@ -253,6 +253,33 @@
         ],
         "type": "object"
       },
+      "AttendanceAssignedWarehouseResponseDto": {
+        "properties": {
+          "gpsLat": {
+            "example": 30.0444,
+            "type": "number"
+          },
+          "gpsLng": {
+            "example": 31.2357,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "example": "Cairo Central Warehouse",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "gpsLat",
+          "gpsLng"
+        ],
+        "type": "object"
+      },
       "AttendanceListItemResponseDto": {
         "properties": {
           "checkInAt": {
@@ -369,6 +396,126 @@
           "pageSize",
           "filteredTotal",
           "totals"
+        ],
+        "type": "object"
+      },
+      "AttendanceMeHistoryResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceMeRecordResponseDto"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "AttendanceMeRecordResponseDto": {
+        "properties": {
+          "checkInAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkInDistanceM": {
+            "example": 12.5,
+            "type": "number"
+          },
+          "checkOutAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "hoursWorked": {
+            "nullable": true,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "overriddenAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "overriddenBy": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "overrideReason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ON_TIME",
+              "LATE"
+            ],
+            "type": "string"
+          },
+          "workDate": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workDate",
+          "checkInAt",
+          "checkOutAt",
+          "checkInDistanceM",
+          "hoursWorked",
+          "status",
+          "overrideReason",
+          "overriddenBy",
+          "overriddenAt"
+        ],
+        "type": "object"
+      },
+      "AttendanceMeResponseDto": {
+        "properties": {
+          "assignedWarehouse": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceAssignedWarehouseResponseDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "history": {
+            "$ref": "#/components/schemas/AttendanceMeHistoryResponseDto"
+          },
+          "today": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceMeRecordResponseDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "today",
+          "assignedWarehouse",
+          "history"
         ],
         "type": "object"
       },
@@ -1415,6 +1562,12 @@
             "nullable": true,
             "type": "string"
           },
+          "assignedIpAddress": {
+            "example": "10.99.0.10",
+            "nullable": true,
+            "readOnly": true,
+            "type": "string"
+          },
           "assignedIpId": {
             "format": "uuid",
             "nullable": true,
@@ -1423,6 +1576,12 @@
           "assignedRouterId": {
             "format": "uuid",
             "nullable": true,
+            "type": "string"
+          },
+          "assignedRouterSerial": {
+            "example": "SN-RT-001",
+            "nullable": true,
+            "readOnly": true,
             "type": "string"
           },
           "assignedTechnicianId": {
@@ -1560,7 +1719,9 @@
           "description",
           "assignedTechnicianId",
           "assignedRouterId",
+          "assignedRouterSerial",
           "assignedIpId",
+          "assignedIpAddress",
           "assignedAt",
           "startedAt",
           "completedAt",
@@ -2109,6 +2270,74 @@
             "description": ""
           }
         },
+        "tags": [
+          "Attendance"
+        ]
+      }
+    },
+    "/attendance/me": {
+      "get": {
+        "description": "Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates or null, and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.",
+        "operationId": "AttendanceController_getMe",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AttendanceMeResponseDto"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "description": "Invalid pagination parameters"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "TECHNICIAN role required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get authenticated technician attendance status, assigned warehouse, and history",
         "tags": [
           "Attendance"
         ]
@@ -4315,6 +4544,7 @@
     },
     "/routers": {
       "get": {
+        "description": "For TECHNICIAN callers, results are automatically scoped to router assets currently in the caller own custody (released_at IS NULL, holder_type = TECHNICIAN, technician_id = currentUser.userId). ADMIN, WAREHOUSE_STAFF, and CS see all matching assets.",
         "operationId": "RoutersController_findAll",
         "parameters": [
           {

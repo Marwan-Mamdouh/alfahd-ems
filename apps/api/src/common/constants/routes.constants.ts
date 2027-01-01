@@ -27,6 +27,7 @@ export const routes = {
   },
   attendance: {
     root: 'attendance',
+    me: 'me',
     id: ':id',
     byId: (id: string) => `attendance/${id}`,
     checkIn: 'check-in',

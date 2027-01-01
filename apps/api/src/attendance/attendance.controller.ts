@@ -14,6 +14,7 @@ import {
 import type { Request } from 'express';
 import { Role, type AttendanceRecordDto } from '@alfahd/types';
 import { Roles } from '../auth/decorators/roles.decorator.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { JwtUser } from '../auth/strategies/jwt.strategy.js';
 import { AttendanceService } from './attendance.service.js';
 import { CheckInDto } from './dto/check-in.dto.js';
@@ -28,6 +29,7 @@ import {
   getSchemaPath,
 } from '@nestjs/swagger';
 import { AttendanceListRequestDto, AttendanceListResponseDto } from './dto/attendance-list.dto.js';
+import { AttendanceMeRequestDto, AttendanceMeResponseDto } from './dto/attendance-me.dto.js';
 import { routes } from '../common/constants/routes.constants.js';
 
 @Controller(routes.attendance.root)
@@ -56,6 +58,32 @@ export class AttendanceController {
   @ApiResponse({ status: 404, description: 'Employee does not exist' })
   list(@Query() query: AttendanceListRequestDto): Promise<AttendanceListResponseDto> {
     return this.attendanceService.list(query);
+  }
+
+  @Get(routes.attendance.me)
+  @Roles(Role.TECHNICIAN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Get authenticated technician attendance status, assigned warehouse, and history',
+    description:
+      'Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates or null, and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.',
+  })
+  @ApiExtraModels(AttendanceMeResponseDto)
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['data'],
+      properties: { data: { $ref: getSchemaPath(AttendanceMeResponseDto) } },
+    },
+  })
+  @ApiResponse({ status: 400, description: 'Invalid pagination parameters' })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({ status: 403, description: 'TECHNICIAN role required' })
+  getMe(
+    @Query() query: AttendanceMeRequestDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<AttendanceMeResponseDto> {
+    return this.attendanceService.getMe(user.userId, query);
   }
 
   @Post(routes.attendance.checkIn)
