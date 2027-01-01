@@ -79,6 +79,7 @@ export class AttendanceController {
   @ApiResponse({ status: 400, description: 'Invalid pagination parameters' })
   @ApiResponse({ status: 401, description: 'Authentication required' })
   @ApiResponse({ status: 403, description: 'TECHNICIAN role required' })
+  @ApiResponse({ status: 404, description: 'Authenticated user not found' })
   getMe(
     @Query() query: AttendanceMeRequestDto,
     @CurrentUser() user: JwtUser,
