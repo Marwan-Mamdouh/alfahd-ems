@@ -46,8 +46,8 @@ export function createPreviewCustomerRow(
     name: values.name,
     phone: values.phone,
     address: values.address,
-    nationalId: values.nationalId ?? null,
-    subscriptionPlan: values.subscriptionPlan ?? null,
+    nationalId: values.nationalId,
+    subscriptionPlan: values.subscriptionPlan,
     gpsLat: values.gpsLat ?? null,
     gpsLng: values.gpsLng ?? null,
     // Simulated server default for isolated preview (POST /customers omits `status`).

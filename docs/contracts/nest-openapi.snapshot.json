@@ -516,14 +516,12 @@
             "example": 30.0444,
             "maximum": 90,
             "minimum": -90,
-            "nullable": true,
             "type": "number"
           },
           "gpsLng": {
             "example": 31.2357,
             "maximum": 180,
             "minimum": -180,
-            "nullable": true,
             "type": "number"
           },
           "name": {
@@ -740,6 +738,11 @@
             "example": "Ahmed Hassan",
             "type": "string"
           },
+          "nationalId": {
+            "example": null,
+            "nullable": true,
+            "type": "string"
+          },
           "phone": {
             "example": "+201001234567",
             "type": "string"
@@ -753,6 +756,11 @@
             "example": "ACTIVE",
             "type": "string"
           },
+          "subscriptionPlan": {
+            "example": null,
+            "nullable": true,
+            "type": "string"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -763,6 +771,8 @@
           "name",
           "phone",
           "address",
+          "nationalId",
+          "subscriptionPlan",
           "gpsLat",
           "gpsLng",
           "status",
