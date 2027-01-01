@@ -5,6 +5,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
     groups:
       github-actions:
         patterns:
@@ -12,11 +15,22 @@ updates:
 
   # Maintain pnpm monorepo dependencies
   - package-ecosystem: "npm"
-    directory: "/"
+    directories:
+      - "/"
+      - "/apps/*"
+      - "/packages/*"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore"
+      include: "scope"
     groups:
+      security-updates:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
       dependencies:
+        applies-to: "version-updates"
         patterns:
           - "*"
