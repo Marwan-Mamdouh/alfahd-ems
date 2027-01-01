@@ -122,7 +122,9 @@ export interface CustomerStubRow extends CustomerDto {
 
 export type CustomerStubFilter = Pick<QueryCustomersDto, "search" | "status">;
 
-export interface CustomerStubFormValues extends CreateCustomerDto {
+export interface CustomerStubFormValues extends Omit<CreateCustomerDto, "gpsLat" | "gpsLng"> {
+  gpsLat?: number | null;
+  gpsLng?: number | null;
   status: CustomerStatus;
 }
 

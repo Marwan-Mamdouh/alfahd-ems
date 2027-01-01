@@ -786,12 +786,14 @@ export const DEVICE_PLATFORMS = ['ANDROID'] as const;
 export const DevicePlatform = toValueMap(DEVICE_PLATFORMS);
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
-// ─── Phase 3: Customer Stub DTOs (M3a) ────────────────────────────────────────
+// ─── Customer DTOs (M3a + M4b CRM) ────────────────────────────────────────────
 export interface CustomerDto {
   id: string;
   name: string;
   phone: string;
   address: string;
+  nationalId: string | null;
+  subscriptionPlan: string | null;
   gpsLat: number | null;
   gpsLng: number | null;
   status: CustomerStatus;
@@ -799,16 +801,84 @@ export interface CustomerDto {
   updatedAt: string;
 }
 
+export interface CustomerAssignedIpDto {
+  id: string;
+  address: string;
+  status: IpStatus;
+}
+
+export interface CustomerInstalledRouterDto {
+  id: string;
+  serialNumber: string;
+  productId: string;
+  status: RouterStatus;
+  assignedAt: string;
+}
+
+export interface CustomerTicketCountsDto {
+  total: number;
+  pending: number;
+  assigned: number;
+  inProgress: number;
+  completed: number;
+  cancelled: number;
+}
+
+export interface CustomerDetailDto extends CustomerDto {
+  averageRating: number | null;
+  ratedTicketCount: number;
+  activeIpAddresses: CustomerAssignedIpDto[];
+  installedRouters: CustomerInstalledRouterDto[];
+  ticketCounts: CustomerTicketCountsDto;
+}
+
 export interface CreateCustomerDto {
   name: string;
   phone: string;
   address: string;
-  gpsLat?: number | null;
-  gpsLng?: number | null;
+  nationalId?: string | null;
+  subscriptionPlan?: string | null;
+  gpsLat?: number;
+  gpsLng?: number;
+  locationLink?: string;
 }
 
-export interface UpdateCustomerDto extends Partial<CreateCustomerDto> {
+export interface UpdateCustomerDto {
+  name?: string;
+  phone?: string;
+  address?: string;
+  nationalId?: string | null;
+  subscriptionPlan?: string | null;
+  gpsLat?: number | null;
+  gpsLng?: number | null;
+  locationLink?: string;
+}
+
+export interface UpdateCustomerStatusDto {
+  status: CustomerStatus;
+  reason: string;
+}
+
+export interface UpdateCustomerStatusResponseDto extends CustomerDto {
+  releasedIpIds: string[];
+  installedRoutersToRetrieve: CustomerInstalledRouterDto[];
+}
+
+export interface CustomerListQueryDto {
+  q?: string;
   status?: CustomerStatus;
+  subscriptionPlan?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ParseLocationLinkDto {
+  link: string;
+}
+
+export interface ParsedCoordinatesDto {
+  gpsLat: number;
+  gpsLng: number;
 }
 
 export interface QueryCustomersDto {
@@ -1066,3 +1136,84 @@ export interface SendPushJobPayloadDto {
 }
 
 export type SendPushJobPayload = SendPushJobPayloadDto;
+
+// ─── Phase 4: Reports, Dashboard & System Config (M4b) ───────────────────────
+export const REPORT_JOB_TYPES = [
+  'ATTENDANCE_SUMMARY',
+  'ROUTER_INVENTORY_REPORT',
+  'IP_POOL_REPORT',
+  'TECHNICIAN_PERFORMANCE',
+  'TICKET_SUMMARY',
+] as const;
+export const ReportJobType = toValueMap(REPORT_JOB_TYPES);
+export type ReportJobType = (typeof REPORT_JOB_TYPES)[number];
+
+export const REPORT_FORMATS = ['XLSX', 'PDF'] as const;
+export const ReportFormat = toValueMap(REPORT_FORMATS);
+export type ReportFormat = (typeof REPORT_FORMATS)[number];
+
+export const REPORT_JOB_STATUSES = [
+  'QUEUED',
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+] as const;
+export const ReportJobStatus = toValueMap(REPORT_JOB_STATUSES);
+export type ReportJobStatus = (typeof REPORT_JOB_STATUSES)[number];
+
+export interface ReportJobDto {
+  id: string;
+  type: ReportJobType;
+  format: ReportFormat;
+  status: ReportJobStatus;
+  params: Record<string, unknown>;
+  requestedBy: string;
+  downloadUrl: string | null;
+  totalRows: number | null;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface DashboardSummaryDto {
+  generatedAt: string;
+  tickets: {
+    byStatus: Record<TicketStatus, number>;
+    urgentOpen: number;
+    createdToday: number;
+    completedToday: number;
+    avgResponseMinutes30d: number | null;
+    avgRating30d: number | null;
+  } | null;
+  attendance: {
+    checkedInToday: number;
+    lateToday: number;
+    onLeaveTechnicians: number;
+  } | null;
+  supply: {
+    lowStockProducts: number;
+    routersByStatus: Record<RouterStatus, number>;
+    ipsFree: number;
+    ipsReserved: number;
+  } | null;
+  customers: {
+    active: number;
+    suspended: number;
+    inactive: number;
+  } | null;
+}
+
+export interface SystemSettingDto<T = Record<string, unknown>> {
+  key: string;
+  value: T;
+  source: 'database' | 'env_default';
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface UpdateSystemSettingDto<T = Record<string, unknown>> {
+  value: T;
+  reason: string;
+}

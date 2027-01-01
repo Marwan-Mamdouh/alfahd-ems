@@ -103,8 +103,6 @@ describe("Customer Stub UI Components (M3a Proposal)", () => {
       name: "شركة الفهد التجريبية",
       phone: "01099887766",
       address: "القاهرة - مدينة نصر - شارع الطيران",
-      gpsLat: null,
-      gpsLng: null,
     });
     expect("status" in submittedPayload).toBe(false);
     expect(submitBtn.disabled).toBe(true);

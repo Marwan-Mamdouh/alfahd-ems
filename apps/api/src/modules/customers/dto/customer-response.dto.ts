@@ -14,6 +14,12 @@ export class CustomerResponseDto implements CustomerDto {
   @ApiProperty({ example: '15 Tahrir St, Cairo' })
   address!: string;
 
+  @ApiProperty({ type: String, example: null, nullable: true })
+  nationalId!: string | null;
+
+  @ApiProperty({ type: String, example: null, nullable: true })
+  subscriptionPlan!: string | null;
+
   @ApiProperty({ type: Number, example: 30.0444, nullable: true })
   gpsLat!: number | null;
 
