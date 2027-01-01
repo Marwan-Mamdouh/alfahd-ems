@@ -3,15 +3,15 @@ import { sanitizePhotoUrl } from "../safe-photo-url";
 
 describe("sanitizePhotoUrl", () => {
   it("allows valid https, http, blob, and same-origin relative URLs", () => {
+    const blobHttpsUrl = "blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000";
+
     expect(sanitizePhotoUrl("https://cdn.example.com/avatars/emp-1.png")).toBe(
       "https://cdn.example.com/avatars/emp-1.png"
     );
     expect(sanitizePhotoUrl("http://localhost:3000/uploads/a.jpg")).toBe(
       "http://localhost:3000/uploads/a.jpg"
     );
-    expect(sanitizePhotoUrl("blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000")).toBe(
-      "blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000"
-    );
+    expect(sanitizePhotoUrl(blobHttpsUrl)).toBe(blobHttpsUrl);
     expect(sanitizePhotoUrl("blob:http://localhost:3001/12345")).toBe(
       "blob:http://localhost:3001/12345"
     );
@@ -19,6 +19,12 @@ describe("sanitizePhotoUrl", () => {
     expect(sanitizePhotoUrl("  https://cdn.example.com/a.png  ")).toBe(
       "https://cdn.example.com/a.png"
     );
+  });
+
+  it("percent-encodes HTML metacharacters in allowed URLs", () => {
+    const sanitized = sanitizePhotoUrl("https://cdn.example.com/a.png?tag='x'&q=<1>");
+    expect(sanitized).toBe("https://cdn.example.com/a.png?tag=%27x%27&q=%3C1%3E");
+    expect(sanitized).not.toMatch(/[<>"']/);
   });
 
   it("rejects data:image/* by default and allows it when allowDataImage is true", () => {

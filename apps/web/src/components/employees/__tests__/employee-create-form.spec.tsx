@@ -2,20 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Role } from "@alfahd/types";
+import { stubObjectUrl } from "@/test/stub-object-url";
 import { EmployeeCreateForm } from "../employee-create-form";
 
 describe("EmployeeCreateForm", () => {
   const warehouses = [{ id: "wh-1", name: "المخزن الرئيسي" }];
-  const OriginalURL = globalThis.URL;
 
   beforeEach(() => {
-    vi.stubGlobal(
-      "URL",
-      Object.assign(class extends OriginalURL {}, {
-        createObjectURL: vi.fn(() => "blob:http://localhost/mock-preview"),
-        revokeObjectURL: vi.fn(),
-      })
-    );
+    stubObjectUrl("blob:http://localhost/mock-preview");
   });
 
   afterEach(() => {
