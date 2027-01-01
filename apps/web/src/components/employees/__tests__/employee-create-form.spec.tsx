@@ -6,12 +6,16 @@ import { EmployeeCreateForm } from "../employee-create-form";
 
 describe("EmployeeCreateForm", () => {
   const warehouses = [{ id: "wh-1", name: "المخزن الرئيسي" }];
+  const OriginalURL = globalThis.URL;
 
   beforeEach(() => {
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn(() => "blob:mock-preview"),
-      revokeObjectURL: vi.fn(),
-    });
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends OriginalURL {}, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/mock-preview"),
+        revokeObjectURL: vi.fn(),
+      })
+    );
   });
 
   afterEach(() => {

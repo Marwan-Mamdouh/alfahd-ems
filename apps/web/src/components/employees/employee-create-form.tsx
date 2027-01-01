@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { departmentLabel } from "@/core/auth/employee-labels";
 import { roleLabel } from "@/core/auth/role-labels";
+import { sanitizePhotoUrl } from "@/lib/safe-photo-url";
 import { ALLOWED_EMPLOYEE_PHOTO_MIME_TYPES } from "./employee-adapters";
 import {
   SELECT_FIELD_CLASS,
@@ -88,6 +89,7 @@ export function EmployeeCreateForm({
   } = usePhotoSelection(fileInputRef);
 
   const isBusy = Boolean(mutation?.pending) || localSubmitting;
+  const safePreviewUrl = sanitizePhotoUrl(previewUrl);
 
   const getFieldError = (field: CreateFieldKey): string | undefined => {
     if (field === "photoFile") {
@@ -330,10 +332,10 @@ export function EmployeeCreateForm({
           </label>
           <div className="flex flex-col items-center gap-4 sm:flex-row">
             <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-muted">
-              {previewUrl ? (
+              {safePreviewUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={previewUrl}
+                  src={safePreviewUrl}
                   alt="معاينة الصورة"
                   className="h-full w-full object-cover"
                 />

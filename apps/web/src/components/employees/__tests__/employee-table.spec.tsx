@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Role } from "@alfahd/types";
-import { EmployeeTable } from "../employee-table";
+import { EmployeeAvatar, EmployeeTable } from "../employee-table";
 import type { EmployeeRow } from "../types";
 
 function makeRow(overrides: Partial<EmployeeRow> = {}): EmployeeRow {
@@ -110,5 +110,30 @@ describe("EmployeeTable", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /التالي/ }));
     expect(onPageChange).toHaveBeenCalledWith(2);
+  });
+});
+
+describe("EmployeeAvatar", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<svg onload=alert(1)>",
+    "//evil.example/x.png",
+  ])("renders fallback instead of img for unsafe photoUrl: %s", (unsafeUrl) => {
+    render(<EmployeeAvatar photoUrl={unsafeUrl} name="موظف" />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
+  });
+
+  it.each([
+    "https://cdn.example.com/sara.jpg",
+    "blob:https://app.example.com/550e8400-e29b-41d4-a716-446655440000",
+  ])("renders img for valid photoUrl: %s", (validUrl) => {
+    render(<EmployeeAvatar photoUrl={validUrl} name="سارة" />);
+    const img = screen.getByRole("img", { name: "سارة" }) as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe(validUrl);
   });
 });

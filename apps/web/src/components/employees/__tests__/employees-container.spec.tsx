@@ -71,7 +71,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-preview");
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/mock-preview");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     queryClient = new QueryClient({
       defaultOptions: {

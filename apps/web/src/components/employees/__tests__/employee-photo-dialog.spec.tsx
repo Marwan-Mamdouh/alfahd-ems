@@ -22,11 +22,16 @@ const baseEmployee: EmployeeRow = {
 };
 
 describe("EmployeePhotoDialog", () => {
+  const OriginalURL = globalThis.URL;
+
   beforeEach(() => {
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn(() => "blob:photo-preview"),
-      revokeObjectURL: vi.fn(),
-    });
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends OriginalURL {}, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/photo-preview"),
+        revokeObjectURL: vi.fn(),
+      })
+    );
   });
 
   afterEach(() => {
