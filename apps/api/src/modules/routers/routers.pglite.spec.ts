@@ -494,6 +494,8 @@ describe('RoutersService (PGLite)', () => {
           name: 'Nile Subscriber',
           phone: '+201001234567',
           address: 'Cairo',
+          gpsLat: 30.0444,
+          gpsLng: 31.2357,
           status: 'ACTIVE',
         })
         .returning();

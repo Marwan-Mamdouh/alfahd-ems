@@ -207,6 +207,8 @@ describe('Dispatch Settings (e2e, B1, PGLite)', () => {
       name: 'Test Customer',
       phone: '+201000000001',
       address: 'Cairo',
+      gpsLat: 30.0444,
+      gpsLng: 31.2357,
       status: 'ACTIVE',
     });
     await db.insert(tickets).values({

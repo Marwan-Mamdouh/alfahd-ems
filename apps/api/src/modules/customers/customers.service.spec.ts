@@ -21,7 +21,7 @@ describe('CustomersService (PGLite)', () => {
     await testDb?.close();
   });
 
-  it('creates a customer stub with and without GPS coordinates', async () => {
+  it('creates an ACTIVE customer with GPS and rejects ACTIVE creation without GPS', async () => {
     const withGps = await service.createCustomer({
       name: 'Ahmed Hassan',
       phone: '+201001234567',
@@ -32,13 +32,13 @@ describe('CustomersService (PGLite)', () => {
     expect(withGps.status).toBe('ACTIVE');
     expect(withGps.gpsLat).toBe(30.0444);
 
-    const noGps = await service.createCustomer({
-      name: 'Mona Ali',
-      phone: '+201009999999',
-      address: 'Maadi, Cairo',
-    });
-    expect(noGps.gpsLat).toBeNull();
-    expect(noGps.gpsLng).toBeNull();
+    await expect(
+      service.createCustomer({
+        name: 'Mona Ali',
+        phone: '+201009999999',
+        address: 'Maadi, Cairo',
+      }),
+    ).rejects.toThrow();
   });
 
   it('escapes % and _ wildcards in search', async () => {
@@ -46,11 +46,15 @@ describe('CustomersService (PGLite)', () => {
       name: '100% Fiber',
       phone: '0100_111',
       address: 'Cairo',
+      gpsLat: 30.0444,
+      gpsLng: 31.2357,
     });
     await service.createCustomer({
       name: 'Normal Customer',
       phone: '0100222',
       address: 'Giza',
+      gpsLat: 30.0609,
+      gpsLng: 31.2001,
     });
 
     const pct = await service.findAll({ search: '%', page: 1, limit: 20 });
@@ -67,6 +71,8 @@ describe('CustomersService (PGLite)', () => {
       name: 'Omar',
       phone: '01003333333',
       address: 'Nasr City',
+      gpsLat: 30.0561,
+      gpsLng: 31.3301,
     });
 
     const patched = await service.update(created.id, {});

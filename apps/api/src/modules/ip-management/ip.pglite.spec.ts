@@ -211,6 +211,14 @@ describe('IpService (PGLite)', () => {
     it('enforces reserve, release (clearing customerId), archive, and unarchive invariants', async () => {
       const created = await service.create({ address: '172.16.1.10' }, actorId);
       const customerId = randomUUID();
+      await harness.db.insert(schema.customers).values({
+        id: customerId,
+        name: 'IP Test Customer',
+        phone: '+201000000091',
+        address: 'Cairo',
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
+      });
 
       const reserved = await service.reserve(created.id, 'Assigned manually', actorId);
       expect(reserved.status).toBe('RESERVED');
@@ -314,6 +322,14 @@ describe('IpService (PGLite)', () => {
     it('bindCustomer updates customerId on a RESERVED IP and logs UPDATE_METADATA history', async () => {
       const created = await service.create({ address: '10.99.0.1' }, actorId);
       const customerId = randomUUID();
+      await harness.db.insert(schema.customers).values({
+        id: customerId,
+        name: 'Bind Test Customer',
+        phone: '+201000000092',
+        address: 'Cairo',
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
+      });
 
       const bound = await harness.db.transaction(async (tx) => {
         const allocated = await service.allocateForTicket(

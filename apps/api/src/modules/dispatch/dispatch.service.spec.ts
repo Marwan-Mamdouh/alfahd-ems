@@ -561,7 +561,7 @@ describe('DispatchService (B1, PGLite)', () => {
         address: 'Unknown',
         gpsLat: null,
         gpsLng: null,
-        status: 'ACTIVE',
+        status: 'SUSPENDED',
       },
     ]);
     await db.insert(systemSettings).values({

@@ -367,6 +367,8 @@ describe('TrackingGateway (/tracking) — e2e', () => {
         name: 'Customer One',
         phone: '+201000000009',
         address: 'Cairo',
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
       });
 
       await harness.db.insert(tickets).values({
@@ -512,6 +514,8 @@ describe('TrackingGateway (/tracking) — e2e', () => {
         name: 'Customer One',
         phone: '+201000000009',
         address: 'Cairo',
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
       });
 
       await harness.db.insert(tickets).values({
@@ -604,6 +608,8 @@ describe('TrackingGateway (/tracking) — e2e', () => {
         name: 'Customer One',
         phone: '+201000000009',
         address: 'Cairo',
+        gpsLat: 30.0444,
+        gpsLng: 31.2357,
       });
 
       await harness.db.insert(tickets).values({
