@@ -589,5 +589,95 @@ describe('RoutersService', () => {
         expect.objectContaining({ jobId: expect.any(String) }),
       );
     });
+
+    it('auto-scopes findAll to caller own active custody when caller is TECHNICIAN', async () => {
+      const [otherTech] = await db
+        .insert(schema.users)
+        .values({
+          name: 'Other Tech',
+          email: 'other-tech@alfahd.local',
+          passwordHash: 'hash',
+          role: Role.TECHNICIAN,
+          status: 'ACTIVE',
+          isActive: true,
+          assignedWarehouseId: whA.id,
+        })
+        .returning();
+
+      const mine = await service.create(
+        {
+          serialNumber: 'SN-CUSTODY-MINE',
+          productId: product.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+      await service.assign(mine.id, { technicianId: techUser.id }, adminUser.id);
+
+      const theirs = await service.create(
+        {
+          serialNumber: 'SN-CUSTODY-THEIRS',
+          productId: product.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+      await service.assign(theirs.id, { technicianId: otherTech.id }, adminUser.id);
+
+      const released = await service.create(
+        {
+          serialNumber: 'SN-CUSTODY-RELEASED',
+          productId: product.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+      await service.assign(released.id, { technicianId: techUser.id }, adminUser.id);
+      await service.transition(
+        released.id,
+        { status: 'RETURNED', reason: 'Returned to warehouse', targetWarehouseId: whA.id },
+        adminUser.id,
+      );
+
+      await service.create(
+        {
+          serialNumber: 'SN-CUSTODY-WH',
+          productId: product.id,
+          warehouseId: whA.id,
+          isNewReceipt: true,
+        },
+        adminUser.id,
+      );
+
+      const techCaller = {
+        userId: techUser.id,
+        email: techUser.email,
+        role: Role.TECHNICIAN,
+        tokenId: 'tok-tech',
+      };
+      const scoped = await service.findAll({ page: 1, limit: 20 }, techCaller);
+      expect(scoped.total).toBe(1);
+      expect(scoped.items.map((r) => r.serialNumber)).toEqual(['SN-CUSTODY-MINE']);
+
+      const filtered = await service.findAll(
+        { search: 'CUSTODY', status: 'ASSIGNED_TO_TECHNICIAN', page: 1, limit: 20 },
+        techCaller,
+      );
+      expect(filtered.total).toBe(1);
+      expect(filtered.items[0].id).toBe(mine.id);
+
+      const noMatch = await service.findAll({ search: 'THEIRS', page: 1, limit: 20 }, techCaller);
+      expect(noMatch.total).toBe(0);
+      expect(noMatch.items).toEqual([]);
+
+      const adminView = await service.findAll(
+        { search: 'SN-CUSTODY-', page: 1, limit: 20 },
+        { userId: adminUser.id, email: adminUser.email, role: Role.ADMIN, tokenId: 'tok-admin' },
+      );
+      expect(adminView.total).toBe(4);
+    });
   });
 });

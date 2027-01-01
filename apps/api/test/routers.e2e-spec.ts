@@ -295,12 +295,12 @@ describe('Routers (e2e)', () => {
       await request(app.getHttpServer()).get('/routers').expect(401);
     });
 
-    it('returns 200 OK when TECHNICIAN reads router list', async () => {
+    it('returns 200 OK with empty custody-scoped list when TECHNICIAN holds no routers', async () => {
       const auth = getAuthHeader(jwtService, Role.TECHNICIAN);
       const res = await request(app.getHttpServer()).get('/routers').set(auth).expect(200);
 
-      expect(res.body.data.items).toBeDefined();
-      expect(res.body.data.items.length).toBeGreaterThanOrEqual(3);
+      expect(res.body.data.items).toEqual([]);
+      expect(res.body.data.total).toBe(0);
     });
 
     it('returns 200 OK when CS reads router details by ID with custody holder name', async () => {
@@ -780,6 +780,102 @@ describe('Routers (e2e)', () => {
         .get(`/routers/${ROUTER_1_ID}/status-history`)
         .set(techAuth)
         .expect(403);
+    });
+  });
+
+  describe('Technician custody scoping on GET /routers', () => {
+    it('isolates TECHNICIAN callers to routers currently in their own custody while leaving other roles unchanged', async () => {
+      const otherTechId = '44444444-4444-4444-8444-444444444499';
+      await db
+        .insert(schema.users)
+        .values({
+          id: otherTechId,
+          name: 'Other Tech',
+          email: 'other-tech-e2e@alfahd.local',
+          passwordHash: 'hash',
+          role: Role.TECHNICIAN,
+          status: 'ACTIVE',
+          isActive: true,
+          assignedWarehouseId: WAREHOUSE_ACTIVE_ID,
+        })
+        .onConflictDoNothing();
+
+      await db
+        .insert(schema.warehouseInventory)
+        .values({
+          warehouseId: WAREHOUSE_ACTIVE_ID,
+          productId: PRODUCT_ROUTER_ID,
+          quantity: 20,
+        })
+        .onConflictDoNothing();
+
+      const adminAuth = getAuthHeader(jwtService, Role.ADMIN, ADMIN_USER_ID);
+      const csAuth = getAuthHeader(jwtService, Role.CS, STAFF_USER_ID);
+      const tech1Auth = getAuthHeader(jwtService, Role.TECHNICIAN, TECH_USER_ID);
+      const tech2Auth = getAuthHeader(jwtService, Role.TECHNICIAN, otherTechId);
+
+      const mineRes = await request(app.getHttpServer())
+        .post('/routers')
+        .set(adminAuth)
+        .send(
+          makeCreateRouterDto({
+            serialNumber: 'SN-SCOPE-TECH1',
+            productId: PRODUCT_ROUTER_ID,
+            warehouseId: WAREHOUSE_ACTIVE_ID,
+            isNewReceipt: true,
+          }),
+        )
+        .expect(201);
+      const mine = envelopeData<RouterDto>(mineRes);
+
+      await request(app.getHttpServer())
+        .post(`/routers/${mine.id}/assign`)
+        .set(adminAuth)
+        .send(makeAssignRouterDto({ technicianId: TECH_USER_ID }))
+        .expect(200);
+
+      const theirsRes = await request(app.getHttpServer())
+        .post('/routers')
+        .set(adminAuth)
+        .send(
+          makeCreateRouterDto({
+            serialNumber: 'SN-SCOPE-TECH2',
+            productId: PRODUCT_ROUTER_ID,
+            warehouseId: WAREHOUSE_ACTIVE_ID,
+            isNewReceipt: true,
+          }),
+        )
+        .expect(201);
+      const theirs = envelopeData<RouterDto>(theirsRes);
+
+      await request(app.getHttpServer())
+        .post(`/routers/${theirs.id}/assign`)
+        .set(adminAuth)
+        .send(makeAssignRouterDto({ technicianId: otherTechId }))
+        .expect(200);
+
+      const tech1ListRes = await request(app.getHttpServer())
+        .get('/routers?search=SN-SCOPE-')
+        .set(tech1Auth)
+        .expect(200);
+      const tech1List = envelopeData<{ items: RouterDto[]; total: number }>(tech1ListRes);
+      expect(tech1List.total).toBe(1);
+      expect(tech1List.items.map((r) => r.serialNumber)).toEqual(['SN-SCOPE-TECH1']);
+
+      const tech2ListRes = await request(app.getHttpServer())
+        .get('/routers?search=SN-SCOPE-')
+        .set(tech2Auth)
+        .expect(200);
+      const tech2List = envelopeData<{ items: RouterDto[]; total: number }>(tech2ListRes);
+      expect(tech2List.total).toBe(1);
+      expect(tech2List.items.map((r) => r.serialNumber)).toEqual(['SN-SCOPE-TECH2']);
+
+      const csListRes = await request(app.getHttpServer())
+        .get('/routers?search=SN-SCOPE-')
+        .set(csAuth)
+        .expect(200);
+      const csList = envelopeData<{ items: RouterDto[]; total: number }>(csListRes);
+      expect(csList.total).toBe(2);
     });
   });
 

@@ -47,6 +47,7 @@ describe('OpenAPI generator (e2e)', () => {
     expect(firstDoc.paths).toHaveProperty('/auth/login');
     expect(firstDoc.paths).toHaveProperty('/users');
     expect(firstDoc.paths).toHaveProperty('/attendance');
+    expect(firstDoc.paths).toHaveProperty('/attendance/me');
     expect(firstDoc.paths).toHaveProperty('/employees');
     expect(firstDoc.paths).toHaveProperty('/customers');
     expect(firstDoc.paths).toHaveProperty('/tickets');
@@ -63,5 +64,12 @@ describe('OpenAPI generator (e2e)', () => {
     expect(schemas).toHaveProperty('CreateUserRequestDto');
     expect(schemas).toHaveProperty('UserResponseDto');
     expect(schemas).toHaveProperty('AttendanceListResponseDto');
+    expect(schemas).toHaveProperty('AttendanceMeResponseDto');
+    expect(schemas).toHaveProperty('TicketResponseDto');
+    const ticketSchema = schemas['TicketResponseDto'] as {
+      properties?: Record<string, unknown>;
+    };
+    expect(ticketSchema.properties).toHaveProperty('assignedRouterSerial');
+    expect(ticketSchema.properties).toHaveProperty('assignedIpAddress');
   });
 });

@@ -24,6 +24,8 @@ import { DRIZZLE, type Db, type DbOrTx } from '../../database/database.module.js
 import {
   assignmentBatches,
   assignmentSuggestions,
+  ipAddresses,
+  routers,
   ticketPhotos,
   tickets,
   ticketStatusHistory,
@@ -104,6 +106,8 @@ function toTicketDto(
     customer?: TicketDto['customer'];
     statusHistory?: TicketStatusHistory[];
     photos?: TicketPhoto[];
+    assignedRouterSerial?: string | null;
+    assignedIpAddress?: string | null;
   },
 ): TicketDto {
   return {
@@ -130,7 +134,9 @@ function toTicketDto(
     description: row.description,
     assignedTechnicianId: row.assignedTechnicianId,
     assignedRouterId: row.assignedRouterId,
+    assignedRouterSerial: extras?.assignedRouterSerial ?? null,
     assignedIpId: row.assignedIpId,
+    assignedIpAddress: extras?.assignedIpAddress ?? null,
     assignedAt: row.assignedAt ? row.assignedAt.toISOString() : null,
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
@@ -167,6 +173,41 @@ export class TicketsService {
     @Inject(forwardRef(() => DispatchService))
     private readonly dispatchService?: DispatchServiceRef,
   ) {}
+
+  /** Builds a ticket select query with read-only display joins for assigned router serial and IP address. */
+  private selectTicketWithAssets(client: DbOrTx = this.db) {
+    return client
+      .select({
+        ticket: tickets,
+        assignedRouterSerial: routers.serialNumber,
+        assignedIpAddress: ipAddresses.address,
+      })
+      .from(tickets)
+      .leftJoin(routers, eq(tickets.assignedRouterId, routers.id))
+      .leftJoin(ipAddresses, eq(tickets.assignedIpId, ipAddresses.id));
+  }
+
+  /** Maps a ticket row to `TicketDto`, resolving `assignedRouterSerial` and `assignedIpAddress` when non-null. */
+  private async toEnrichedTicketDto(
+    row: Ticket,
+    extras?: {
+      customer?: TicketDto['customer'];
+      statusHistory?: TicketStatusHistory[];
+      photos?: TicketPhoto[];
+    },
+  ): Promise<TicketDto> {
+    if (row.assignedRouterId === null && row.assignedIpId === null) {
+      return toTicketDto(row, extras);
+    }
+
+    const [joined] = await this.selectTicketWithAssets().where(eq(tickets.id, row.id)).limit(1);
+
+    return toTicketDto(row, {
+      ...extras,
+      assignedRouterSerial: joined?.assignedRouterSerial ?? null,
+      assignedIpAddress: joined?.assignedIpAddress ?? null,
+    });
+  }
 
   /** Returns the next sequential number for tickets sharing the given `TCK-YYYYMMDD-` prefix. */
   private async getNextTicketSequenceForDatePrefix(prefix: string, tx: DbOrTx): Promise<number> {
@@ -333,26 +374,30 @@ export class TicketsService {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const [{ total }] = await this.db.select({ total: count() }).from(tickets).where(whereClause);
-    const items = await this.db
-      .select()
-      .from(tickets)
+    const rows = await this.selectTicketWithAssets()
       .where(whereClause)
       .orderBy(desc(tickets.createdAt))
       .limit(limit)
       .offset(offset);
 
     return {
-      items: items.map((row) => toTicketDto(row)),
+      items: rows.map((row) =>
+        toTicketDto(row.ticket, {
+          assignedRouterSerial: row.assignedRouterSerial,
+          assignedIpAddress: row.assignedIpAddress,
+        }),
+      ),
       total: Number(total),
     };
   }
 
   /** Returns full ticket details, customer stub summary, status history, and photo metadata (with tech ownership check). */
   async findById(id: string, currentUser: JwtUser): Promise<TicketDto> {
-    const [ticket] = await this.db.select().from(tickets).where(eq(tickets.id, id)).limit(1);
-    if (!ticket) {
+    const [row] = await this.selectTicketWithAssets().where(eq(tickets.id, id)).limit(1);
+    if (!row) {
       throw new NotFoundException('Ticket not found');
     }
+    const { ticket, assignedRouterSerial, assignedIpAddress } = row;
 
     this.assertTechnicianOwnership(
       ticket,
@@ -381,6 +426,8 @@ export class TicketsService {
       customer,
       statusHistory,
       photos,
+      assignedRouterSerial,
+      assignedIpAddress,
     });
   }
 
@@ -518,7 +565,7 @@ export class TicketsService {
       await this.enqueuePushSafely(pushJobs);
     }
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   /** Transitions an `ASSIGNED` ticket to `IN_PROGRESS`, sets `startedAt`, and enforces technician ownership. */
@@ -559,7 +606,7 @@ export class TicketsService {
       return result;
     });
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   /** Unassigns an `ASSIGNED` ticket back to `PENDING` and supersedes any open `PROPOSED` suggestions. */
@@ -599,7 +646,7 @@ export class TicketsService {
       return result;
     });
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   /** Uploads a validated completion proof photo (JPEG/PNG, max 5 MB) for an `IN_PROGRESS` ticket. */
@@ -783,7 +830,7 @@ export class TicketsService {
       return result;
     });
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   /** Allocates a FREE IPv4 address idempotently to an `IN_PROGRESS` `INSTALLATION` ticket for its assigned technician. */
@@ -892,7 +939,7 @@ export class TicketsService {
       return result;
     });
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   /** Records a CS/Admin customer satisfaction rating (1..5) and optional feedback on a `COMPLETED` ticket. */
@@ -926,7 +973,7 @@ export class TicketsService {
       return result;
     });
 
-    return toTicketDto(updated);
+    return this.toEnrichedTicketDto(updated);
   }
 
   private async enqueuePushSafely(jobs: SendPushJobPayload[]): Promise<void> {

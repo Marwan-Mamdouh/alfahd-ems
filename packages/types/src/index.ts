@@ -367,6 +367,29 @@ export interface AttendanceListResponseDto {
   totals: { total: number; onTime: number; late: number };
 }
 
+export interface AttendanceAssignedWarehouseDto {
+  id: string;
+  name: string;
+  gpsLat: number;
+  gpsLng: number;
+}
+
+export interface AttendanceMeQueryDto {
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AttendanceMeResponseDto {
+  today: AttendanceRecordDto | null;
+  assignedWarehouse: AttendanceAssignedWarehouseDto | null;
+  history: {
+    items: AttendanceRecordDto[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+}
+
 export interface JobStatusResponseDto {
   id: string;
   status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
@@ -925,9 +948,10 @@ export interface TicketDto {
   assignedTechnicianId: string | null;
   assignedTechnicianName?: string | null;
   assignedRouterId: string | null;
+  assignedRouterSerial: string | null;
   assignedRouterSerialNumber?: string | null;
   assignedIpId: string | null;
-  assignedIpAddress?: string | null;
+  assignedIpAddress: string | null;
   assignedAt: string | null;
   startedAt: string | null;
   completedAt: string | null;

@@ -810,5 +810,31 @@ describe('TicketsService (PGLite)', () => {
       expect(blankFeedback.customerRating).toBe(4);
       expect(blankFeedback.ratingFeedback).toBeNull();
     });
+
+    it('populates read-only assignedRouterSerial and assignedIpAddress across reads and mutations', async () => {
+      const { install, router, ip } = await prepareReadyInstall('SN-DISP-001');
+
+      const initial = await service.findById(install.id, TECH_1);
+      expect(initial.assignedRouterSerial).toBeNull();
+      expect(initial.assignedIpAddress).toBeNull();
+
+      await service.allocateIp(install.id, TECH_1);
+      const afterIp = await service.findById(install.id, TECH_1);
+      expect(afterIp.assignedRouterSerial).toBeNull();
+      expect(afterIp.assignedIpAddress).toBe(ip.address);
+
+      const listed = await service.findAll({ page: 1, limit: 20 }, TECH_1);
+      const listedMatch = listed.items.find((t) => t.id === install.id);
+      expect(listedMatch?.assignedIpAddress).toBe(ip.address);
+      expect(listedMatch?.assignedRouterSerial).toBeNull();
+
+      const completed = await service.complete(install.id, { routerId: router.id }, TECH_1);
+      expect(completed.assignedRouterSerial).toBe('SN-DISP-001');
+      expect(completed.assignedIpAddress).toBe(ip.address);
+
+      const rated = await service.rate(install.id, { rating: 5 }, CS_USER);
+      expect(rated.assignedRouterSerial).toBe('SN-DISP-001');
+      expect(rated.assignedIpAddress).toBe(ip.address);
+    });
   });
 });

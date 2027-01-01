@@ -1248,6 +1248,24 @@ describe('Tickets (e2e, PGLite)', () => {
       .set(adminHeader)
       .send({ rating: 4 })
       .expect(200);
-    expect(envelopeData<TicketDto>(adminRateRes).customerRating).toBe(4);
+    const adminRated = envelopeData<TicketDto>(adminRateRes);
+    expect(adminRated.customerRating).toBe(4);
+    expect(adminRated.assignedRouterSerial).toBe(router.serialNumber);
+    expect(adminRated.assignedIpAddress).toBe(allocated.ipAddress.address);
+
+    // Detail and list reads also return assignedRouterSerial and assignedIpAddress
+    const detailRes = await request(app.getHttpServer())
+      .get(`/tickets/${ticket.id}`)
+      .set(tech1Header)
+      .expect(200);
+    const detail = envelopeData<TicketDto>(detailRes);
+    expect(detail.assignedRouterSerial).toBe(router.serialNumber);
+    expect(detail.assignedIpAddress).toBe(allocated.ipAddress.address);
+
+    const listRes = await request(app.getHttpServer()).get('/tickets').set(tech1Header).expect(200);
+    const listData = envelopeData<{ items: TicketDto[]; total: number }>(listRes);
+    const listed = listData.items.find((t) => t.id === ticket.id);
+    expect(listed?.assignedRouterSerial).toBe(router.serialNumber);
+    expect(listed?.assignedIpAddress).toBe(allocated.ipAddress.address);
   });
 });
