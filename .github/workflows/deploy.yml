@@ -1,0 +1,185 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'packages/types/**'
+      - 'Dockerfile'
+      - 'Dockerfile.web'
+      - '.dockerignore'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'deploy/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment to deploy
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - prod
+      image_tag:
+        description: Optional existing image tag (e.g. sha-<commit>) to promote without rebuilding
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    name: Build & Push Images to GHCR
+    if: github.event_name == 'push' || inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      image_prefix: ${{ steps.meta.outputs.image_prefix }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compute image metadata
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "image_prefix=ghcr.io/${OWNER}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=sha-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}/alfahd-ems-api:${{ steps.meta.outputs.image_tag }}
+            ${{ github.ref == 'refs/heads/master' && format('{0}/alfahd-ems-api:latest', steps.meta.outputs.image_prefix) || '' }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build & push Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.web
+          push: true
+          build-args: |
+            API_URL=http://api:3000
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}/alfahd-ems-web:${{ steps.meta.outputs.image_tag }}
+            ${{ github.ref == 'refs/heads/master' && format('{0}/alfahd-ems-web:latest', steps.meta.outputs.image_prefix) || '' }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  deploy-staging:
+    name: Deploy Staging (VPS)
+    needs: build-and-push
+    if: >-
+      always() &&
+      (github.event_name == 'push' || inputs.environment == 'staging') &&
+      (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Deploy staging stack over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          IMAGE_TAG: ${{ inputs.image_tag || needs.build-and-push.outputs.image_tag }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          OWNER_LOWER=$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          API_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-api:${IMAGE_TAG}"
+          WEB_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-web:${IMAGE_TAG}"
+
+          ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" \
+            "API_IMAGE='${API_IMAGE}' WEB_IMAGE='${WEB_IMAGE}' VPS_DEPLOY_DIR='${VPS_DEPLOY_DIR}' GHCR_USERNAME='${GHCR_USERNAME}' GHCR_READ_TOKEN='${GHCR_READ_TOKEN}' bash -se" <<'EOF'
+            set -euo pipefail
+            echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+            STACK_DIR="${VPS_DEPLOY_DIR}/staging"
+            cd "$STACK_DIR"
+            sed -i "s|^API_IMAGE=.*|API_IMAGE=${API_IMAGE}|" .env
+            sed -i "s|^WEB_IMAGE=.*|WEB_IMAGE=${WEB_IMAGE}|" .env
+            docker compose pull api web
+            docker compose up -d --remove-orphans
+            docker compose ps
+          EOF
+
+  deploy-prod:
+    name: Deploy Production (VPS)
+    needs: build-and-push
+    if: >-
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.environment == 'prod' &&
+      (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy production stack over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          IMAGE_TAG: ${{ inputs.image_tag || needs.build-and-push.outputs.image_tag }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          OWNER_LOWER=$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          API_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-api:${IMAGE_TAG}"
+          WEB_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-web:${IMAGE_TAG}"
+
+          ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" \
+            "API_IMAGE='${API_IMAGE}' WEB_IMAGE='${WEB_IMAGE}' VPS_DEPLOY_DIR='${VPS_DEPLOY_DIR}' GHCR_USERNAME='${GHCR_USERNAME}' GHCR_READ_TOKEN='${GHCR_READ_TOKEN}' bash -se" <<'EOF'
+            set -euo pipefail
+            echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+            STACK_DIR="${VPS_DEPLOY_DIR}/prod"
+            cd "$STACK_DIR"
+            sed -i "s|^API_IMAGE=.*|API_IMAGE=${API_IMAGE}|" .env
+            sed -i "s|^WEB_IMAGE=.*|WEB_IMAGE=${WEB_IMAGE}|" .env
+            docker compose pull api web
+            docker compose up -d --remove-orphans
+            docker compose ps
+          EOF
