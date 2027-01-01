@@ -30,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { sanitizePhotoUrl } from "@/lib/safe-photo-url";
+import { sanitizeTicketPhotoUrl } from "@/lib/safe-photo-url";
 import type {
   AssignmentSuggestionItem,
   MorningAssignmentCapabilities,
@@ -170,7 +170,7 @@ function TicketDetailContent({
 }: TicketDetailContentProps) {
   const [selectedPhoto, setSelectedPhoto] = useState<TicketPhotoItem | null>(null);
   const safeSelectedPhotoUrl = selectedPhoto
-    ? sanitizePhotoUrl(selectedPhoto.photoUrl, { allowDataImage: true })
+    ? sanitizeTicketPhotoUrl(selectedPhoto.photoUrl)
     : null;
   const [activeTab, setActiveTab] = useState<"overview" | "route">("overview");
   const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -616,7 +616,7 @@ function TicketDetailContent({
                 data-testid="ticket-photos-gallery"
               >
                 {ticket.photos.map((photo, index) => {
-                  const safeUrl = sanitizePhotoUrl(photo.photoUrl, { allowDataImage: true });
+                  const safeUrl = sanitizeTicketPhotoUrl(photo.photoUrl);
                   const altText = `صورة إثبات التذكرة ${ticket.ticketNumber} (${index + 1})`;
                   return (
                     <div
