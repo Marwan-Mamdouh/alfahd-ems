@@ -130,6 +130,7 @@ describe('Hostinger VPS deployment templates (ADR 0003)', () => {
     assert.match(caddyfile, /reverse_proxy\s+staging-api:3000/);
     assert.match(caddyfile, /reverse_proxy\s+staging-web:3001/);
     assert.match(caddyfile, /handle\s+\/socket\.io\/\*/);
+    assert.ok(!caddyfile.includes('\t'), 'Caddyfile must use spaces, not tabs (.editorconfig)');
   });
 
   it('validates backup-pg-to-r2.sh syntax and dry-run retention defaults', (t) => {
@@ -175,5 +176,10 @@ describe('Hostinger VPS deployment templates (ADR 0003)', () => {
     assert.match(content, /environment:\s*staging/);
     assert.match(content, /environment:\s*production/);
     assert.match(content, /github\.event_name == 'workflow_dispatch'/);
+    const actionPath = path.join(repoRoot, '.github', 'actions', 'deploy-vps', 'action.yml');
+    assert.equal(fs.existsSync(actionPath), true, 'deploy-vps composite action should exist');
+    const actionContent = fs.readFileSync(actionPath, 'utf8');
+    assert.match(actionContent, /upsert_env/);
+    assert.match(actionContent, /unset GHCR_READ_TOKEN/);
   });
 });
