@@ -11,6 +11,7 @@ function toCustomerDto(row: Customer): CustomerDto {
     name: row.name,
     phone: row.phone,
     address: row.address,
+    // Temporary M3a stub defaults until the M4b CRM migration adds these columns.
     nationalId: null,
     subscriptionPlan: null,
     gpsLat: row.gpsLat,

@@ -14,6 +14,7 @@ import {
 import type {
   AssignableTechnicianOption,
   AssignmentSuggestionItem,
+  CreateCustomerDto,
   CustomerStubRow,
   LiveTechnicianLocationViewModel,
   MorningAssignmentBatch,
@@ -25,63 +26,87 @@ import type {
   TicketRow,
 } from "./contracts";
 
+function makePreviewCustomer(
+  row: Omit<CustomerStubRow, "nationalId" | "subscriptionPlan"> &
+    Partial<Pick<CustomerStubRow, "nationalId" | "subscriptionPlan">>
+): CustomerStubRow {
+  return {
+    ...row,
+    nationalId: row.nationalId ?? null,
+    subscriptionPlan: row.subscriptionPlan ?? null,
+  };
+}
+
+export function createPreviewCustomerRow(
+  values: CreateCustomerDto,
+  now = new Date().toISOString()
+): CustomerStubRow {
+  return makePreviewCustomer({
+    id: `cust-${Date.now()}`,
+    name: values.name,
+    phone: values.phone,
+    address: values.address,
+    nationalId: values.nationalId ?? null,
+    subscriptionPlan: values.subscriptionPlan ?? null,
+    gpsLat: values.gpsLat ?? null,
+    gpsLng: values.gpsLng ?? null,
+    // Simulated server default for isolated preview (POST /customers omits `status`).
+    status: CustomerStatus.ACTIVE,
+    createdAt: now,
+    updatedAt: now,
+    openTicketsCount: 0,
+  });
+}
+
 export const PREVIEW_CUSTOMERS: readonly CustomerStubRow[] = [
-  {
+  makePreviewCustomer({
     id: "cust-101",
     name: "شركة النور للتجارة والتوزيع",
     phone: "01012345678",
     address: "مدينة نصر - شارع عباس العقاد - برج الفهد الدور 4",
-    nationalId: null,
-    subscriptionPlan: null,
     gpsLat: 30.0561,
     gpsLng: 31.3301,
     status: CustomerStatus.ACTIVE,
     createdAt: "2026-11-10T09:15:00.000Z",
     updatedAt: "2026-11-10T09:15:00.000Z",
     openTicketsCount: 1,
-  },
-  {
+  }),
+  makePreviewCustomer({
     id: "cust-102",
     name: "محمود عبد الرحمن سليمان",
     phone: "01198765432",
     address: "المعادي - شارع 9 - عمارة 24 شقة 7",
-    nationalId: null,
-    subscriptionPlan: null,
     gpsLat: 29.9602,
     gpsLng: 31.2569,
     status: CustomerStatus.ACTIVE,
     createdAt: "2026-11-14T11:30:00.000Z",
     updatedAt: "2026-11-14T11:30:00.000Z",
     openTicketsCount: 1,
-  },
-  {
+  }),
+  makePreviewCustomer({
     id: "cust-103",
     name: "عيادات الشفاء التخصصية",
     phone: "01223344556",
     address: "الدقي - ميدان المساحة - مبنى 12",
-    nationalId: null,
-    subscriptionPlan: null,
     gpsLat: null,
     gpsLng: null,
     status: CustomerStatus.SUSPENDED,
     createdAt: "2026-10-28T08:00:00.000Z",
     updatedAt: "2026-11-20T14:20:00.000Z",
     openTicketsCount: 0,
-  },
-  {
+  }),
+  makePreviewCustomer({
     id: "cust-104",
     name: "مؤسسة الأمل الهندسية",
     phone: "01555667788",
     address: "التجمع الخامس - الحي الثالث - فيلا 18",
-    nationalId: null,
-    subscriptionPlan: null,
     gpsLat: 30.0074,
     gpsLng: 31.4285,
     status: CustomerStatus.INACTIVE,
     createdAt: "2026-09-19T10:00:00.000Z",
     updatedAt: "2026-11-01T16:45:00.000Z",
     openTicketsCount: 0,
-  },
+  }),
 ];
 
 export const PREVIEW_TICKETS: readonly TicketDetailModel[] = [
