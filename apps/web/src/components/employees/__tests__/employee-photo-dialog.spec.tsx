@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Role } from "@alfahd/types";
+import { stubObjectUrl } from "@/test/stub-object-url";
 import { EmployeePhotoDialog } from "../employee-photo-dialog";
 import type { EmployeeRow } from "../types";
 
@@ -22,16 +23,8 @@ const baseEmployee: EmployeeRow = {
 };
 
 describe("EmployeePhotoDialog", () => {
-  const OriginalURL = globalThis.URL;
-
   beforeEach(() => {
-    vi.stubGlobal(
-      "URL",
-      Object.assign(class extends OriginalURL {}, {
-        createObjectURL: vi.fn(() => "blob:http://localhost/photo-preview"),
-        revokeObjectURL: vi.fn(),
-      })
-    );
+    stubObjectUrl("blob:http://localhost/photo-preview");
   });
 
   afterEach(() => {

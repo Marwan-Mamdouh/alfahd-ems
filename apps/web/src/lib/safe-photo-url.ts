@@ -1,6 +1,10 @@
 const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;|,)/i;
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
+function escapeUrlMetaChars(value: string): string {
+  return value.replace(/[<>"']/g, (ch) => encodeURIComponent(ch));
+}
+
 export interface SanitizePhotoUrlOptions {
   /** Permit `data:image/*` URLs (used by ticket preview fixtures). Defaults to `false`. */
   allowDataImage?: boolean;
@@ -29,7 +33,7 @@ export function sanitizePhotoUrl(
     try {
       const parsed = new URL(trimmed, "https://placeholder.invalid");
       if (parsed.origin !== "https://placeholder.invalid") return null;
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      return escapeUrlMetaChars(`${parsed.pathname}${parsed.search}${parsed.hash}`);
     } catch {
       return null;
     }
@@ -39,17 +43,15 @@ export function sanitizePhotoUrl(
     const parsed = new URL(trimmed);
 
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.href;
+      return escapeUrlMetaChars(parsed.href);
     }
 
     if (parsed.protocol === "blob:") {
       // Only allow standard browser blob URLs wrapping an http(s) origin (`blob:https://host/uuid`).
       const inner = parsed.pathname;
       if (inner.startsWith("http://") || inner.startsWith("https://")) {
-        const innerParsed = new URL(inner);
-        if (innerParsed.protocol === "https:" || innerParsed.protocol === "http:") {
-          return parsed.href;
-        }
+        new URL(inner);
+        return escapeUrlMetaChars(parsed.href);
       }
       return null;
     }

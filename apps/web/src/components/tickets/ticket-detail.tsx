@@ -169,6 +169,9 @@ function TicketDetailContent({
   onRejectIntradaySuggestion,
 }: TicketDetailContentProps) {
   const [selectedPhoto, setSelectedPhoto] = useState<TicketPhotoItem | null>(null);
+  const safeSelectedPhotoUrl = selectedPhoto
+    ? sanitizePhotoUrl(selectedPhoto.photoUrl, { allowDataImage: true })
+    : null;
   const [activeTab, setActiveTab] = useState<"overview" | "route">("overview");
   const lastPhotoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -705,24 +708,19 @@ function TicketDetailContent({
                   </DialogHeader>
 
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
-                    {(() => {
-                      const safeSelectedUrl = sanitizePhotoUrl(selectedPhoto.photoUrl, {
-                        allowDataImage: true,
-                      });
-                      return safeSelectedUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={safeSelectedUrl}
-                          alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
-                          className="max-h-[70vh] w-full object-contain"
-                          data-testid="ticket-photo-lightbox-image"
-                        />
-                      ) : (
-                        <p className="p-8 text-center text-sm text-muted-foreground">
-                          رابط الصورة غير صالح للمعاينة.
-                        </p>
-                      );
-                    })()}
+                    {safeSelectedPhotoUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={safeSelectedPhotoUrl}
+                        alt={`صورة إثبات التذكرة ${ticket.ticketNumber} (${selectedPhotoIndex >= 0 ? selectedPhotoIndex + 1 : 1})`}
+                        className="max-h-[70vh] w-full object-contain"
+                        data-testid="ticket-photo-lightbox-image"
+                      />
+                    ) : (
+                      <p className="p-8 text-center text-sm text-muted-foreground">
+                        رابط الصورة غير صالح للمعاينة.
+                      </p>
+                    )}
                   </div>
 
                   {(selectedPhoto.mimeType || selectedPhoto.sizeBytes !== null) && (
