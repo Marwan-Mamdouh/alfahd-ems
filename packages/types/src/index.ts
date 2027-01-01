@@ -881,6 +881,7 @@ export interface ParsedCoordinatesDto {
   gpsLng: number;
 }
 
+/** @deprecated Legacy M3a query DTO; use CustomerListQueryDto for M4b CRM endpoints. */
 export interface QueryCustomersDto {
   status?: CustomerStatus;
   search?: string;
@@ -1145,11 +1146,9 @@ export const REPORT_JOB_TYPES = [
   'TECHNICIAN_PERFORMANCE',
   'TICKET_SUMMARY',
 ] as const;
-export const ReportJobType = toValueMap(REPORT_JOB_TYPES);
 export type ReportJobType = (typeof REPORT_JOB_TYPES)[number];
 
 export const REPORT_FORMATS = ['XLSX', 'PDF'] as const;
-export const ReportFormat = toValueMap(REPORT_FORMATS);
 export type ReportFormat = (typeof REPORT_FORMATS)[number];
 
 export const REPORT_JOB_STATUSES = [
@@ -1158,7 +1157,6 @@ export const REPORT_JOB_STATUSES = [
   'COMPLETED',
   'FAILED',
 ] as const;
-export const ReportJobStatus = toValueMap(REPORT_JOB_STATUSES);
 export type ReportJobStatus = (typeof REPORT_JOB_STATUSES)[number];
 
 export interface ReportJobDto {

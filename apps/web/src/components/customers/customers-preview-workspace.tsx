@@ -13,7 +13,11 @@ import type {
   CustomerStubRow,
   Remote,
 } from "@/phase3-proposal/contracts";
-import { PREVIEW_CUSTOMERS, PREVIEW_TICKETS } from "@/phase3-proposal/fixtures";
+import {
+  createPreviewCustomerRow,
+  PREVIEW_CUSTOMERS,
+  PREVIEW_TICKETS,
+} from "@/phase3-proposal/fixtures";
 import { getProposedCustomerCapabilities } from "@/phase3-proposal/permissions-proposal";
 import { CustomerDetail } from "./customer-detail";
 import { CustomerForm } from "./customer-form";
@@ -67,25 +71,7 @@ export function CustomersPreviewWorkspace() {
   );
 
   const handleCreate = async (values: CreateCustomerDto) => {
-    const now = new Date().toISOString();
-    setCustomers((prev) => [
-      {
-        id: `cust-${Date.now()}`,
-        name: values.name,
-        phone: values.phone,
-        address: values.address,
-        nationalId: values.nationalId ?? null,
-        subscriptionPlan: values.subscriptionPlan ?? null,
-        gpsLat: values.gpsLat ?? null,
-        gpsLng: values.gpsLng ?? null,
-        // Simulated server default for isolated preview (POST /customers omits `status`).
-        status: CustomerStatus.ACTIVE,
-        createdAt: now,
-        updatedAt: now,
-        openTicketsCount: 0,
-      },
-      ...prev,
-    ]);
+    setCustomers((prev) => [createPreviewCustomerRow(values), ...prev]);
     setFormState({ open: false, mode: "create", target: null });
   };
 

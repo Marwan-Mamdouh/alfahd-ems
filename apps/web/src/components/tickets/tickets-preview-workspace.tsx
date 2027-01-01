@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus, Ticket } from "lucide-react";
-import { CustomerStatus, Role, TicketStatus, TicketType } from "@alfahd/types";
+import { Role, TicketStatus, TicketType } from "@alfahd/types";
 import { CustomerForm } from "@/components/customers/customer-form";
 import { PageHeader } from "@/components/shared/page-header/page-header";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import type {
   TicketRow,
 } from "@/phase3-proposal/contracts";
 import {
+  createPreviewCustomerRow,
   PREVIEW_ASSIGNABLE_TECHNICIANS,
   PREVIEW_CUSTOMERS,
   PREVIEW_TICKET_ROUTES,
@@ -185,22 +186,7 @@ export function TicketsPreviewWorkspace() {
   );
 
   const handleQuickCreateCustomer = async (values: CreateCustomerDto) => {
-    const now = new Date().toISOString();
-    const created: CustomerStubRow = {
-      id: `cust-${Date.now()}`,
-      name: values.name,
-      phone: values.phone,
-      address: values.address,
-      nationalId: values.nationalId ?? null,
-      subscriptionPlan: values.subscriptionPlan ?? null,
-      gpsLat: values.gpsLat ?? null,
-      gpsLng: values.gpsLng ?? null,
-      // Simulated server default for isolated preview (POST /customers omits `status`).
-      status: CustomerStatus.ACTIVE,
-      createdAt: now,
-      updatedAt: now,
-      openTicketsCount: 0,
-    };
+    const created = createPreviewCustomerRow(values);
     setCustomers((prev) => [created, ...prev]);
     setSelectedCustomerId(created.id);
     setIsQuickCreateCustomerOpen(false);
