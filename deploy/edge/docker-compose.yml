@@ -1,0 +1,36 @@
+name: alfahd-edge
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge-prod
+      - edge-staging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+networks:
+  edge-prod:
+    name: edge-prod
+    driver: bridge
+  edge-staging:
+    name: edge-staging
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

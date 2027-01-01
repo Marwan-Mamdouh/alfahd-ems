@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 /**
@@ -20,6 +21,8 @@ if (!API_URL) {
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  output: "standalone",
+  outputFileTracingRoot: path.join(import.meta.dirname, "../../"),
 
   /**
    * Proxy every API call through this app's own origin.

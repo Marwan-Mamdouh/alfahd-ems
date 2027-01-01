@@ -1,0 +1,29 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$PROD_DOMAIN} {
+	# Caddy v2 proxies WebSocket upgrades (Socket.io /tracking) with zero extra config.
+	handle /socket.io/* {
+		reverse_proxy prod-api:3000
+	}
+
+	handle {
+		reverse_proxy prod-web:3001
+	}
+}
+
+{$STAGING_DOMAIN} {
+	# Protect staging with HTTP Basic Auth (bcrypt hash generated via `caddy hash-password`).
+	basic_auth {
+		{$STAGING_BASIC_AUTH_USER} {$STAGING_BASIC_AUTH_HASH}
+	}
+
+	handle /socket.io/* {
+		reverse_proxy staging-api:3000
+	}
+
+	handle {
+		reverse_proxy staging-web:3001
+	}
+}

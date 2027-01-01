@@ -25,6 +25,6 @@ coverage/
 .env*
 !.env.example
 
-# Other apps not needed for API image
-apps/web/
+# Other apps and deployment configs not needed in app build contexts
 apps/mobile/
+deploy/
