@@ -77,9 +77,9 @@ describe("ProductDeactivateDialog & B7/#81 Deactivation UX", () => {
     fireEvent.click(confirmBtn);
 
     expect(onConfirmFail).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByRole("button", { name: "جاري التعطيل..." }).hasAttribute("disabled")
-    ).toBe(true);
+    expect(screen.getByRole("button", { name: "جاري التعطيل..." }).hasAttribute("disabled")).toBe(
+      true
+    );
 
     rejectConfirm(
       new Error("Cannot deactivate product due to active inventory or active router assets")

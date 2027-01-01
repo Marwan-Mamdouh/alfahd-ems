@@ -168,9 +168,7 @@ export function RouterTable({
   );
 
   const totalPages =
-    total !== undefined && pageSize !== undefined && pageSize > 0
-      ? Math.ceil(total / pageSize)
-      : 1;
+    total !== undefined && pageSize !== undefined && pageSize > 0 ? Math.ceil(total / pageSize) : 1;
   const currentPage = page ?? 1;
 
   return (
@@ -190,8 +188,8 @@ export function RouterTable({
       {total !== undefined && pageSize !== undefined && totalPages > 1 && onPageChange && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-muted-foreground">
           <p>
-            عرض {(currentPage - 1) * pageSize + 1} -{" "}
-            {Math.min(currentPage * pageSize, total)} من أصل {total.toLocaleString("ar-EG")} جهاز
+            عرض {(currentPage - 1) * pageSize + 1} - {Math.min(currentPage * pageSize, total)} من
+            أصل {total.toLocaleString("ar-EG")} جهاز
           </p>
 
           <div className="flex items-center gap-2">

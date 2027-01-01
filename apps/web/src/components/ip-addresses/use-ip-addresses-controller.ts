@@ -121,10 +121,7 @@ export function useIpAddressesController(): UseIpAddressesControllerResult {
   );
   const [isImportSubmitting, setIsImportSubmitting] = useState(false);
 
-  const queryParams = useMemo(
-    () => buildIpQueryParams(filter, DEFAULT_IP_PAGE_SIZE),
-    [filter]
-  );
+  const queryParams = useMemo(() => buildIpQueryParams(filter, DEFAULT_IP_PAGE_SIZE), [filter]);
 
   const ipsQuery = useIpAddresses(queryParams, { enabled: capabilities.read });
   const detailQuery = useIpAddress(detailIpId ?? undefined, {

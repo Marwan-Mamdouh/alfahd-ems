@@ -147,7 +147,11 @@ export function WarehouseDetail({
         ? movements.length
         : undefined;
   const authoritativeRouterCount =
-    typeof totalRouters === "number" ? totalRouters : routers !== undefined ? routers.length : undefined;
+    typeof totalRouters === "number"
+      ? totalRouters
+      : routers !== undefined
+        ? routers.length
+        : undefined;
 
   // Truthful manager label
   const resolvedManagerLabel =
@@ -260,8 +264,8 @@ export function WarehouseDetail({
           <div>
             <p className="font-semibold text-sm">تنبيه انخفاض المخزون</p>
             <p className="mt-1 text-xs">
-              يوجد {lowStockItems.length} صنف يحتاج إلى مراجعة مستوى المخزون، بما في ذلك الأصناف التي
-              نفدت كميتها بالكامل.
+              يوجد {lowStockItems.length} صنف يحتاج إلى مراجعة مستوى المخزون، بما في ذلك الأصناف
+              التي نفدت كميتها بالكامل.
             </p>
           </div>
         </div>
@@ -496,8 +500,8 @@ export function WarehouseDetail({
             <div>
               <h3 className="text-base font-semibold">أجهزة الراوتر المسجلة في المخزن</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                الأجهزة الموجودة فعليًا في هذا المخزن والتي تؤثر (مع العهدة النشطة والمخزون والموظفين)
-                على إمكانية تعطيله.
+                الأجهزة الموجودة فعليًا في هذا المخزن والتي تؤثر (مع العهدة النشطة والمخزون
+                والموظفين) على إمكانية تعطيله.
               </p>
             </div>
             {!isRoutersForbidden && onRetryRouters && (
@@ -587,9 +591,9 @@ export function WarehouseDetail({
                   <div className="text-xs leading-relaxed">
                     <p className="font-semibold">مانع تشغيلي متعلق بالراوترات:</p>
                     <p className="mt-1">
-                      يوجد {authoritativeRouterCount ?? routers.length} جهاز راوتر مسجل في هذا المخزن.
-                      تشكل الراوترات الموجودة بالمخزن (إلى جانب العهدة النشطة) مانعًا رسميًا لتعطيل
-                      المخزن حتى يتم نقلها أو تسوية العهد أو إعادة تعيينها لمخزن آخر.
+                      يوجد {authoritativeRouterCount ?? routers.length} جهاز راوتر مسجل في هذا
+                      المخزن. تشكل الراوترات الموجودة بالمخزن (إلى جانب العهدة النشطة) مانعًا رسميًا
+                      لتعطيل المخزن حتى يتم نقلها أو تسوية العهد أو إعادة تعيينها لمخزن آخر.
                     </p>
                   </div>
                 </div>

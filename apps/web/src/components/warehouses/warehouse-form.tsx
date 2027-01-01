@@ -4,12 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Loader2, MapPin, Save, X } from "lucide-react";
 import type { EmployeeLookupDto } from "@/core/api/types";
 import { WarehouseManagerSelect } from "./warehouse-manager-select";
-import type {
-  ManagerOption,
-  ManagerSelector,
-  WarehouseFormValues,
-  WarehouseRow,
-} from "./types";
+import type { ManagerOption, ManagerSelector, WarehouseFormValues, WarehouseRow } from "./types";
 
 export interface WarehouseFormProps {
   warehouse?: WarehouseRow | null;
@@ -81,7 +76,8 @@ export function validateWarehouseForm(values: WarehouseFormValues): {
   if (!values.geofenceRadiusMeters || !values.geofenceRadiusMeters.trim()) {
     nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي مطلوب.";
   } else if (!Number.isInteger(geofence) || geofence < 50 || geofence > 2000) {
-    nextErrors.geofenceRadiusMeters = "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر.";
+    nextErrors.geofenceRadiusMeters =
+      "نطاق السياج الجغرافي يجب أن يكون رقمًا صحيحًا بين 50 و 2000 متر.";
   }
 
   return {
@@ -97,9 +93,7 @@ const inputClass =
 
 const labelClass = "mb-1.5 block text-sm font-medium text-foreground";
 
-function isManagerSelector(
-  m: unknown
-): m is ManagerSelector {
+function isManagerSelector(m: unknown): m is ManagerSelector {
   return typeof m === "object" && m !== null && "options" in m;
 }
 
@@ -116,7 +110,9 @@ export function WarehouseForm({
   const isEdit = Boolean(warehouse);
 
   const [values, setValues] = useState<WarehouseFormValues>(() => getInitialValues(warehouse));
-  const [clientErrors, setClientErrors] = useState<Partial<Record<keyof WarehouseFormValues, string>>>({});
+  const [clientErrors, setClientErrors] = useState<
+    Partial<Record<keyof WarehouseFormValues, string>>
+  >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
@@ -193,9 +189,7 @@ export function WarehouseForm({
       await onSubmit(cleanedValues);
     } catch (error) {
       // Preserve inputs and display error
-      setSubmitError(
-        error instanceof Error ? error.message : "حدث خطأ أثناء حفظ بيانات المخزن."
-      );
+      setSubmitError(error instanceof Error ? error.message : "حدث خطأ أثناء حفظ بيانات المخزن.");
     } finally {
       setLocalSubmitting(false);
     }

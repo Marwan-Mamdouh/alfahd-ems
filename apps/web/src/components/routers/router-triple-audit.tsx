@@ -107,13 +107,7 @@ function AuditStatePanel({
   return <>{children}</>;
 }
 
-function ActorIdentifier({
-  name,
-  id,
-}: {
-  name?: string | null;
-  id?: string | null;
-}) {
+function ActorIdentifier({ name, id }: { name?: string | null; id?: string | null }) {
   if (name) {
     return <span className="text-xs text-foreground">{name}</span>;
   }
@@ -180,7 +174,11 @@ export function RouterTripleAudit({
     <div className="rounded-2xl border bg-card shadow-sm" dir="rtl">
       {/* Tab Navigation */}
       <div className="flex border-b bg-muted/30 px-6 pt-4">
-        <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="سجلات التدقيق الثلاثة">
+        <div
+          className="flex gap-2 overflow-x-auto"
+          role="tablist"
+          aria-label="سجلات التدقيق الثلاثة"
+        >
           <button
             ref={(el) => {
               tabRefs.current.assignments = el;
@@ -293,14 +291,14 @@ export function RouterTripleAudit({
                         asgn.holderType === "TECHNICIAN"
                           ? asgn.technicianId
                           : asgn.holderType === "WAREHOUSE"
-                          ? asgn.warehouseId
-                          : asgn.customerId ?? null;
+                            ? asgn.warehouseId
+                            : (asgn.customerId ?? null);
                       const newTargetName =
                         asgn.holderType === "TECHNICIAN"
                           ? asgn.technicianName
                           : asgn.holderType === "WAREHOUSE"
-                          ? asgn.warehouseName
-                          : asgn.customerName;
+                            ? asgn.warehouseName
+                            : asgn.customerName;
 
                       return (
                         <tr key={asgn.id} className="transition-colors hover:bg-muted/40">
@@ -345,7 +343,8 @@ export function RouterTripleAudit({
                               </span>
                             ) : (
                               <span className="text-xs text-muted-foreground">
-                                تم إخلاء العهدة: {formatRouterDate(asgn.releasedAt, { includeTime: true })}
+                                تم إخلاء العهدة:{" "}
+                                {formatRouterDate(asgn.releasedAt, { includeTime: true })}
                               </span>
                             )}
                           </td>

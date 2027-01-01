@@ -13,10 +13,7 @@ import {
   getTrackingCapabilities,
 } from "@/core/permissions/permissions";
 import { useCreateCustomer, useCustomers } from "@/core/query/use-customers";
-import {
-  useAssignmentBatches,
-  useDecideAssignmentSuggestion,
-} from "@/core/query/use-dispatch";
+import { useAssignmentBatches, useDecideAssignmentSuggestion } from "@/core/query/use-dispatch";
 import { useTechniciansLookup } from "@/core/query/use-employee-lookup";
 import {
   extractErrorMessage,

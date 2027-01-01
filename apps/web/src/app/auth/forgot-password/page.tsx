@@ -46,9 +46,7 @@ export default function ForgotPasswordPage() {
           <CardTitle className="text-xl">استعادة كلمة المرور</CardTitle>
 
           <p className="text-sm text-muted-foreground">
-            {sent
-              ? "تم استلام طلبك"
-              : "أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين"}
+            {sent ? "تم استلام طلبك" : "أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين"}
           </p>
         </CardHeader>
 

@@ -42,11 +42,7 @@ describe("RouterTable Component (Statuses, Custody vs Location, Cairo Date & Pag
       "DECOMMISSIONED",
     ];
 
-    const conditions: RouterPhysicalCondition[] = [
-      "SERVICEABLE",
-      "DAMAGED",
-      "UNDER_REPAIR",
-    ];
+    const conditions: RouterPhysicalCondition[] = ["SERVICEABLE", "DAMAGED", "UNDER_REPAIR"];
 
     const routers: RouterRow[] = statuses.map((status, index) => ({
       ...baseRouter,
@@ -56,8 +52,7 @@ describe("RouterTable Component (Statuses, Custody vs Location, Cairo Date & Pag
       physicalCondition: conditions[index % 3],
       currentHolderType:
         index === 0 ? "WAREHOUSE" : index === 1 ? "TECHNICIAN" : index === 2 ? "CUSTOMER" : null,
-      currentHolderId:
-        index === 1 ? "tech-full-id-9999" : index === 2 ? "cust-full-id-7777" : null,
+      currentHolderId: index === 1 ? "tech-full-id-9999" : index === 2 ? "cust-full-id-7777" : null,
       currentHolderName: null,
       warehouseId: index === 5 ? null : "wh-1",
       warehouseName: index === 5 ? null : "المخزن الرئيسي",
@@ -137,11 +132,7 @@ describe("RouterTable Component (Statuses, Custody vs Location, Cairo Date & Pag
     const onRouterClick = vi.fn();
 
     const { rerender } = render(
-      <RouterTable
-        routers={[]}
-        error={new Error("فشل الاتصال")}
-        onRetry={onRetry}
-      />
+      <RouterTable routers={[]} error={new Error("فشل الاتصال")} onRetry={onRetry} />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "إعادة المحاولة" }));

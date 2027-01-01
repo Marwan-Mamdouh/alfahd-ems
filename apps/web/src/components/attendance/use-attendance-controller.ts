@@ -50,8 +50,7 @@ export interface SelectedAttendanceEmployee {
   department: Department | null;
 }
 
-export interface UseEmployeeAttendanceHistoryControllerResult
-  extends EmployeeAttendanceHistoryProps {
+export interface UseEmployeeAttendanceHistoryControllerResult extends EmployeeAttendanceHistoryProps {
   employeeId?: string;
   isFetching: boolean;
   onClearOverrideError: () => void;
@@ -68,9 +67,7 @@ export interface AttendanceContainerExtras {
   onClearOverrideError: () => void;
 }
 
-export interface UseAttendanceControllerResult
-  extends AttendanceProps,
-    AttendanceContainerExtras {}
+export interface UseAttendanceControllerResult extends AttendanceProps, AttendanceContainerExtras {}
 
 function useScopedOverrideHandler(items: readonly AttendanceListItemDto[]) {
   const overrideMutation = useOverrideAttendance();
@@ -241,8 +238,7 @@ export function useAttendanceController(): UseAttendanceControllerResult {
 
   const [filter, setFilter] = useState<AttendanceFilter>({});
   const [page, setPage] = useState<number>(1);
-  const [selectedEmployee, setSelectedEmployee] =
-    useState<SelectedAttendanceEmployee | null>(null);
+  const [selectedEmployee, setSelectedEmployee] = useState<SelectedAttendanceEmployee | null>(null);
   const [exportValidationError, setExportValidationError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);

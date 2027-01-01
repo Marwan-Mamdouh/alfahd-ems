@@ -1,14 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import {
-  AlertTriangle,
-  ArrowDownToLine,
-  Boxes,
-  Loader2,
-  Save,
-  X,
-} from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, Boxes, Loader2, Save, X } from "lucide-react";
 import type { RouterPhysicalCondition } from "@alfahd/types";
 
 import type { RouterRegistrationFormValues } from "./types";
@@ -254,9 +247,7 @@ export function RouterForm({
               </option>
             ))}
           </select>
-          {errors.productId && (
-            <p className="mt-1 text-xs text-red-600">{errors.productId}</p>
-          )}
+          {errors.productId && <p className="mt-1 text-xs text-red-600">{errors.productId}</p>}
         </div>
 
         {/* Target Warehouse */}
@@ -278,9 +269,7 @@ export function RouterForm({
               </option>
             ))}
           </select>
-          {errors.warehouseId && (
-            <p className="mt-1 text-xs text-red-600">{errors.warehouseId}</p>
-          )}
+          {errors.warehouseId && <p className="mt-1 text-xs text-red-600">{errors.warehouseId}</p>}
         </div>
 
         {/* Physical Condition */}
@@ -310,7 +299,8 @@ export function RouterForm({
           )}
           {values.isNewReceipt && values.physicalCondition !== "SERVICEABLE" && (
             <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-              ملاحظة: استلام شحنة جديدة بحالة غير صالحة للاستخدام يسجل تغيراً صفرياً (+0) في الرصيد الصالح وتبقى العهدة فارغة حتى تمام الإصلاح.
+              ملاحظة: استلام شحنة جديدة بحالة غير صالحة للاستخدام يسجل تغيراً صفرياً (+0) في الرصيد
+              الصالح وتبقى العهدة فارغة حتى تمام الإصلاح.
             </p>
           )}
         </div>

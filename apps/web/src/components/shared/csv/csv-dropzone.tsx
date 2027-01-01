@@ -4,11 +4,7 @@ import React, { useRef, useState, useCallback } from "react";
 import { UploadCloud, FileText, X, AlertCircle } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import {
-  validateCsvFile,
-  formatFileSize,
-  MAX_CSV_FILE_SIZE,
-} from "./csv-validator";
+import { validateCsvFile, formatFileSize, MAX_CSV_FILE_SIZE } from "./csv-validator";
 
 export interface CsvDropzoneProps {
   onFileSelect: (file: File | null) => void;
@@ -146,9 +142,7 @@ export function CsvDropzone({
             <UploadCloud className="size-6" />
           </div>
           <div className="space-y-1">
-            <p className="text-sm font-medium text-foreground">
-              {promptText}
-            </p>
+            <p className="text-sm font-medium text-foreground">{promptText}</p>
             <p className="text-xs text-muted-foreground">{helperText}</p>
             {requiredHeaders && requiredHeaders.length > 0 && (
               <p className="text-xs text-muted-foreground/80 mt-1">
@@ -203,4 +197,3 @@ export function CsvDropzone({
     </div>
   );
 }
-

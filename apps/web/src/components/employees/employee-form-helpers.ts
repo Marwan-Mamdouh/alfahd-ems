@@ -169,9 +169,7 @@ export function useDialogA11y({
     const container = dialogRef.current;
 
     if (container) {
-      const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-      );
+      const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
       if (focusables.length > 0) {
         focusables[0].focus();
       } else {

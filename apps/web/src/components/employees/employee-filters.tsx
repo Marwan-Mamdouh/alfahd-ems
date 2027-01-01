@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  DEPARTMENTS,
-  Role,
-  USER_STATUSES,
-  type Department,
-  type UserStatus,
-} from "@alfahd/types";
+import { DEPARTMENTS, Role, USER_STATUSES, type Department, type UserStatus } from "@alfahd/types";
 import { Search, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -47,11 +41,11 @@ function isContractMode(props: EmployeeFiltersProps): props is EmployeeFiltersCo
 export function EmployeeFilters(props: EmployeeFiltersProps) {
   const contractMode = isContractMode(props);
   const warehouses = contractMode ? props.warehouses : undefined;
-  const search = contractMode ? props.filter.q ?? "" : props.value.search;
-  const department = contractMode ? props.filter.department ?? "" : props.value.department;
-  const role = contractMode ? props.filter.role ?? "" : props.value.role;
-  const status = contractMode ? props.filter.status ?? "" : props.value.status;
-  const warehouseId = contractMode ? props.filter.warehouse_id ?? "" : "";
+  const search = contractMode ? (props.filter.q ?? "") : props.value.search;
+  const department = contractMode ? (props.filter.department ?? "") : props.value.department;
+  const role = contractMode ? (props.filter.role ?? "") : props.value.role;
+  const status = contractMode ? (props.filter.status ?? "") : props.value.status;
+  const warehouseId = contractMode ? (props.filter.warehouse_id ?? "") : "";
 
   const updateFilter = (
     field: "search" | "department" | "role" | "status" | "warehouse_id",

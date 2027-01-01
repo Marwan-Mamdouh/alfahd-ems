@@ -34,9 +34,7 @@ describe("EmployeeTable", () => {
     const { rerender } = render(<EmployeeTable data={{ kind: "loading" }} />);
     expect(screen.getByText("جارٍ التحميل...")).toBeDefined();
 
-    rerender(
-      <EmployeeTable data={{ kind: "error", message: "فشل تحميل الموظفين", retry }} />
-    );
+    rerender(<EmployeeTable data={{ kind: "error", message: "فشل تحميل الموظفين", retry }} />);
     expect(screen.getByText("فشل تحميل الموظفين")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -118,15 +116,14 @@ describe("EmployeeAvatar", () => {
     cleanup();
   });
 
-  it.each([
-    "javascript:alert(1)",
-    "data:text/html,<svg onload=alert(1)>",
-    "//evil.example/x.png",
-  ])("renders fallback instead of img for unsafe photoUrl: %s", (unsafeUrl) => {
-    render(<EmployeeAvatar photoUrl={unsafeUrl} name="موظف" />);
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
-  });
+  it.each(["javascript:alert(1)", "data:text/html,<svg onload=alert(1)>", "//evil.example/x.png"])(
+    "renders fallback instead of img for unsafe photoUrl: %s",
+    (unsafeUrl) => {
+      render(<EmployeeAvatar photoUrl={unsafeUrl} name="موظف" />);
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.getByTestId("employee-photo-fallback")).toBeDefined();
+    }
+  );
 
   it.each([
     "https://cdn.example.com/sara.jpg",

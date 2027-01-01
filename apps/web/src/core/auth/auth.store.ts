@@ -60,7 +60,12 @@ export const useAuthStore = create<AuthState>()((set) => ({
   // JavaScript — that is the point of `httpOnly` — so it is cleared indirectly by
   // calling `POST /auth/logout`, which revokes the server session.
   clearSession: () => {
-    set((s) => ({ user: null, accessToken: null, isRestoring: false, sessionEpoch: s.sessionEpoch + 1 }));
+    set((s) => ({
+      user: null,
+      accessToken: null,
+      isRestoring: false,
+      sessionEpoch: s.sessionEpoch + 1,
+    }));
   },
 }));
 

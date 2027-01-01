@@ -209,8 +209,8 @@ export function EmployeeCreateForm({
               تم إنشاء حساب الموظف بنجاح، ولكن فشل رفع الصورة الشخصية
             </h3>
             <p className="text-sm text-amber-800 dark:text-amber-300">
-              لن يتم تكرار إنشاء حساب الموظف عند إعادة المحاولة؛ سيتم فقط رفع الصورة وربطها
-              بالموظف المسجل.
+              لن يتم تكرار إنشاء حساب الموظف عند إعادة المحاولة؛ سيتم فقط رفع الصورة وربطها بالموظف
+              المسجل.
             </p>
             {retryError && (
               <div
@@ -260,12 +260,7 @@ export function EmployeeCreateForm({
 
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-amber-200 pt-4 dark:border-amber-900">
           {onRetryDismiss && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isRetryBusy}
-              onClick={onRetryDismiss}
-            >
+            <Button type="button" variant="outline" disabled={isRetryBusy} onClick={onRetryDismiss}>
               تخطي ومتابعة بدون صورة
             </Button>
           )}
@@ -398,7 +393,10 @@ export function EmployeeCreateForm({
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <div>
-          <label htmlFor="create-emp-name" className="mb-2 block text-sm font-medium text-foreground">
+          <label
+            htmlFor="create-emp-name"
+            className="mb-2 block text-sm font-medium text-foreground"
+          >
             الاسم الكامل <span className="text-destructive">*</span>
           </label>
           <Input
@@ -444,7 +442,10 @@ export function EmployeeCreateForm({
         </div>
 
         <div>
-          <label htmlFor="create-emp-role" className="mb-2 block text-sm font-medium text-foreground">
+          <label
+            htmlFor="create-emp-role"
+            className="mb-2 block text-sm font-medium text-foreground"
+          >
             الدور الوظيفي <span className="text-destructive">*</span>
           </label>
           <select
@@ -471,7 +472,10 @@ export function EmployeeCreateForm({
         </div>
 
         <div>
-          <label htmlFor="create-emp-dept" className="mb-2 block text-sm font-medium text-foreground">
+          <label
+            htmlFor="create-emp-dept"
+            className="mb-2 block text-sm font-medium text-foreground"
+          >
             القسم
           </label>
           <select
@@ -524,7 +528,10 @@ export function EmployeeCreateForm({
         </div>
 
         <div>
-          <label htmlFor="create-emp-nid" className="mb-2 block text-sm font-medium text-foreground">
+          <label
+            htmlFor="create-emp-nid"
+            className="mb-2 block text-sm font-medium text-foreground"
+          >
             الرقم القومي (14 رقماً)
           </label>
           <Input
@@ -584,9 +591,7 @@ export function EmployeeCreateForm({
             aria-describedby={warehouseError ? "create-emp-wh-error" : undefined}
           >
             <option value="">
-              {values.role === Role.TECHNICIAN
-                ? "اختر المخزن (إلزامي للفني)"
-                : "(بدون تعيين مخزن)"}
+              {values.role === Role.TECHNICIAN ? "اختر المخزن (إلزامي للفني)" : "(بدون تعيين مخزن)"}
             </option>
             {warehouses.map((wh) => (
               <option key={wh.id} value={wh.id}>

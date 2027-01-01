@@ -239,9 +239,7 @@ export function getMorningAssignmentCapabilities(
   };
 }
 
-export function getDispatchSettingsCapabilities(
-  role?: Role | null
-): DispatchSettingsCapabilities {
+export function getDispatchSettingsCapabilities(role?: Role | null): DispatchSettingsCapabilities {
   return {
     view: hasPermission(role, "dispatch.settings.read"),
     edit: hasPermission(role, "dispatch.settings.edit"),

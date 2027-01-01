@@ -149,14 +149,8 @@ function InventoryContent() {
   const user = useAuthStore((s) => s.user);
   const userRole = user?.role ?? null;
   const canReadWarehouses = hasPermission(userRole, "warehouses.read");
-  const productCapabilities = useMemo(
-    () => getProductCapabilities(userRole),
-    [userRole]
-  );
-  const inventoryCapabilities = useMemo(
-    () => getInventoryCapabilities(userRole),
-    [userRole]
-  );
+  const productCapabilities = useMemo(() => getProductCapabilities(userRole), [userRole]);
+  const inventoryCapabilities = useMemo(() => getInventoryCapabilities(userRole), [userRole]);
 
   const [activeTab, setActiveTab] = useState<InventoryTab>("items");
   const [pageMode, setPageMode] = useState<PageMode>("overview");
@@ -229,9 +223,7 @@ function InventoryContent() {
     () => ({
       warehouseId: warehouseFilter !== "all" ? warehouseFilter : undefined,
       movementType:
-        movementTypeFilter !== "all"
-          ? (movementTypeFilter as StockMovementType)
-          : undefined,
+        movementTypeFilter !== "all" ? (movementTypeFilter as StockMovementType) : undefined,
       limit: PAGE_SIZE,
       offset: (movementsPage - 1) * PAGE_SIZE,
     }),
@@ -313,9 +305,7 @@ function InventoryContent() {
         notes: m.notes ?? null,
         supplierName: m.supplierName ?? null,
         technicianId: m.technicianId ?? null,
-        technicianName: m.technicianId
-          ? m.technicianName?.trim() || "الاسم غير متاح"
-          : null,
+        technicianName: m.technicianId ? m.technicianName?.trim() || "الاسم غير متاح" : null,
       };
     });
   }, [liveMovements, items, allWarehouses]);
@@ -621,7 +611,8 @@ function InventoryContent() {
         <div>
           <p className="font-semibold">نظام إدارة المخزون المباشر (B3)</p>
           <p className="mt-1 text-sm">
-            متصل مباشرة بالخادم (Backend API) لإدارة الأرصدة، الحركات الخمس (وارد، صادر، مرتجع، تحويل، وتسوية جردية)، وضمان عزل الأجهزة المتتبعة بالسيريال.
+            متصل مباشرة بالخادم (Backend API) لإدارة الأرصدة، الحركات الخمس (وارد، صادر، مرتجع،
+            تحويل، وتسوية جردية)، وضمان عزل الأجهزة المتتبعة بالسيريال.
           </p>
         </div>
       </div>
@@ -811,9 +802,7 @@ function InventoryContent() {
               onRetry={refetchProducts}
               onItemClick={productCapabilities.edit ? openEditItem : undefined}
               onDeactivate={
-                productCapabilities.deactivate
-                  ? (item) => setDeactivatingItem(item)
-                  : undefined
+                productCapabilities.deactivate ? (item) => setDeactivatingItem(item) : undefined
               }
               canDeactivate={productCapabilities.deactivate}
             />

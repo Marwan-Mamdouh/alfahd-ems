@@ -8,11 +8,7 @@ import { Role } from "@alfahd/types";
 import * as attendanceApi from "@/core/api/attendance";
 import * as employeesApi from "@/core/api/employees";
 import * as jobsApi from "@/core/api/jobs";
-import type {
-  AttendanceListItemDto,
-  AttendanceListResponseDto,
-  UserDto,
-} from "@/core/api/types";
+import type { AttendanceListItemDto, AttendanceListResponseDto, UserDto } from "@/core/api/types";
 import type { AttendanceProps } from "@/phase2-handoff/interfaces";
 import { AttendanceContainer } from "../attendance-container";
 import { AttendancePresenter } from "../attendance-presenter";
@@ -265,15 +261,13 @@ describe("AttendanceContainer, Controller, Adapters & Presenter (#71)", () => {
         },
       ]);
 
-      const listSpy = vi
-        .spyOn(attendanceApi, "fetchAttendanceList")
-        .mockResolvedValue({
-          items: [makeItem()],
-          page: 1,
-          pageSize: 20,
-          filteredTotal: 30,
-          totals: { total: 30, onTime: 20, late: 10 },
-        });
+      const listSpy = vi.spyOn(attendanceApi, "fetchAttendanceList").mockResolvedValue({
+        items: [makeItem()],
+        page: 1,
+        pageSize: 20,
+        filteredTotal: 30,
+        totals: { total: 30, onTime: 20, late: 10 },
+      });
 
       render(
         <QueryClientProvider client={queryClient}>
@@ -395,9 +389,7 @@ describe("AttendanceContainer, Controller, Adapters & Presenter (#71)", () => {
       fireEvent.click(screen.getByRole("button", { name: "سجل Omar Ali" }));
 
       await waitFor(() => {
-        const historyCall = listSpy.mock.calls.find(
-          (call) => call[0]?.employee_id === "emp-1"
-        );
+        const historyCall = listSpy.mock.calls.find((call) => call[0]?.employee_id === "emp-1");
         expect(historyCall).toBeDefined();
         expect(historyCall![0]?.department).toBeUndefined();
       });
@@ -443,9 +435,7 @@ describe("AttendanceContainer, Controller, Adapters & Presenter (#71)", () => {
           page: params?.page ?? 1,
           pageSize: 20,
           filteredTotal: 1,
-          totals: overridden
-            ? { total: 1, onTime: 1, late: 0 }
-            : { total: 1, onTime: 0, late: 1 },
+          totals: overridden ? { total: 1, onTime: 1, late: 0 } : { total: 1, onTime: 0, late: 1 },
         };
       });
 

@@ -84,7 +84,10 @@ export async function submitEmployeeForm(
   employee: Pick<EmployeeRow, "status"> | null | undefined,
   warehouses: readonly { id: string; name: string }[],
   onSubmit: (values: EmployeeFormValues) => void | Promise<void>
-): Promise<{ ok: true; values: EmployeeFormValues } | { ok: false; error: string; values: EmployeeFormValues }> {
+): Promise<
+  | { ok: true; values: EmployeeFormValues }
+  | { ok: false; error: string; values: EmployeeFormValues }
+> {
   const statusChanged = Boolean(employee && values.status !== employee.status);
   const cleanedValues: EmployeeFormValues = {
     ...values,
@@ -188,8 +191,7 @@ export function EmployeeForm({
     if (photoPreviewUrl && typeof URL.revokeObjectURL === "function") {
       URL.revokeObjectURL(photoPreviewUrl);
     }
-    const preview =
-      typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+    const preview = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
     setPhotoPreviewUrl(preview);
     updateField("photoFile", file);
   }
@@ -219,9 +221,7 @@ export function EmployeeForm({
           onCancel?.();
         }
       } catch (error) {
-        setSubmitError(
-          error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية."
-        );
+        setSubmitError(error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية.");
       } finally {
         setLocalSubmitting(false);
       }
@@ -257,7 +257,8 @@ export function EmployeeForm({
           role="status"
           className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
         >
-          تم إنشاء حساب الموظف بنجاح، ولكن تعذر رفع الصورة الشخصية. يمكنك إعادة محاولة رفع الصورة دون إعادة إنشاء الموظف.
+          تم إنشاء حساب الموظف بنجاح، ولكن تعذر رفع الصورة الشخصية. يمكنك إعادة محاولة رفع الصورة
+          دون إعادة إنشاء الموظف.
         </div>
       )}
 
@@ -324,7 +325,9 @@ export function EmployeeForm({
             required
             disabled={Boolean(createdPhotoRetry)}
             value={values.department}
-            onChange={(e) => updateField("department", e.target.value as EmployeeFormValues["department"])}
+            onChange={(e) =>
+              updateField("department", e.target.value as EmployeeFormValues["department"])
+            }
             className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`}
           >
             <option value="">اختر القسم</option>
@@ -376,9 +379,7 @@ export function EmployeeForm({
               </option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-muted-foreground">
-            اختيار مخزن مطلوب للفنيين.
-          </p>
+          <p className="mt-1 text-xs text-muted-foreground">اختيار مخزن مطلوب للفنيين.</p>
         </div>
 
         {isEdit && (
@@ -389,7 +390,9 @@ export function EmployeeForm({
             <select
               id="employee-status"
               value={values.status}
-              onChange={(e) => updateField("status", e.target.value as EmployeeFormValues["status"])}
+              onChange={(e) =>
+                updateField("status", e.target.value as EmployeeFormValues["status"])
+              }
               className={inputClass}
             >
               {USER_STATUSES.map((status) => (
@@ -426,7 +429,12 @@ export function EmployeeForm({
                 <time dateTime={change.changedAt}>
                   {new Date(change.changedAt).toLocaleString("ar-EG")}
                 </time>
-                {" — "}{change.from}{" → "}{change.to}{": "}{change.reason}
+                {" — "}
+                {change.from}
+                {" → "}
+                {change.to}
+                {": "}
+                {change.reason}
               </li>
             ))}
           </ul>
@@ -475,7 +483,10 @@ export function EmployeeForm({
         </div>
       )}
 
-      {(photoValidationError || submitError || externalError || createdPhotoRetry?.action.error) && (
+      {(photoValidationError ||
+        submitError ||
+        externalError ||
+        createdPhotoRetry?.action.error) && (
         <div
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"

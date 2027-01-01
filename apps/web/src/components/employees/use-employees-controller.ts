@@ -126,9 +126,7 @@ export function useEmployeesController(): UseEmployeesControllerResult {
 
   const data: Remote<Page<EmployeeRow>> = useMemo(() => {
     const hasContent =
-      employeesQuery.employees.length > 0 ||
-      employeesQuery.total > 0 ||
-      employeesQuery.page > 1;
+      employeesQuery.employees.length > 0 || employeesQuery.total > 0 || employeesQuery.page > 1;
     const value = hasContent
       ? {
           items: employeesQuery.employees.map((emp) => mapEmployeeToRow(emp, warehouseNames)),

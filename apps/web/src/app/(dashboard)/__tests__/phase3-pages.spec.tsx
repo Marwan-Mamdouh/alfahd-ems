@@ -58,13 +58,29 @@ vi.mock("@/core/query/use-tickets", () => ({
   extractErrorMessage: (err: unknown, fallback: string) =>
     err instanceof Error ? err.message : fallback,
   useTickets: (...args: unknown[]) => useTicketsMock(...(args as [])),
-  useTicket: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useTicket: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useCreateTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
   useAssignTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
   useStartTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useCompleteTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
+  useCompleteTicket: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
   useCancelTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useUploadTicketPhoto: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
+  useUploadTicketPhoto: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
   useRateTicket: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
 }));
 
@@ -72,29 +88,88 @@ vi.mock("@/core/query/use-customers", () => ({
   extractErrorMessage: (err: unknown, fallback: string) =>
     err instanceof Error ? err.message : fallback,
   useCustomers: (...args: unknown[]) => useCustomersMock(...(args as [])),
-  useCustomer: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
-  useCreateCustomer: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useUpdateCustomer: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
+  useCustomer: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useCreateCustomer: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useUpdateCustomer: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/core/query/use-dispatch", () => ({
   extractErrorMessage: (err: unknown, fallback: string) =>
     err instanceof Error ? err.message : fallback,
   useAssignmentBatches: (...args: unknown[]) => useAssignmentBatchesMock(...(args as [])),
-  useAssignmentBatch: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
-  useMorningBatchSettings: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
-  useRunMorningBatch: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useConfirmAssignmentBatch: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useDecideAssignmentSuggestion: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  useUpdateMorningBatchSettings: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
-  usePreviewTechnicianRedistribution: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
+  useAssignmentBatch: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useMorningBatchSettings: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useRunMorningBatch: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useConfirmAssignmentBatch: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useDecideAssignmentSuggestion: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useUpdateMorningBatchSettings: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  usePreviewTechnicianRedistribution: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/core/query/use-tracking", () => ({
   extractErrorMessage: (err: unknown, fallback: string) =>
     err instanceof Error ? err.message : fallback,
   useLiveTechnicians: (...args: unknown[]) => useLiveTechniciansMock(...(args as [])),
-  useTicketRoute: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useTicketRoute: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useLiveTrackingSocket: (...args: unknown[]) => useLiveTrackingSocketMock(...(args as [])),
 }));
 

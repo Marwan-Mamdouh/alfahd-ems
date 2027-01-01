@@ -5,10 +5,7 @@ import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
-import {
-  fetchEmployees,
-  fetchEmployeeById,
-} from "@/core/api/employees";
+import { fetchEmployees, fetchEmployeeById } from "@/core/api/employees";
 import {
   useCreateEmployee,
   useEmployee,

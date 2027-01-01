@@ -79,7 +79,10 @@ function ExportDialogBody({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="export-date-from" className="mb-1 block text-xs text-muted-foreground">
+              <label
+                htmlFor="export-date-from"
+                className="mb-1 block text-xs text-muted-foreground"
+              >
                 من تاريخ <span className="text-red-600">*</span>
               </label>
               <input

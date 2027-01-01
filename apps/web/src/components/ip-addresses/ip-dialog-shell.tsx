@@ -97,9 +97,7 @@ export function IpDialogShell({
               <h2 id={titleId} className="text-lg font-bold text-foreground">
                 {title}
               </h2>
-              {subtitle && (
-                <div className="text-xs text-muted-foreground">{subtitle}</div>
-              )}
+              {subtitle && <div className="text-xs text-muted-foreground">{subtitle}</div>}
             </div>
           </div>
 
@@ -126,9 +124,7 @@ export function IpDialogShell({
 
         {/* Optional Footer */}
         {footer && (
-          <div className="mt-4 pt-3 border-t border-border flex justify-end shrink-0">
-            {footer}
-          </div>
+          <div className="mt-4 pt-3 border-t border-border flex justify-end shrink-0">{footer}</div>
         )}
       </div>
     </div>

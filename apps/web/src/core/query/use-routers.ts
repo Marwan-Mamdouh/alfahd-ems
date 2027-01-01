@@ -40,10 +40,7 @@ export { extractErrorMessage } from "@/core/api/errors";
 /**
  * Hook to fetch paginated routers with optional filtering.
  */
-export function useRouters(
-  params?: RouterQueryDto,
-  options?: UseRoutersOptions
-) {
+export function useRouters(params?: RouterQueryDto, options?: UseRoutersOptions) {
   const query = useQuery({
     queryKey: queryKeys.routers.list(params),
     queryFn: () => fetchRouters(params),
@@ -137,8 +134,7 @@ export function useAssignRouter() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: AssignRouterDto }) =>
-      assignRouter(id, dto),
+    mutationFn: ({ id, dto }: { id: string; dto: AssignRouterDto }) => assignRouter(id, dto),
     onSuccess: async (_data, variables) => {
       await invalidateRouterMutationCaches(queryClient, variables.id);
     },
@@ -241,4 +237,3 @@ export function useRouterStatusHistory(id?: string, options?: UseRoutersOptions)
     refetch: query.refetch,
   };
 }
-

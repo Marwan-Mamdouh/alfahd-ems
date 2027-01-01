@@ -10,15 +10,10 @@ const { apiMock } = vi.hoisted(() => ({
 
 vi.mock("@/core/api/axios-instance", () => ({
   api: apiMock,
-  unwrap: <T,>(res: { data: { data: T } }) => res.data.data,
+  unwrap: <T>(res: { data: { data: T } }) => res.data.data,
 }));
 
-import {
-  createCustomer,
-  getCustomerById,
-  listCustomers,
-  updateCustomer,
-} from "../customers";
+import { createCustomer, getCustomerById, listCustomers, updateCustomer } from "../customers";
 import {
   allocateTicketIp,
   assignTicket,
@@ -97,7 +92,9 @@ describe("Phase 3 API clients (customers, tickets, tracking)", () => {
     await startTicket("t1");
     expect(apiMock.post).toHaveBeenCalledWith("/tickets/t1/start");
 
-    apiMock.post.mockResolvedValueOnce({ data: { data: { ticketId: "t1", alreadyAllocated: false } } });
+    apiMock.post.mockResolvedValueOnce({
+      data: { data: { ticketId: "t1", alreadyAllocated: false } },
+    });
     await allocateTicketIp("t1");
     expect(apiMock.post).toHaveBeenCalledWith("/tickets/t1/allocate-ip");
 

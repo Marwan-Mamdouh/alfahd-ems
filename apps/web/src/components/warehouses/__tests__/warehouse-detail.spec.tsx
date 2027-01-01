@@ -94,9 +94,7 @@ describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () 
 
   it("renders real warehouse coordinates, geofence, manager, low-stock banner, and back navigation", () => {
     const onBack = vi.fn();
-    render(
-      <WarehouseDetail warehouse={mockWarehouse} stock={mockStock} onBack={onBack} />
-    );
+    render(<WarehouseDetail warehouse={mockWarehouse} stock={mockStock} onBack={onBack} />);
 
     expect(screen.getByText("مخزن المنصورة المركزي")).toBeTruthy();
     expect(screen.getByText("شارع المشاية، المنصورة، الدقهلية")).toBeTruthy();
@@ -191,7 +189,9 @@ describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () 
 
     const tablist = screen.getByRole("tablist");
     expect(tablist.textContent).not.toContain("(0)");
-    expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe("الأصناف والمخزون");
+    expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe(
+      "الأصناف والمخزون"
+    );
     expect(screen.getByRole("tab", { name: "الموظفون التابعون" }).textContent).toBe(
       "الموظفون التابعون"
     );
@@ -215,7 +215,9 @@ describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () 
       rerender(
         <WarehouseDetail warehouse={mockWarehouse} isRoutersForbidden={true} onBack={vi.fn()} />
       );
-      expect(screen.getByText("عرض أجهزة الراوتر بالمخزن مخصص للمستخدمين المصرح لهم فقط.")).toBeTruthy();
+      expect(
+        screen.getByText("عرض أجهزة الراوتر بالمخزن مخصص للمستخدمين المصرح لهم فقط.")
+      ).toBeTruthy();
 
       // Error + Retry click
       rerender(
@@ -313,8 +315,12 @@ describe("WarehouseDetail Component (Routers, Permissions, Tabs & Display)", () 
 
       const tablist = screen.getByRole("tablist");
       expect(tablist.textContent).not.toContain("(0)");
-      expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe("الأصناف والمخزون");
-      expect(screen.getByRole("tab", { name: "الموظفون التابعون" }).textContent).toBe("الموظفون التابعون");
+      expect(screen.getByRole("tab", { name: "الأصناف والمخزون" }).textContent).toBe(
+        "الأصناف والمخزون"
+      );
+      expect(screen.getByRole("tab", { name: "الموظفون التابعون" }).textContent).toBe(
+        "الموظفون التابعون"
+      );
       expect(screen.getByRole("tab", { name: "حركات المخزون" }).textContent).toBe("حركات المخزون");
 
       rerender(

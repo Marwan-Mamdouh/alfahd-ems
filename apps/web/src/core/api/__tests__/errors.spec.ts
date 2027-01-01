@@ -1,10 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  httpStatus,
-  retryAfterSeconds,
-  serverMessage,
-  extractErrorMessage,
-} from "../errors";
+import { httpStatus, retryAfterSeconds, serverMessage, extractErrorMessage } from "../errors";
 
 describe("errors helper functions", () => {
   describe("httpStatus", () => {
@@ -35,9 +30,7 @@ describe("errors helper functions", () => {
     });
 
     it("returns null if retry-after is absent, non-numeric, or non-positive", () => {
-      expect(
-        retryAfterSeconds({ isAxiosError: true, response: { headers: {} } })
-      ).toBeNull();
+      expect(retryAfterSeconds({ isAxiosError: true, response: { headers: {} } })).toBeNull();
       expect(
         retryAfterSeconds({
           isAxiosError: true,
@@ -97,10 +90,7 @@ describe("errors helper functions", () => {
         isAxiosError: true,
         response: {
           data: {
-            message: [
-              "Serial number is required",
-              "Warehouse ID must be a valid UUID",
-            ],
+            message: ["Serial number is required", "Warehouse ID must be a valid UUID"],
           },
         },
       };
@@ -111,9 +101,7 @@ describe("errors helper functions", () => {
 
     it("extracts message from standard Error instance", () => {
       const err = new Error("Network timeout during fetch");
-      expect(extractErrorMessage(err, "Default fallback")).toBe(
-        "Network timeout during fetch"
-      );
+      expect(extractErrorMessage(err, "Default fallback")).toBe("Network timeout during fetch");
     });
 
     it("falls back to defaultMessage when error is unknown or empty object", () => {
@@ -124,4 +112,3 @@ describe("errors helper functions", () => {
     });
   });
 });
-

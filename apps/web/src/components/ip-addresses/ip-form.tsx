@@ -123,92 +123,88 @@ export function IpForm({
       testId="ip-form-dialog"
       closeButtonTestId="ip-form-close-btn"
     >
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-form">
-          {displayError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ip-form-error"
-            >
-              <AlertCircle className="size-4 shrink-0 mt-0.5" />
-              <div className="leading-relaxed">{displayError}</div>
-            </div>
+      <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-form">
+        {displayError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive"
+            data-testid="ip-form-error"
+          >
+            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <div className="leading-relaxed">{displayError}</div>
+          </div>
+        )}
+
+        {/* IPv4 Address */}
+        <div className="space-y-1.5">
+          <Label htmlFor="ip-address-input" className="text-xs font-medium text-foreground">
+            عنوان IPv4 <span className="text-destructive">*</span>
+          </Label>
+          <Input
+            id="ip-address-input"
+            type="text"
+            value={address}
+            onChange={(e) => setFormState({ ...activeState, address: e.target.value })}
+            disabled={isEditMode || submitting}
+            placeholder="مثال: 192.168.1.100"
+            className="h-10 font-mono text-sm dir-ltr text-left focus-visible:border-teal-500 focus-visible:ring-teal-500/10"
+            data-testid="ip-address-input"
+          />
+          {!isEditMode && (
+            <p className="text-[11px] text-muted-foreground">
+              يقبل عناوين IPv4 الفردية فقط (بدون بادئات CIDR مثل /24 وبدون عناوين IPv6).
+            </p>
           )}
+        </div>
 
-          {/* IPv4 Address */}
-          <div className="space-y-1.5">
-            <Label htmlFor="ip-address-input" className="text-xs font-medium text-foreground">
-              عنوان IPv4 <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="ip-address-input"
-              type="text"
-              value={address}
-              onChange={(e) =>
-                setFormState({ ...activeState, address: e.target.value })
-              }
-              disabled={isEditMode || submitting}
-              placeholder="مثال: 192.168.1.100"
-              className="h-10 font-mono text-sm dir-ltr text-left focus-visible:border-teal-500 focus-visible:ring-teal-500/10"
-              data-testid="ip-address-input"
-            />
-            {!isEditMode && (
-              <p className="text-[11px] text-muted-foreground">
-                يقبل عناوين IPv4 الفردية فقط (بدون بادئات CIDR مثل /24 وبدون عناوين IPv6).
-              </p>
+        {/* Notes */}
+        <div className="space-y-1.5">
+          <Label htmlFor="ip-notes-input" className="text-xs font-medium text-foreground">
+            الملاحظات (اختياري)
+          </Label>
+          <textarea
+            id="ip-notes-input"
+            value={notes}
+            onChange={(e) => setFormState({ ...activeState, notes: e.target.value })}
+            disabled={submitting}
+            rows={3}
+            placeholder="أي ملاحظات تخص الاستخدام أو الموقع الشبكي..."
+            className="w-full rounded-lg border border-input bg-background p-3 text-sm outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 disabled:opacity-60"
+            data-testid="ip-notes-input"
+          />
+        </div>
+
+        {/* Actions */}
+        <div className="mt-6 flex items-center justify-end gap-2.5 pt-2 border-t">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleClose}
+            disabled={submitting}
+            className="h-9 px-4 text-xs"
+            data-testid="ip-form-cancel-btn"
+          >
+            إلغاء
+          </Button>
+          <Button
+            type="submit"
+            disabled={submitting}
+            className="h-9 px-5 bg-teal-600 text-xs text-white hover:bg-teal-700"
+            data-testid="ip-form-submit-btn"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                جاري الحفظ...
+              </>
+            ) : isEditMode ? (
+              "حفظ الملاحظات"
+            ) : (
+              "تسجيل العنوان"
             )}
-          </div>
-
-          {/* Notes */}
-          <div className="space-y-1.5">
-            <Label htmlFor="ip-notes-input" className="text-xs font-medium text-foreground">
-              الملاحظات (اختياري)
-            </Label>
-            <textarea
-              id="ip-notes-input"
-              value={notes}
-              onChange={(e) =>
-                setFormState({ ...activeState, notes: e.target.value })
-              }
-              disabled={submitting}
-              rows={3}
-              placeholder="أي ملاحظات تخص الاستخدام أو الموقع الشبكي..."
-              className="w-full rounded-lg border border-input bg-background p-3 text-sm outline-none transition-colors focus:border-teal-500 focus:ring-2 focus:ring-teal-500/10 disabled:opacity-60"
-              data-testid="ip-notes-input"
-            />
-          </div>
-
-          {/* Actions */}
-          <div className="mt-6 flex items-center justify-end gap-2.5 pt-2 border-t">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClose}
-              disabled={submitting}
-              className="h-9 px-4 text-xs"
-              data-testid="ip-form-cancel-btn"
-            >
-              إلغاء
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting}
-              className="h-9 px-5 bg-teal-600 text-xs text-white hover:bg-teal-700"
-              data-testid="ip-form-submit-btn"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  جاري الحفظ...
-                </>
-              ) : isEditMode ? (
-                "حفظ الملاحظات"
-              ) : (
-                "تسجيل العنوان"
-              )}
-            </Button>
-          </div>
-        </form>
+          </Button>
+        </div>
+      </form>
     </IpDialogShell>
   );
 }

@@ -85,9 +85,8 @@ export function useLiveTrackingSocket(options?: UseTrackingQueryOptions): Tracki
 
     const handleLiveUpdate = (payload: LiveTechnicianLocationDto) => {
       if (!payload?.technicianId) return;
-      queryClient.setQueryData<LiveTechnicianLocationDto[]>(
-        queryKeys.tracking.live(),
-        (prev) => mergeLiveTechnicianUpdate(prev, payload)
+      queryClient.setQueryData<LiveTechnicianLocationDto[]>(queryKeys.tracking.live(), (prev) =>
+        mergeLiveTechnicianUpdate(prev, payload)
       );
     };
 

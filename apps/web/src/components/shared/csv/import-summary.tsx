@@ -124,17 +124,17 @@ export function ImportSummary({
       </div>
 
       {shouldShowTotal && (
-        <p
-          className="text-xs text-muted-foreground text-center"
-          data-testid={testIds?.total}
-        >
+        <p className="text-xs text-muted-foreground text-center" data-testid={testIds?.total}>
           {labels.totalLabel} <span className="font-semibold text-foreground">{total}</span>
         </p>
       )}
 
       {/* Row-level errors accordion / details */}
       {errors.length > 0 && (
-        <div className="border rounded-xl overflow-hidden text-xs" data-testid="import-errors-container">
+        <div
+          className="border rounded-xl overflow-hidden text-xs"
+          data-testid="import-errors-container"
+        >
           <Button
             type="button"
             variant="ghost"

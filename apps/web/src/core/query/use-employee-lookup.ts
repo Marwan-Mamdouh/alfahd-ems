@@ -38,10 +38,7 @@ export function useEmployeeLookup(
  * Specialized lookup hook for active technicians (optionally filtered by warehouse).
  * Ideal for router assignment and outbound stock movement forms.
  */
-export function useTechniciansLookup(
-  warehouseId?: string,
-  options?: UseEmployeeLookupOptions
-) {
+export function useTechniciansLookup(warehouseId?: string, options?: UseEmployeeLookupOptions) {
   const params: EmployeeLookupQueryDto = {
     role: Role.TECHNICIAN,
     status: "ACTIVE",
@@ -82,10 +79,7 @@ export function mergeWarehouseManagerOptions(
  * Specialized lookup hook for active ADMIN and WAREHOUSE_STAFF employees
  * eligible to be assigned as warehouse managers.
  */
-export function useWarehouseManagersLookup(
-  q?: string,
-  options?: UseEmployeeLookupOptions
-) {
+export function useWarehouseManagersLookup(q?: string, options?: UseEmployeeLookupOptions) {
   const trimmedQ = q?.trim() || undefined;
   const searchParam = trimmedQ ? { q: trimmedQ } : {};
 
@@ -110,11 +104,7 @@ export function useWarehouseManagersLookup(
   );
 
   const managers = useMemo(
-    () =>
-      mergeWarehouseManagerOptions([
-        ...adminLookup.employees,
-        ...staffLookup.employees,
-      ]),
+    () => mergeWarehouseManagerOptions([...adminLookup.employees, ...staffLookup.employees]),
     [adminLookup.employees, staffLookup.employees]
   );
 
@@ -128,4 +118,3 @@ export function useWarehouseManagersLookup(
     },
   };
 }
-

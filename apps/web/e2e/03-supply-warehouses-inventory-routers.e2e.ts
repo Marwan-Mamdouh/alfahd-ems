@@ -143,11 +143,15 @@ test.describe("Phase 2 Supply Flow: Warehouses, Products/Stock, Serialized Route
 
     await page.getByRole("button", { name: /تسجيل راوتر جديد/ }).click();
     await page.locator("#router-serial").fill(routerSerial);
-    await page.locator("#router-product").selectOption({ label: `${routerProductName} (AX3000) — ${routerSku}` });
+    await page
+      .locator("#router-product")
+      .selectOption({ label: `${routerProductName} (AX3000) — ${routerSku}` });
     await page.locator("#router-warehouse").selectOption({ label: whEditedName });
     await page.locator("#router-notes").fill(`راوتر قبول ${tag}`);
     await page.getByRole("button", { name: "تسجيل الراوتر" }).click();
-    await page.getByRole("searchbox", { name: "البحث عن راوتر بالسيريال أو الموقع أو الملاحظات" }).fill(routerSerial);
+    await page
+      .getByRole("searchbox", { name: "البحث عن راوتر بالسيريال أو الموقع أو الملاحظات" })
+      .fill(routerSerial);
     await expect(page.getByText(routerSerial)).toBeVisible();
 
     // Open router detail -> Assign to technician -> verify custody & assignment history
@@ -161,7 +165,9 @@ test.describe("Phase 2 Supply Flow: Warehouses, Products/Stock, Serialized Route
     await expect(page.getByText("تم صرف وتخصيص الراوتر للفني بنجاح")).toBeVisible();
 
     // Re-open router detail -> Transition to RETURNED at warehouse -> Update physical condition to UNDER_REPAIR
-    await page.getByRole("searchbox", { name: "البحث عن راوتر بالسيريال أو الموقع أو الملاحظات" }).fill(routerSerial);
+    await page
+      .getByRole("searchbox", { name: "البحث عن راوتر بالسيريال أو الموقع أو الملاحظات" })
+      .fill(routerSerial);
     await page.getByText(routerSerial).click();
     await expect(page.getByText(techName).first()).toBeVisible();
 

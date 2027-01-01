@@ -37,8 +37,7 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
   const employeeHistory = props.employeeHistory;
   const employeesLookup = props.employeesLookup;
   const onSelectEmployee = props.onSelectEmployee ?? (() => {});
-  const onExportWithFilter =
-    props.onExportWithFilter ?? (async () => onExport());
+  const onExportWithFilter = props.onExportWithFilter ?? (async () => onExport());
   const onResetExport = props.onResetExport ?? (() => {});
   const onClearOverrideError = props.onClearOverrideError ?? (() => {});
 
@@ -137,10 +136,7 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
       ) : (
         <>
           {/* Summary cards: strictly derived from server totals across all matching pages */}
-          <AttendanceTotalsCards
-            totals={totals}
-            isLoading={data.kind === "loading"}
-          />
+          <AttendanceTotalsCards totals={totals} isLoading={data.kind === "loading"} />
 
           {/* Records & filters */}
           <section className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
@@ -163,9 +159,7 @@ export function AttendancePresenter(props: AttendancePresenterProps) {
               <p className="text-sm text-muted-foreground">
                 عدد السجلات المطابقة: {totals !== null ? totals.total.toLocaleString("ar-EG") : "—"}
               </p>
-              <p className="text-xs text-muted-foreground">
-                اضغط على الصف لعرض سجل الموظف
-              </p>
+              <p className="text-xs text-muted-foreground">اضغط على الصف لعرض سجل الموظف</p>
             </div>
 
             <AttendanceTable

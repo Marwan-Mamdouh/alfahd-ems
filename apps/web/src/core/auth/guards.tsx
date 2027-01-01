@@ -7,19 +7,14 @@ import { getDefaultRouteForRole } from "@/components/layout/nav-config";
 import { ForbiddenState } from "@/components/shared/states";
 import { buttonVariants } from "@/components/ui/button";
 import { useAuthStore } from "@/core/auth/auth.store";
-import {
-  hasAnyPermission,
-  hasPermission,
-  type Permission,
-} from "@/core/permissions/permissions";
+import { hasAnyPermission, hasPermission, type Permission } from "@/core/permissions/permissions";
 
 type RoleGuardProps = {
   children: React.ReactNode;
   title?: string;
   description?: string;
 } & (
-  | { permission: Permission; anyOf?: never }
-  | { permission?: never; anyOf: readonly Permission[] }
+  { permission: Permission; anyOf?: never } | { permission?: never; anyOf: readonly Permission[] }
 );
 
 export function RoleGuard(props: RoleGuardProps) {

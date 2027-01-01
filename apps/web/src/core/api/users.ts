@@ -1,12 +1,12 @@
-import type { UserDto } from '@alfahd/types';
+import type { UserDto } from "@alfahd/types";
 
-import { api, unwrap } from '@/core/api/axios-instance';
-import { ENDPOINTS } from '@/core/api/endpoints';
-import { httpStatus } from '@/core/api/errors';
-import type { ApiResponse } from '@/core/api/types';
+import { api, unwrap } from "@/core/api/axios-instance";
+import { ENDPOINTS } from "@/core/api/endpoints";
+import { httpStatus } from "@/core/api/errors";
+import type { ApiResponse } from "@/core/api/types";
 
 /** Shared React Query key for `GET /users` — one cache entry, one fetch. */
-export const USERS_QUERY_KEY = ['users'] as const;
+export const USERS_QUERY_KEY = ["users"] as const;
 
 /**
  * Fetch all users.
@@ -28,4 +28,3 @@ export async function fetchUsers(): Promise<UserDto[]> {
     throw err;
   }
 }
-

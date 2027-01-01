@@ -55,16 +55,17 @@ describe("RouterConditionDialog Component (Condition, External Location, Termina
     expect(
       screen.getByText("يرجى تحديد وصف الموقع الخارجي (مثل: ورشة الصيانة المركزية).")
     ).toBeTruthy();
-    expect(
-      screen.getByText("سبب التعديل مطلوب لتوثيق السجل الرقابي.")
-    ).toBeTruthy();
+    expect(screen.getByText("سبب التعديل مطلوب لتوثيق السجل الرقابي.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("وصف الموقع الخارجي *"), {
       target: { value: "مركز صيانة المعادي" },
     });
-    fireEvent.change(screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"), {
-      target: { value: "عطل في وحدة التغذية" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"),
+      {
+        target: { value: "عطل في وحدة التغذية" },
+      }
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
 
@@ -123,16 +124,21 @@ describe("RouterConditionDialog Component (Condition, External Location, Termina
     fireEvent.change(screen.getByLabelText("وصف الموقع الخارجي *"), {
       target: { value: "ورشة الدقي" },
     });
-    fireEvent.change(screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"), {
-      target: { value: "نقل للفحص الدوري" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"),
+      {
+        target: { value: "نقل للفحص الدوري" },
+      }
+    );
 
     const submitBtn = screen.getByRole("button", { name: "حفظ التعديل" });
     fireEvent.click(submitBtn);
     fireEvent.click(submitBtn);
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "جاري الحفظ..." }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "جاري الحفظ..." }).hasAttribute("disabled")).toBe(
+      true
+    );
 
     rejectSubmit(new Error("تعذر الحفظ بسبب تعارض"));
     await waitFor(() => {
@@ -208,9 +214,12 @@ describe("RouterConditionDialog Component (Condition, External Location, Termina
     fireEvent.change(screen.getByLabelText("الحالة الفيزيائية الجديدة *"), {
       target: { value: "DAMAGED" },
     });
-    fireEvent.change(screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"), {
-      target: { value: "سقط أثناء النقل" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("سبب التعديل أو تقرير الفحص (مطلوب للتدقيق الرقابي) *"),
+      {
+        target: { value: "سقط أثناء النقل" },
+      }
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
     await waitFor(() => {

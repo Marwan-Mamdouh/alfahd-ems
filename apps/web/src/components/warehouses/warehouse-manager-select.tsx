@@ -18,9 +18,7 @@ export interface WarehouseManagerSelectProps {
   id?: string;
 }
 
-function isRemote(
-  opt: unknown
-): opt is Remote<readonly ManagerOption[]> {
+function isRemote(opt: unknown): opt is Remote<readonly ManagerOption[]> {
   return typeof opt === "object" && opt !== null && "kind" in opt;
 }
 
@@ -151,7 +149,11 @@ export function WarehouseManagerSelect({
   }, [resolvedOptions, search]);
 
   // Determine current display label truthfully
-  const { label: displayLabel, isUnavailable, isCurrentOnly } = useMemo(
+  const {
+    label: displayLabel,
+    isUnavailable,
+    isCurrentOnly,
+  } = useMemo(
     () => resolveManagerDisplay(value, resolvedOptions, currentOnly),
     [value, resolvedOptions, currentOnly]
   );
@@ -293,9 +295,7 @@ export function WarehouseManagerSelect({
           <div className="flex items-center gap-1.5 shrink-0 text-muted-foreground">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-teal-600" />}
             <ChevronDown
-              className={`h-4 w-4 transition-transform duration-200 ${
-                isOpen ? "rotate-180" : ""
-              }`}
+              className={`h-4 w-4 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
             />
           </div>
         </button>
@@ -319,11 +319,7 @@ export function WarehouseManagerSelect({
         {/* Dropdown menu */}
         {isOpen && (
           <>
-            <div
-              className="fixed inset-0 z-40"
-              onClick={closeDropdown}
-              aria-hidden="true"
-            />
+            <div className="fixed inset-0 z-40" onClick={closeDropdown} aria-hidden="true" />
             <div
               ref={listboxRef}
               className="absolute top-full z-50 mt-1 w-full rounded-xl border border-slate-200 bg-popover p-2 text-popover-foreground shadow-lg dark:border-slate-800"
@@ -395,9 +391,7 @@ export function WarehouseManagerSelect({
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="font-medium">
-                        {currentOnly.name || "مدير غير محدد"}
-                      </span>
+                      <span className="font-medium">{currentOnly.name || "مدير غير محدد"}</span>
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
                         {currentOnly.reason === "inactive" ? "معطل حاليًا" : "غير مدرج"}
                       </span>
@@ -441,9 +435,7 @@ export function WarehouseManagerSelect({
                             {getRoleBadgeText(opt.role)}
                           </span>
                         </div>
-                        {isSelected && (
-                          <Check className="h-4 w-4 text-teal-600 shrink-0" />
-                        )}
+                        {isSelected && <Check className="h-4 w-4 text-teal-600 shrink-0" />}
                       </button>
                     );
                   })

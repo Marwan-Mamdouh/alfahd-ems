@@ -136,9 +136,7 @@ test.describe("Phase 2 HR Flow: Employees CRUD, Status/Photo & Attendance Histor
     const empLookupJson = (await empLookupRes.json()) as {
       data: Array<{ id: string; email: string; assignedWarehouseId?: string | null }>;
     };
-    const seededTech = empLookupJson.data.find(
-      (u) => u.email === SEEDED_ACCOUNTS.TECHNICIAN.email
-    );
+    const seededTech = empLookupJson.data.find((u) => u.email === SEEDED_ACCOUNTS.TECHNICIAN.email);
     expect(seededTech).toBeTruthy();
 
     const previousWarehouseId = seededTech!.assignedWarehouseId ?? null;

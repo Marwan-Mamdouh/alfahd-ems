@@ -61,9 +61,7 @@ function EmployeePhotoDialogContent({
   const safePreviewUrl = sanitizePhotoUrl(previewUrl);
   const safeEmployeePhotoUrl = sanitizePhotoUrl(employee.photoUrl);
   const activePhotoUrl =
-    safeEmployeePhotoUrl && failedPhotoUrl !== safeEmployeePhotoUrl
-      ? safeEmployeePhotoUrl
-      : null;
+    safeEmployeePhotoUrl && failedPhotoUrl !== safeEmployeePhotoUrl ? safeEmployeePhotoUrl : null;
   const displayedError =
     photoSelectionError ?? submitError ?? errorMessage ?? action?.conflict ?? action?.error;
 

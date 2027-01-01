@@ -59,10 +59,7 @@ export function RouterReportControl({
   const [localDownloading, setLocalDownloading] = useState(false);
 
   const isPending =
-    isExporting ||
-    localExporting ||
-    job?.status === "QUEUED" ||
-    job?.status === "RUNNING";
+    isExporting || localExporting || job?.status === "QUEUED" || job?.status === "RUNNING";
   const downloading = isDownloading || localDownloading;
 
   const handleExport = async () => {
@@ -72,9 +69,7 @@ export function RouterReportControl({
       setLocalExporting(true);
       await onExport();
     } catch (err) {
-      setInternalError(
-        err instanceof Error ? err.message : "فشلت عملية طلب تصدير التقرير"
-      );
+      setInternalError(err instanceof Error ? err.message : "فشلت عملية طلب تصدير التقرير");
     } finally {
       setLocalExporting(false);
     }
@@ -89,9 +84,7 @@ export function RouterReportControl({
       setLocalDownloading(true);
       await onDownload(job);
     } catch (err) {
-      setInternalError(
-        err instanceof Error ? err.message : "تعذر تحميل ملف التقرير المصادق عليه."
-      );
+      setInternalError(err instanceof Error ? err.message : "تعذر تحميل ملف التقرير المصادق عليه.");
     } finally {
       setLocalDownloading(false);
     }
@@ -138,7 +131,8 @@ export function RouterReportControl({
       {/* Integration Warning if authorized but no export callback wired */}
       {canExport && !onExport && !job && (
         <p className="text-xs text-muted-foreground">
-          تصدير التقارير غير مفعّل في هذا العرض حتى يتم ربط واجهة الوظائف الخلفية (POST /routers/export).
+          تصدير التقارير غير مفعّل في هذا العرض حتى يتم ربط واجهة الوظائف الخلفية (POST
+          /routers/export).
         </p>
       )}
 

@@ -133,7 +133,9 @@ describe("AttendanceTable", () => {
     });
 
     it("hides override buttons when canOverride is false", () => {
-      render(<AttendanceTable records={mockRecords} canOverride={false} onOverrideClick={vi.fn()} />);
+      render(
+        <AttendanceTable records={mockRecords} canOverride={false} onOverrideClick={vi.fn()} />
+      );
 
       expect(screen.queryByRole("button", { name: /تعديل سجل/ })).toBeNull();
     });
@@ -144,11 +146,7 @@ describe("AttendanceTable", () => {
       expect(screen.getByText("جارٍ التحميل...")).toBeTruthy();
 
       rerender(
-        <AttendanceTable
-          records={[]}
-          error={new Error("فشل تحميل السجلات")}
-          onRetry={onRetry}
-        />
+        <AttendanceTable records={[]} error={new Error("فشل تحميل السجلات")} onRetry={onRetry} />
       );
       expect(screen.getByRole("alert").textContent).toContain("فشل تحميل السجلات");
       fireEvent.click(screen.getByRole("button", { name: /إعادة المحاولة/ }));
@@ -158,11 +156,7 @@ describe("AttendanceTable", () => {
       expect(screen.getByText("لا توجد سجلات حضور")).toBeTruthy();
 
       rerender(
-        <AttendanceTable
-          records={[]}
-          isForbidden={true}
-          forbiddenMessage="غير مصرح بعرض السجلات"
-        />
+        <AttendanceTable records={[]} isForbidden={true} forbiddenMessage="غير مصرح بعرض السجلات" />
       );
       expect(screen.getByTestId("attendance-forbidden-state").textContent).toContain(
         "غير مصرح بعرض السجلات"

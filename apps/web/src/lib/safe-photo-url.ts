@@ -2,11 +2,7 @@ const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;|,)/
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
 function escapeUrlMetaChars(value: string): string {
-  return value
-    .replace(/</g, "%3C")
-    .replace(/>/g, "%3E")
-    .replace(/"/g, "%22")
-    .replace(/'/g, "%27");
+  return value.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/"/g, "%22").replace(/'/g, "%27");
 }
 
 /**

@@ -72,12 +72,8 @@ export async function fetchWarehouseMovements(
 /**
  * Fetch a single stock movement record by ID (ADMIN, WAREHOUSE_STAFF only).
  */
-export async function fetchInventoryMovementById(
-  id: string
-): Promise<StockMovementDto> {
-  const response = await api.get<{ data: StockMovementDto }>(
-    ENDPOINTS.inventory.movementById(id)
-  );
+export async function fetchInventoryMovementById(id: string): Promise<StockMovementDto> {
+  const response = await api.get<{ data: StockMovementDto }>(ENDPOINTS.inventory.movementById(id));
   return unwrap(response);
 }
 
@@ -141,9 +137,7 @@ export async function recordReturnStock(
 /**
  * Transfer stock between two distinct warehouses (ADMIN, WAREHOUSE_STAFF).
  */
-export async function transferStock(
-  dto: TransferStockDto
-): Promise<{
+export async function transferStock(dto: TransferStockDto): Promise<{
   sourceInventory: WarehouseInventoryDto;
   destInventory: WarehouseInventoryDto;
 }> {
@@ -180,4 +174,3 @@ export async function adjustStock(
   }>(ENDPOINTS.inventory.adjust, payload);
   return unwrap(response);
 }
-

@@ -9,11 +9,7 @@ import type {
   QueryInventoryDto,
   QueryStockMovementsDto,
 } from "@/core/api/types";
-import type {
-  QueryAssignmentBatchesDto,
-  QueryCustomersDto,
-  QueryTicketsDto,
-} from "@alfahd/types";
+import type { QueryAssignmentBatchesDto, QueryCustomersDto, QueryTicketsDto } from "@alfahd/types";
 
 /**
  * Stable, hierarchical React Query key factories.
@@ -83,16 +79,14 @@ export const productsKeys = {
 
 export const inventoryKeys = {
   all: ["inventory"] as const,
-  balances: (params?: QueryInventoryDto) =>
-    [...inventoryKeys.all, "balances", params] as const,
+  balances: (params?: QueryInventoryDto) => [...inventoryKeys.all, "balances", params] as const,
   warehouseStock: (warehouseId: string, params?: QueryInventoryDto) =>
     params
       ? ([...inventoryKeys.all, "warehouse-stock", warehouseId, params] as const)
       : ([...inventoryKeys.all, "warehouse-stock", warehouseId] as const),
   movements: (params?: QueryStockMovementsDto) =>
     [...inventoryKeys.all, "movements", params] as const,
-  movementDetail: (id: string) =>
-    [...inventoryKeys.all, "movement-detail", id] as const,
+  movementDetail: (id: string) => [...inventoryKeys.all, "movement-detail", id] as const,
 };
 
 export const routersKeys = {
@@ -168,4 +162,3 @@ export const queryKeys = {
   tracking: trackingKeys,
   dispatch: dispatchKeys,
 } as const;
-

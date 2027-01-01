@@ -37,4 +37,3 @@ export function extractErrorMessage(err: unknown, defaultMessage: string): strin
   }
   return defaultMessage;
 }
-

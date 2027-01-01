@@ -23,7 +23,12 @@ function makeAxiosError(
     statusText: String(status),
     headers: {},
     config,
-    data: { statusCode: status, message, path: config.url ?? "", timestamp: "2026-01-01T00:00:00Z" },
+    data: {
+      statusCode: status,
+      message,
+      path: config.url ?? "",
+      timestamp: "2026-01-01T00:00:00Z",
+    },
   });
 }
 
@@ -314,8 +319,18 @@ describe("WarehousesContainer (#76)", () => {
       if (config.url === "/employees/lookup") {
         return { data: { data: [] }, status: 200, statusText: "OK", headers: {}, config };
       }
-      if (config.url === "/inventory/warehouses/wh-1" || config.url === "/inventory/movements" || config.url === "/routers") {
-        return { data: { data: { items: [], total: 0 } }, status: 200, statusText: "OK", headers: {}, config };
+      if (
+        config.url === "/inventory/warehouses/wh-1" ||
+        config.url === "/inventory/movements" ||
+        config.url === "/routers"
+      ) {
+        return {
+          data: { data: { items: [], total: 0 } },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
       }
       throw new Error(`Unexpected request: ${config.url}`);
     };
@@ -392,7 +407,9 @@ describe("WarehousesContainer (#76)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /إضافة مخزن جديد/ }));
     fireEvent.change(screen.getByLabelText(/اسم المخزن/), { target: { value: "مخزن الإسكندرية" } });
-    fireEvent.change(screen.getByLabelText(/عنوان المخزن/), { target: { value: "سموحة، الإسكندرية" } });
+    fireEvent.change(screen.getByLabelText(/عنوان المخزن/), {
+      target: { value: "سموحة، الإسكندرية" },
+    });
     fireEvent.change(screen.getByLabelText(/خط العرض/), { target: { value: "31.2156" } });
     fireEvent.change(screen.getByLabelText(/خط الطول/), { target: { value: "29.9553" } });
     fireEvent.change(screen.getByLabelText(/نطاق السياج الجغرافي/), { target: { value: "250" } });

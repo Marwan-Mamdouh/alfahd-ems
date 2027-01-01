@@ -32,10 +32,7 @@ export interface UseAllWarehousesOptions extends UseWarehousesOptions {
 /**
  * Hook to fetch paginated warehouses.
  */
-export function useWarehouses(
-  params?: QueryWarehousesDto,
-  options?: UseWarehousesOptions
-) {
+export function useWarehouses(params?: QueryWarehousesDto, options?: UseWarehousesOptions) {
   const query = useQuery({
     queryKey: queryKeys.warehouses.list(params),
     queryFn: () => fetchWarehouses(params),
@@ -74,9 +71,7 @@ export function useAllWarehouses(options?: UseAllWarehousesOptions) {
   });
 
   const allWarehouses = query.data ?? [];
-  const warehouses = options?.activeOnly
-    ? allWarehouses.filter((w) => w.isActive)
-    : allWarehouses;
+  const warehouses = options?.activeOnly ? allWarehouses.filter((w) => w.isActive) : allWarehouses;
 
   return {
     warehouses,
@@ -132,8 +127,7 @@ export function useUpdateWarehouse() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: UpdateWarehouseDto }) =>
-      updateWarehouse(id, dto),
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateWarehouseDto }) => updateWarehouse(id, dto),
     onSuccess: async (_data, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all }),
@@ -182,13 +176,11 @@ export function useWarehouseStaff(
   userRole?: Role | null,
   options?: UseWarehousesOptions
 ) {
-  const isAuthorized =
-    userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
+  const isAuthorized = userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
 
-  const result = useEmployeeLookup(
-    warehouseId ? { warehouseId } : undefined,
-    { enabled: (options?.enabled ?? true) && isAuthorized && Boolean(warehouseId) }
-  );
+  const result = useEmployeeLookup(warehouseId ? { warehouseId } : undefined, {
+    enabled: (options?.enabled ?? true) && isAuthorized && Boolean(warehouseId),
+  });
 
   return {
     ...result,
@@ -236,8 +228,7 @@ export function useWarehouseMovements(
   params?: QueryStockMovementsDto,
   options?: UseWarehousesOptions
 ) {
-  const isAuthorized =
-    userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
+  const isAuthorized = userRole === Role.ADMIN || userRole === Role.WAREHOUSE_STAFF;
 
   const query = useQuery({
     queryKey: warehouseId
@@ -258,4 +249,3 @@ export function useWarehouseMovements(
     isForbidden: !isAuthorized,
   };
 }
-

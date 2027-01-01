@@ -172,7 +172,9 @@ describe("RouterDetail Component (Presentational Props, Capabilities & Dimension
       />
     );
 
-    expect(screen.getByText("الجهاز غير مرتبط بمخزن معتمد حالياً. يلزم تحديد موقع مخزني صالح قبل الصرف.")).toBeTruthy();
+    expect(
+      screen.getByText("الجهاز غير مرتبط بمخزن معتمد حالياً. يلزم تحديد موقع مخزني صالح قبل الصرف.")
+    ).toBeTruthy();
     expect(screen.getByText("موقع خارجي: مقر الإصلاح")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "صرف وتخصيص للفني" })).toBeNull();
   });

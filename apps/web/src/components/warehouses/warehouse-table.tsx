@@ -1,7 +1,16 @@
 "use client";
 
 import { useMemo } from "react";
-import { Eye, MapPin, Pencil, PowerOff, ShieldAlert, User, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Eye,
+  MapPin,
+  Pencil,
+  PowerOff,
+  ShieldAlert,
+  User,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 
 import { DataTable } from "@/components/shared/data-table/data-table";
 import type { ColumnDef } from "@/components/shared/data-table/types";
@@ -81,8 +90,8 @@ export function WarehouseTable({
               {warehouse.managerName
                 ? warehouse.managerName
                 : warehouse.managerId
-                ? "مدير مسجل"
-                : "بدون مدير معين"}
+                  ? "مدير مسجل"
+                  : "بدون مدير معين"}
             </span>
           </div>
         ),

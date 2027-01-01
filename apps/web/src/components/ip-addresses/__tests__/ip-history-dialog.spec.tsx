@@ -30,12 +30,7 @@ describe("IpHistoryDialog Component (Task B6)", () => {
 
   it("returns null when isOpen is false", () => {
     const html = renderToStaticMarkup(
-      <IpHistoryDialog
-        isOpen={false}
-        onClose={vi.fn()}
-        ipAddress="192.168.1.50"
-        history={[]}
-      />
+      <IpHistoryDialog isOpen={false} onClose={vi.fn()} ipAddress="192.168.1.50" history={[]} />
     );
     expect(html).toBe("");
   });

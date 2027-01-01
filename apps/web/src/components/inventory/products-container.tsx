@@ -49,10 +49,7 @@ function toProductPayload(values: InventoryItemFormValues): CreateProductDto {
 
 export function ProductsContainer() {
   const user = useAuthStore((s) => s.user);
-  const capabilities = useMemo(
-    () => getProductCapabilities(user?.role ?? null),
-    [user?.role]
-  );
+  const capabilities = useMemo(() => getProductCapabilities(user?.role ?? null), [user?.role]);
   const canCreate = capabilities.create;
   const canEdit = capabilities.edit;
   const canDeactivate = capabilities.deactivate;

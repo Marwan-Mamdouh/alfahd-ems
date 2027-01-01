@@ -5,10 +5,7 @@ import { ArrowRight, CalendarDays, X } from "lucide-react";
 import type { AttendanceStatus, Department } from "@alfahd/types";
 import type { AttendanceListItemDto, OverrideAttendanceDto } from "@/core/api/types";
 import { departmentLabel } from "@/core/auth/employee-labels";
-import type {
-  EmployeeAttendanceHistoryProps,
-  Mutation,
-} from "@/phase2-handoff/interfaces";
+import type { EmployeeAttendanceHistoryProps, Mutation } from "@/phase2-handoff/interfaces";
 import { TablePagination } from "@/components/shared/data-table/pagination";
 import { Button } from "@/components/ui/button";
 import { mapAttendanceItemToTableRow } from "./attendance-adapters";
@@ -17,8 +14,7 @@ import { getAttendanceStatusLabel } from "./attendance-status-badge";
 import { AttendanceTable } from "./attendance-table";
 import { AttendanceTotalsCards } from "./attendance-totals-cards";
 
-export interface IntegratedEmployeeAttendanceHistoryProps
-  extends EmployeeAttendanceHistoryProps {
+export interface IntegratedEmployeeAttendanceHistoryProps extends EmployeeAttendanceHistoryProps {
   employeeName?: string;
   department?: Department | string | null;
   onBack?: () => void;
@@ -61,8 +57,7 @@ export function EmployeeAttendanceHistory({
     return map;
   }, [pageData]);
 
-  const resolvedName =
-    employeeName ?? pageData?.page.items[0]?.employeeName ?? "الموظف";
+  const resolvedName = employeeName ?? pageData?.page.items[0]?.employeeName ?? "الموظف";
 
   const totals = pageData?.totals ?? null;
   const totalPages = pageData
@@ -107,9 +102,7 @@ export function EmployeeAttendanceHistory({
             <div>
               <h2 className="text-xl font-bold">سجل حضور {resolvedName}</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {department
-                  ? `القسم: ${departmentLabel(department as Department)} — `
-                  : ""}
+                {department ? `القسم: ${departmentLabel(department as Department)} — ` : ""}
                 الإحصائيات تعكس جميع السجلات المطابقة عبر كل الصفحات
               </p>
             </div>
@@ -127,46 +120,33 @@ export function EmployeeAttendanceHistory({
       <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label
-              htmlFor="history-date-from"
-              className="mb-1 block text-xs text-muted-foreground"
-            >
+            <label htmlFor="history-date-from" className="mb-1 block text-xs text-muted-foreground">
               من تاريخ
             </label>
             <input
               id="history-date-from"
               type="date"
               value={filter.from ?? ""}
-              onChange={(e) =>
-                onFilterChange({ ...filter, from: e.target.value || undefined })
-              }
+              onChange={(e) => onFilterChange({ ...filter, from: e.target.value || undefined })}
               className={fieldClass}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="history-date-to"
-              className="mb-1 block text-xs text-muted-foreground"
-            >
+            <label htmlFor="history-date-to" className="mb-1 block text-xs text-muted-foreground">
               إلى تاريخ
             </label>
             <input
               id="history-date-to"
               type="date"
               value={filter.to ?? ""}
-              onChange={(e) =>
-                onFilterChange({ ...filter, to: e.target.value || undefined })
-              }
+              onChange={(e) => onFilterChange({ ...filter, to: e.target.value || undefined })}
               className={fieldClass}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="history-status"
-              className="mb-1 block text-xs text-muted-foreground"
-            >
+            <label htmlFor="history-status" className="mb-1 block text-xs text-muted-foreground">
               حالة الحضور
             </label>
             <select
@@ -195,12 +175,7 @@ export function EmployeeAttendanceHistory({
 
         {hasActiveFilters && (
           <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onFilterChange({})}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={() => onFilterChange({})}>
               <X className="h-4 w-4" />
               مسح الفلاتر
             </Button>
@@ -233,9 +208,7 @@ export function EmployeeAttendanceHistory({
           />
         )}
 
-        {isFetching && (
-          <p className="text-center text-xs text-muted-foreground">جارٍ التحديث...</p>
-        )}
+        {isFetching && <p className="text-center text-xs text-muted-foreground">جارٍ التحديث...</p>}
       </div>
 
       <AttendanceOverrideDialog

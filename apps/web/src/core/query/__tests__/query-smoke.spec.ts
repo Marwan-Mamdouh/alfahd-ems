@@ -52,7 +52,10 @@ describe("React Query Client & Container Seam Smoke Test", () => {
     };
 
     // Container / hook query function
-    const fetchWarehouseList = async (page = 1, pageSize = 20): Promise<PaginatedResult<WarehouseDto>> => {
+    const fetchWarehouseList = async (
+      page = 1,
+      pageSize = 20
+    ): Promise<PaginatedResult<WarehouseDto>> => {
       const response = await api.get(ENDPOINTS.warehouses.list, {
         params: { limit: pageSize, offset: (page - 1) * pageSize },
       });
@@ -97,4 +100,3 @@ describe("React Query Client & Container Seam Smoke Test", () => {
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
   });
 });
-

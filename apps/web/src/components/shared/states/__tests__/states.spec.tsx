@@ -49,19 +49,13 @@ describe("Shared Accessible States (#88)", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("ممنوع الدخول");
-    expect(screen.getByRole("link", { name: "رجوع" }).getAttribute("href")).toBe(
-      "/ip-management"
-    );
+    expect(screen.getByRole("link", { name: "رجوع" }).getAttribute("href")).toBe("/ip-management");
   });
 
   it("renders SuccessState with status role and dismiss button", () => {
     const onDismiss = vi.fn();
     render(
-      <SuccessState
-        title="تم الحفظ بنجاح"
-        description="تم تحديث الصلاحيات"
-        onDismiss={onDismiss}
-      />
+      <SuccessState title="تم الحفظ بنجاح" description="تم تحديث الصلاحيات" onDismiss={onDismiss} />
     );
 
     const status = screen.getByRole("status");

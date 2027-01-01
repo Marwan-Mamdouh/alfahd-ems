@@ -4,12 +4,7 @@ import { useMemo, useReducer, useRef, useState, type ChangeEvent } from "react";
 import { Plus, Upload, Users } from "lucide-react";
 import { TablePagination } from "@/components/shared/data-table/pagination";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { EmployeeFilter, EmployeeProps, EmployeeRow } from "@/phase2-handoff/interfaces";
 import { departmentLabel, statusLabel } from "@/core/auth/employee-labels";
 import { roleLabel } from "@/core/auth/role-labels";
@@ -25,10 +20,7 @@ import {
   EmployeeTable,
   type EmployeeRow as LegacyEmployeeRow,
 } from "./employee-table";
-import {
-  validateEmployeePhotoFile,
-  type EmployeeFormSubmitResult,
-} from "./employee-adapters";
+import { validateEmployeePhotoFile, type EmployeeFormSubmitResult } from "./employee-adapters";
 import type { EmployeeContainerExtras } from "./use-employees-controller";
 
 export type EmployeesPresenterProps = EmployeeProps & Partial<EmployeeContainerExtras>;
@@ -207,18 +199,13 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     try {
       await onPhoto(employeeId, file);
     } catch (error) {
-      setDetailPhotoError(
-        error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية."
-      );
+      setDetailPhotoError(error instanceof Error ? error.message : "تعذر رفع الصورة الشخصية.");
     }
   };
 
   const handleFormSubmit = async (cleanedValues: EmployeeFormValues) => {
     if (modal.kind !== "create" && modal.kind !== "edit") return;
-    const result = await onSubmitForm(
-      cleanedValues,
-      modal.kind === "edit" ? modal.row : null
-    );
+    const result = await onSubmitForm(cleanedValues, modal.kind === "edit" ? modal.row : null);
     dispatchModal(
       result.ok
         ? { type: "CLOSE" }
@@ -236,10 +223,7 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
     }
     if (modal.kind === "edit") {
       return (
-        modal.submitError ??
-        actions.update.error ??
-        actions.status.error ??
-        actions.photo.error
+        modal.submitError ?? actions.update.error ?? actions.status.error ?? actions.photo.error
       );
     }
     return null;
@@ -362,7 +346,10 @@ export function EmployeesPresenter(props: EmployeesPresenterProps) {
         </div>
       </div>
 
-      <Dialog open={modal.kind === "create" || modal.kind === "edit"} onOpenChange={(open) => !open && closeModal()}>
+      <Dialog
+        open={modal.kind === "create" || modal.kind === "edit"}
+        onOpenChange={(open) => !open && closeModal()}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>

@@ -51,10 +51,8 @@ export function EmployeeAvatar({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const safePhotoUrl = sanitizePhotoUrl(photoUrl);
   const showImage = Boolean(safePhotoUrl && failedUrl !== safePhotoUrl);
-  const sizeClass =
-    size === "xl" ? "h-24 w-24" : size === "lg" ? "h-16 w-16" : "h-9 w-9";
-  const iconClass =
-    size === "xl" ? "h-10 w-10" : size === "lg" ? "h-8 w-8" : "h-4 w-4";
+  const sizeClass = size === "xl" ? "h-24 w-24" : size === "lg" ? "h-16 w-16" : "h-9 w-9";
+  const iconClass = size === "xl" ? "h-10 w-10" : size === "lg" ? "h-8 w-8" : "h-4 w-4";
 
   return (
     <span
@@ -69,11 +67,7 @@ export function EmployeeAvatar({
           className="h-full w-full object-cover"
         />
       ) : (
-        <User
-          data-testid="employee-photo-fallback"
-          aria-hidden="true"
-          className={iconClass}
-        />
+        <User data-testid="employee-photo-fallback" aria-hidden="true" className={iconClass} />
       )}
     </span>
   );

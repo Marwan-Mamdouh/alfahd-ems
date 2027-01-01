@@ -230,9 +230,9 @@ function WarehouseDeactivateDialogContent({
               <div className="text-xs leading-relaxed">
                 <p className="font-semibold">تنبيه تشغيلي حول التعطيل:</p>
                 <p className="mt-1 text-amber-800 dark:text-amber-300">
-                  سيتم تغيير حالة المخزن إلى <strong>معطل</strong>. لا يمكن إنشاء حركات مخزون جديدة أو
-                  تعيين موظفين أو تسجيل حضور عبر سياجه الجغرافي. تُحفظ كافة السجلات التاريخية السابقة
-                  دون حذف.
+                  سيتم تغيير حالة المخزن إلى <strong>معطل</strong>. لا يمكن إنشاء حركات مخزون جديدة
+                  أو تعيين موظفين أو تسجيل حضور عبر سياجه الجغرافي. تُحفظ كافة السجلات التاريخية
+                  السابقة دون حذف.
                 </p>
               </div>
             </div>
@@ -276,7 +276,11 @@ function WarehouseDeactivateDialogContent({
             onClick={handleConfirm}
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PowerOff className="h-4 w-4" />}
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <PowerOff className="h-4 w-4" />
+            )}
             {loading ? "جاري التعطيل..." : "تأكيد التعطيل"}
           </button>
         </div>

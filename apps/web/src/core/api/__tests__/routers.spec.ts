@@ -283,13 +283,31 @@ describe("Routers API Client Functions", () => {
     api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
       const url = config.url ?? "";
       if (url.includes("/assignments")) {
-        return { data: { data: [mockAssignment] }, status: 200, statusText: "OK", headers: {}, config };
+        return {
+          data: { data: [mockAssignment] },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
       }
       if (url.includes("/condition-history")) {
-        return { data: { data: [mockConditionHistory] }, status: 200, statusText: "OK", headers: {}, config };
+        return {
+          data: { data: [mockConditionHistory] },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
       }
       if (url.includes("/status-history")) {
-        return { data: { data: [mockStatusHistory] }, status: 200, statusText: "OK", headers: {}, config };
+        return {
+          data: { data: [mockStatusHistory] },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
       }
       return { data: {}, status: 404, statusText: "Not Found", headers: {}, config };
     };
@@ -304,4 +322,3 @@ describe("Routers API Client Functions", () => {
     expect(statusHistory).toEqual([mockStatusHistory]);
   });
 });
-

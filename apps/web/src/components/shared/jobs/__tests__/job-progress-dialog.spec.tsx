@@ -80,6 +80,8 @@ describe("JobProgressDialog ADMIN gate", () => {
       </QueryClientProvider>
     );
 
-    expect(html).not.toContain("عذراً، عمليات الاستيراد والتقارير مقتصرة على مديري النظام فقط (ADMIN)");
+    expect(html).not.toContain(
+      "عذراً، عمليات الاستيراد والتقارير مقتصرة على مديري النظام فقط (ADMIN)"
+    );
   });
 });

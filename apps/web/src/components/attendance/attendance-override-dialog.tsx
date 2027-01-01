@@ -66,17 +66,15 @@ function OverrideFormBody({
     const checkInChanged = checkInLocal !== initialCheckInLocal;
     const checkOutChanged = checkOutLocal !== initialCheckOutLocal;
 
-    const checkInIso = checkInChanged && checkInLocal
-      ? cairoDatetimeLocalToIso(checkInLocal)
-      : undefined;
+    const checkInIso =
+      checkInChanged && checkInLocal ? cairoDatetimeLocalToIso(checkInLocal) : undefined;
     if (checkInChanged && checkInLocal && !checkInIso) {
       setLocalError("صيغة وقت الحضور غير صالحة.");
       return;
     }
 
-    const checkOutIso = checkOutChanged && checkOutLocal
-      ? cairoDatetimeLocalToIso(checkOutLocal)
-      : undefined;
+    const checkOutIso =
+      checkOutChanged && checkOutLocal ? cairoDatetimeLocalToIso(checkOutLocal) : undefined;
     if (checkOutChanged && checkOutLocal && !checkOutIso) {
       setLocalError("صيغة وقت الانصراف غير صالحة.");
       return;
@@ -127,10 +125,7 @@ function OverrideFormBody({
       )}
 
       <div>
-        <label
-          htmlFor="override-status"
-          className="mb-1 block text-sm font-medium text-foreground"
-        >
+        <label htmlFor="override-status" className="mb-1 block text-sm font-medium text-foreground">
           حالة الحضور
         </label>
         <select
@@ -208,10 +203,7 @@ function OverrideFormBody({
       </div>
 
       <div>
-        <label
-          htmlFor="override-reason"
-          className="mb-1 block text-sm font-medium text-foreground"
-        >
+        <label htmlFor="override-reason" className="mb-1 block text-sm font-medium text-foreground">
           سبب التعديل الإداري <span className="text-red-600">*</span>
         </label>
         <textarea

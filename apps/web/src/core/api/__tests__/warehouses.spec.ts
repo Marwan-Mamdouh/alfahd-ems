@@ -159,4 +159,3 @@ describe("Warehouses API Client Functions", () => {
     expect(capturedUrl).toBe("/warehouses/wh-1");
   });
 });
-

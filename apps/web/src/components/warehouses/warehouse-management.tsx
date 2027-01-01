@@ -158,9 +158,7 @@ export function WarehouseManagement({
     const term = (activeFilter.search ?? "").trim().toLowerCase();
     if (!term) return warehouses;
     return warehouses.filter(
-      (w) =>
-        w.name.toLowerCase().includes(term) ||
-        w.address.toLowerCase().includes(term)
+      (w) => w.name.toLowerCase().includes(term) || w.address.toLowerCase().includes(term)
     );
   }, [warehouses, activeFilter, isControlledFilter]);
 

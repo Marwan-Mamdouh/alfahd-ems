@@ -250,19 +250,19 @@ export function ProductDetail({
                 isLowStock === null
                   ? "text-muted-foreground"
                   : isLowStock && totalStock === 0
-                  ? "text-red-600"
-                  : isLowStock
-                  ? "text-amber-600"
-                  : "text-emerald-600"
+                    ? "text-red-600"
+                    : isLowStock
+                      ? "text-amber-600"
+                      : "text-emerald-600"
               }`}
             >
               {isLowStock === null
                 ? "غير متوفر"
                 : isLowStock && totalStock === 0
-                ? "نفد المخزون بالكامل"
-                : isLowStock
-                ? "مخزون منخفض"
-                : "متوفر بكمية كافية"}
+                  ? "نفد المخزون بالكامل"
+                  : isLowStock
+                    ? "مخزون منخفض"
+                    : "متوفر بكمية كافية"}
             </p>
           </div>
         </div>
@@ -285,11 +285,13 @@ export function ProductDetail({
           <div className="flex items-start gap-3.5">
             <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="space-y-2">
-              <h3 className="text-base font-bold">صنف خاضع للتتبع الفردي برقم السيريال (Serial Number)</h3>
+              <h3 className="text-base font-bold">
+                صنف خاضع للتتبع الفردي برقم السيريال (Serial Number)
+              </h3>
               <p className="max-w-3xl text-xs leading-relaxed opacity-90">
-                هذا الصنف خاضع لإدارة الأصول والتتبع الفردي برقم السيريال (راوترات وأجهزة معرّفة). يمنع
-                النظام الحركات الكمية المجردة عليه لحماية دورة حياة العهدة والتتبع. يتم تسجيل استلام،
-                صرف، فحص، وانتقال هذه الأجهزة حصرياً من خلال شاشة إدارة الراوترات.
+                هذا الصنف خاضع لإدارة الأصول والتتبع الفردي برقم السيريال (راوترات وأجهزة معرّفة).
+                يمنع النظام الحركات الكمية المجردة عليه لحماية دورة حياة العهدة والتتبع. يتم تسجيل
+                استلام، صرف، فحص، وانتقال هذه الأجهزة حصرياً من خلال شاشة إدارة الراوترات.
               </p>
               {(trimmedRoutersHref || onNavigateToRouters) && (
                 <div className="pt-1">

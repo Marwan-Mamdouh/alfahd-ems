@@ -57,8 +57,7 @@ api.interceptors.request.use((config) => {
   // can compute the proper multipart boundary automatically rather than JSON-serializing it.
   const isFormData =
     (typeof FormData !== "undefined" && config.data instanceof FormData) ||
-    (Boolean(config.data) &&
-      typeof (config.data as Record<string, unknown>).append === "function");
+    (Boolean(config.data) && typeof (config.data as Record<string, unknown>).append === "function");
 
   if (isFormData && config.headers) {
     if ("delete" in config.headers && typeof config.headers.delete === "function") {

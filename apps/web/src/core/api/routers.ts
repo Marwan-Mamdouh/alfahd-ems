@@ -17,9 +17,7 @@ import type {
 /**
  * Fetch paginated routers with optional filtering.
  */
-export async function fetchRouters(
-  params?: RouterQueryDto
-): Promise<PaginatedResult<RouterDto>> {
+export async function fetchRouters(params?: RouterQueryDto): Promise<PaginatedResult<RouterDto>> {
   const page = params?.page ?? 1;
   const pageSize = params?.limit ?? 20;
 
@@ -49,38 +47,23 @@ export async function fetchRouterById(id: string): Promise<RouterDto> {
  * Register / receive a physical router asset (ADMIN, WAREHOUSE_STAFF).
  */
 export async function createRouter(dto: CreateRouterDto): Promise<RouterDto> {
-  const response = await api.post<{ data: RouterDto }>(
-    ENDPOINTS.routers.create,
-    dto
-  );
+  const response = await api.post<{ data: RouterDto }>(ENDPOINTS.routers.create, dto);
   return unwrap(response);
 }
 
 /**
  * Hand custody of an available router over to a technician (ADMIN, WAREHOUSE_STAFF).
  */
-export async function assignRouter(
-  id: string,
-  dto: AssignRouterDto
-): Promise<RouterDto> {
-  const response = await api.post<{ data: RouterDto }>(
-    ENDPOINTS.routers.assign(id),
-    dto
-  );
+export async function assignRouter(id: string, dto: AssignRouterDto): Promise<RouterDto> {
+  const response = await api.post<{ data: RouterDto }>(ENDPOINTS.routers.assign(id), dto);
   return unwrap(response);
 }
 
 /**
  * Transition router lifecycle along the approved state machine (ADMIN, WAREHOUSE_STAFF).
  */
-export async function transitionRouter(
-  id: string,
-  dto: TransitionRouterDto
-): Promise<RouterDto> {
-  const response = await api.patch<{ data: RouterDto }>(
-    ENDPOINTS.routers.transition(id),
-    dto
-  );
+export async function transitionRouter(id: string, dto: TransitionRouterDto): Promise<RouterDto> {
+  const response = await api.patch<{ data: RouterDto }>(ENDPOINTS.routers.transition(id), dto);
   return unwrap(response);
 }
 
@@ -91,19 +74,14 @@ export async function updateRouterCondition(
   id: string,
   dto: UpdateRouterConditionDto
 ): Promise<RouterDto> {
-  const response = await api.patch<{ data: RouterDto }>(
-    ENDPOINTS.routers.condition(id),
-    dto
-  );
+  const response = await api.patch<{ data: RouterDto }>(ENDPOINTS.routers.condition(id), dto);
   return unwrap(response);
 }
 
 /**
  * Retrieve chronological custody assignment history for an individual router.
  */
-export async function fetchRouterAssignments(
-  id: string
-): Promise<RouterAssignmentDto[]> {
+export async function fetchRouterAssignments(id: string): Promise<RouterAssignmentDto[]> {
   const response = await api.get<{ data: RouterAssignmentDto[] }>(
     ENDPOINTS.routers.assignments(id)
   );
@@ -125,12 +103,9 @@ export async function fetchRouterConditionHistory(
 /**
  * Retrieve lifecycle transition audit history for a router.
  */
-export async function fetchRouterStatusHistory(
-  id: string
-): Promise<RouterStatusHistoryDto[]> {
+export async function fetchRouterStatusHistory(id: string): Promise<RouterStatusHistoryDto[]> {
   const response = await api.get<{ data: RouterStatusHistoryDto[] }>(
     ENDPOINTS.routers.statusHistory(id)
   );
   return unwrap(response);
 }
-

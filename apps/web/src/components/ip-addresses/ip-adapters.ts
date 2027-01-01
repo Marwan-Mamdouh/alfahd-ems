@@ -53,13 +53,8 @@ export function deriveIpCapabilities(role?: Role | null): IpCapabilities {
   return getIpCapabilities(role);
 }
 
-export function hasIpActionCapability(
-  capabilities: IpCapabilities,
-  action: IpActionType
-): boolean {
-  return action === "reserve" || action === "release"
-    ? capabilities.reserve
-    : capabilities.archive;
+export function hasIpActionCapability(capabilities: IpCapabilities, action: IpActionType): boolean {
+  return action === "reserve" || action === "release" ? capabilities.reserve : capabilities.archive;
 }
 
 export function buildIpQueryParams(

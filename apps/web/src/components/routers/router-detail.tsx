@@ -162,7 +162,8 @@ export function RouterDetail({
             <div>
               <p className="text-sm font-semibold">حالة نهائية غير قابلة للتغيير</p>
               <p className="mt-1 text-xs leading-relaxed">
-                هذا الجهاز مسجل في حالة نهائية ({statusConfig.label}). بموجب قواعد الحوكمة والرقابة المعتمدة، لا يمكن نقل عهدته أو تغيير حالته أو تعديل موقعه.
+                هذا الجهاز مسجل في حالة نهائية ({statusConfig.label}). بموجب قواعد الحوكمة والرقابة
+                المعتمدة، لا يمكن نقل عهدته أو تغيير حالته أو تعديل موقعه.
               </p>
             </div>
           </div>
@@ -269,9 +270,12 @@ export function RouterDetail({
       {/* Three Audit Views */}
       <div>
         <div className="mb-3">
-          <h2 className="text-lg font-bold text-foreground">سجلات التدقيق الرقابي (Triple Audit)</h2>
+          <h2 className="text-lg font-bold text-foreground">
+            سجلات التدقيق الرقابي (Triple Audit)
+          </h2>
           <p className="text-xs text-muted-foreground">
-            تتبع مستقل لكل من: حركات العهدة، وتغيرات الحالة الفيزيائية والموقع، وانتقالات دورة الحياة.
+            تتبع مستقل لكل من: حركات العهدة، وتغيرات الحالة الفيزيائية والموقع، وانتقالات دورة
+            الحياة.
           </p>
         </div>
 

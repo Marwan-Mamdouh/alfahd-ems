@@ -40,24 +40,14 @@ describe("IpForm & IPv4 Validator (Task B6 / F6)", () => {
   describe("IpForm Component Rendering", () => {
     it("returns null when isOpen is false", () => {
       const html = renderToStaticMarkup(
-        <IpForm
-          isOpen={false}
-          onClose={vi.fn()}
-          onSubmit={vi.fn()}
-          mode="create"
-        />
+        <IpForm isOpen={false} onClose={vi.fn()} onSubmit={vi.fn()} mode="create" />
       );
       expect(html).toBe("");
     });
 
     it("renders create dialog with input fields, UI primitives, and IPv4-only validation hint", () => {
       const html = renderToStaticMarkup(
-        <IpForm
-          isOpen={true}
-          onClose={vi.fn()}
-          onSubmit={vi.fn()}
-          mode="create"
-        />
+        <IpForm isOpen={true} onClose={vi.fn()} onSubmit={vi.fn()} mode="create" />
       );
 
       expect(html).toContain("تسجيل عنوان IP جديد");

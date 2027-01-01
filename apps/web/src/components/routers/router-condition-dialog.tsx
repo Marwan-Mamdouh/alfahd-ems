@@ -119,22 +119,12 @@ function RouterConditionDialogBody({
   serverError,
   conflict,
 }: RouterConditionDialogBodyProps) {
-  const [condition, setCondition] = useState<RouterPhysicalCondition>(
-    router.physicalCondition
-  );
+  const [condition, setCondition] = useState<RouterPhysicalCondition>(router.physicalCondition);
   const [locationType, setLocationType] = useState<"warehouse" | "external" | "unchanged">(
-    router.externalLocation
-      ? "external"
-      : router.warehouseId
-      ? "warehouse"
-      : "unchanged"
+    router.externalLocation ? "external" : router.warehouseId ? "warehouse" : "unchanged"
   );
-  const [warehouseId, setWarehouseId] = useState<string>(
-    router.warehouseId ?? ""
-  );
-  const [externalLocation, setExternalLocation] = useState<string>(
-    router.externalLocation ?? ""
-  );
+  const [warehouseId, setWarehouseId] = useState<string>(router.warehouseId ?? "");
+  const [externalLocation, setExternalLocation] = useState<string>(router.externalLocation ?? "");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<{
     warehouseId?: string;
@@ -153,13 +143,10 @@ function RouterConditionDialogBody({
       return null;
     }
 
-    const effectiveWarehouseId =
-      locationType === "unchanged" ? router.warehouseId : warehouseId;
+    const effectiveWarehouseId = locationType === "unchanged" ? router.warehouseId : warehouseId;
     const wasUsable = router.physicalCondition === "SERVICEABLE" && Boolean(router.warehouseId);
     const willBeUsable =
-      condition === "SERVICEABLE" &&
-      locationType !== "external" &&
-      Boolean(effectiveWarehouseId);
+      condition === "SERVICEABLE" && locationType !== "external" && Boolean(effectiveWarehouseId);
 
     if (wasUsable && !willBeUsable) {
       return "تنبيه رقابي: سيتم خصم وحدة من الرصيد الصالح للاستخدام بالمخزن (-1 تسوية جردية) وإغلاق عهدة المخزن الحالية.";
@@ -204,8 +191,7 @@ function RouterConditionDialogBody({
         physicalCondition: condition,
         locationType,
         warehouseId: locationType === "warehouse" ? warehouseId : undefined,
-        externalLocation:
-          locationType === "external" ? externalLocation.trim() : undefined,
+        externalLocation: locationType === "external" ? externalLocation.trim() : undefined,
         reason: reason.trim(),
       });
 
@@ -269,7 +255,8 @@ function RouterConditionDialogBody({
             <div>
               <p className="text-sm font-semibold">حالة نهائية غير قابلة للتعديل</p>
               <p className="mt-1 text-xs leading-relaxed">
-                لا يمكن تعديل الحالة الفيزيائية أو موقع جهاز في حالة نهائية (مفقود أو مكهن خارج الخدمة).
+                لا يمكن تعديل الحالة الفيزيائية أو موقع جهاز في حالة نهائية (مفقود أو مكهن خارج
+                الخدمة).
               </p>
             </div>
           </div>
@@ -445,9 +432,7 @@ function RouterConditionDialogBody({
               placeholder="أدخل سبب التعديل (مثال: كسر هوائي الجهاز، فحص بعد الصيانة الدورية، نقل للصيانة الخارجية...)"
               className="w-full resize-none rounded-lg border border-input bg-background p-3 text-sm outline-none transition-colors focus:border-teal-500"
             />
-            {errors.reason && (
-              <p className="mt-1 text-xs text-red-600">{errors.reason}</p>
-            )}
+            {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason}</p>}
           </div>
 
           {/* Server / Conflict Error Alert */}
@@ -493,4 +478,3 @@ function RouterConditionDialogBody({
     </div>
   );
 }
-

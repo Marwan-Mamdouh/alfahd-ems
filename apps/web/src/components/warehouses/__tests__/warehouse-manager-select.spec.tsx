@@ -223,11 +223,7 @@ describe("WarehouseManagerSelect Component & Logic", () => {
       expect(screen.getByText(/عادل عبد المنعم/)).toBeTruthy();
 
       rerender(
-        <WarehouseManagerSelect
-          value="unlisted-mgr-77"
-          onChange={vi.fn()}
-          options={mockOptions}
-        />
+        <WarehouseManagerSelect value="unlisted-mgr-77" onChange={vi.fn()} options={mockOptions} />
       );
 
       expect(screen.getByText("بيانات المدير الحالي غير متاحة")).toBeTruthy();
@@ -236,24 +232,17 @@ describe("WarehouseManagerSelect Component & Logic", () => {
 
     it("disables trigger when loading or disabled", () => {
       const { rerender } = render(
-        <WarehouseManagerSelect
-          value=""
-          onChange={vi.fn()}
-          options={{ kind: "loading" }}
-        />
+        <WarehouseManagerSelect value="" onChange={vi.fn()} options={{ kind: "loading" }} />
       );
 
-      const trigger = screen.getByRole("button", { name: "اختيار مدير المخزن" }) as HTMLButtonElement;
+      const trigger = screen.getByRole("button", {
+        name: "اختيار مدير المخزن",
+      }) as HTMLButtonElement;
       expect(trigger.disabled).toBe(true);
       expect(trigger.textContent).toContain("جاري تحميل قائمة المديرين...");
 
       rerender(
-        <WarehouseManagerSelect
-          value=""
-          onChange={vi.fn()}
-          options={mockOptions}
-          disabled={true}
-        />
+        <WarehouseManagerSelect value="" onChange={vi.fn()} options={mockOptions} disabled={true} />
       );
       expect(
         (screen.getByRole("button", { name: "اختيار مدير المخزن" }) as HTMLButtonElement).disabled

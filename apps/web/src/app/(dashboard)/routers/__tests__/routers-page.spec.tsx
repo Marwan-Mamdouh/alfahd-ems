@@ -899,7 +899,10 @@ describe("RoutersPage Integration Boundary (Issue #86/#89)", () => {
 
     const assignMutateAsync = vi.fn().mockRejectedValue({
       isAxiosError: true,
-      response: { status: 409, data: { message: "Router is already assigned to another technician" } },
+      response: {
+        status: 409,
+        data: { message: "Router is already assigned to another technician" },
+      },
     });
     const transitionMutateAsync = vi.fn().mockResolvedValue(mockRouters[0]);
     const conditionMutateAsync = vi.fn().mockResolvedValue(mockRouters[0]);
@@ -1044,12 +1047,9 @@ describe("RoutersPage Integration Boundary (Issue #86/#89)", () => {
     fireEvent.change(screen.getByLabelText("الحالة الجديدة المستهدفة *"), {
       target: { value: "DAMAGED" },
     });
-    fireEvent.change(
-      screen.getByLabelText("سبب الانتقال التشغيلي (مطلوب للتدقيق الرقابي) *"),
-      {
-        target: { value: "تلف مزود الطاقة" },
-      }
-    );
+    fireEvent.change(screen.getByLabelText("سبب الانتقال التشغيلي (مطلوب للتدقيق الرقابي) *"), {
+      target: { value: "تلف مزود الطاقة" },
+    });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "تأكيد تغيير الحالة" }));
     });

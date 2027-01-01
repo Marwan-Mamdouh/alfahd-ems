@@ -59,17 +59,26 @@ test.describe("Phase 2 IPv4 Pool Flow: CRUD, Lifecycle, Conflict/No-Retry & 1000
     await page.getByTestId("action-confirm-btn").click();
     await expect(page.getByTestId("ip-page-notification")).toContainText("تم حجز العنوان");
 
-    await page.getByRole("button", { name: /^تحرير$/ }).first().click();
+    await page
+      .getByRole("button", { name: /^تحرير$/ })
+      .first()
+      .click();
     await page.getByTestId("action-confirm-btn").click();
     await expect(page.getByTestId("ip-page-notification")).toContainText("تم تحرير العنوان");
 
-    await page.getByRole("button", { name: /^أرشفة$/ }).first().click();
+    await page
+      .getByRole("button", { name: /^أرشفة$/ })
+      .first()
+      .click();
     await page.getByTestId("action-confirm-btn").click();
     await expect(page.getByTestId("ip-page-notification")).toContainText("تم أرشفة العنوان");
 
     // Switch filter to "الجميع" so archived IP stays visible
     await page.getByTestId("filter-archived-all").click();
-    await page.getByRole("button", { name: /^إلغاء الأرشفة$/ }).first().click();
+    await page
+      .getByRole("button", { name: /^إلغاء الأرشفة$/ })
+      .first()
+      .click();
     await page.getByTestId("action-confirm-btn").click();
     await expect(page.getByTestId("ip-page-notification")).toContainText("تم إلغاء أرشفة العنوان");
 
