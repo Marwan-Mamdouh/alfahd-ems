@@ -612,6 +612,8 @@ describe('Routers (e2e)', () => {
           name: 'Delta Fiber Customer',
           phone: '+201001112233',
           address: 'Giza',
+          gpsLat: 30.0609,
+          gpsLng: 31.2001,
           status: 'ACTIVE',
         })
         .returning();

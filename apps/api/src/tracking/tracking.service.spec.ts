@@ -105,6 +105,8 @@ describe('TrackingService (PGLite)', () => {
       name: 'Customer One',
       phone: '+201000000001',
       address: 'Cairo',
+      gpsLat: 30.0444,
+      gpsLng: 31.2357,
     });
 
     await harness.db.insert(tickets).values([

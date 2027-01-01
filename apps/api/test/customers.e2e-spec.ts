@@ -90,12 +90,18 @@ describe('Customers (e2e, PGLite)', () => {
       const res2 = await request(app.getHttpServer())
         .post('/customers')
         .set(csHeader)
-        .send({ name: 'Mona Ali', phone: '+201009876543', address: 'Maadi, Cairo' })
+        .send({
+          name: 'Mona Ali',
+          phone: '+201009876543',
+          address: 'Maadi, Cairo',
+          gpsLat: 29.9602,
+          gpsLng: 31.2569,
+        })
         .expect(201);
 
       const created2 = envelopeData<CustomerDto>(res2);
-      expect(created2.gpsLat).toBeNull();
-      expect(created2.gpsLng).toBeNull();
+      expect(created2.gpsLat).toBe(29.9602);
+      expect(created2.gpsLng).toBe(31.2569);
     });
 
     it('returns 400 for empty, whitespace-only, or out-of-range GPS values', async () => {
@@ -135,14 +141,26 @@ describe('Customers (e2e, PGLite)', () => {
       const c1Res = await request(app.getHttpServer())
         .post('/customers')
         .set(csHeader)
-        .send({ name: '100% Fiber', phone: '01001111111', address: 'Giza' })
+        .send({
+          name: '100% Fiber',
+          phone: '01001111111',
+          address: 'Giza',
+          gpsLat: 30.0609,
+          gpsLng: 31.2001,
+        })
         .expect(201);
       const c1 = envelopeData<CustomerDto>(c1Res);
 
       await request(app.getHttpServer())
         .post('/customers')
         .set(csHeader)
-        .send({ name: 'Sara Two', phone: '01002222222', address: 'Alex' })
+        .send({
+          name: 'Sara Two',
+          phone: '01002222222',
+          address: 'Alex',
+          gpsLat: 31.2156,
+          gpsLng: 29.9461,
+        })
         .expect(201);
 
       const listRes = await request(app.getHttpServer())
@@ -206,7 +224,13 @@ describe('Customers (e2e, PGLite)', () => {
       const createRes = await request(app.getHttpServer())
         .post('/customers')
         .set(csHeader)
-        .send({ name: 'Omar', phone: '01003333333', address: 'Nasr City' })
+        .send({
+          name: 'Omar',
+          phone: '01003333333',
+          address: 'Nasr City',
+          gpsLat: 30.0561,
+          gpsLng: 31.3301,
+        })
         .expect(201);
       const created = envelopeData<CustomerDto>(createRes);
 

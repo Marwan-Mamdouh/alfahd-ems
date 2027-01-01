@@ -147,7 +147,7 @@ describe('Intraday Suggestions (e2e, B4, PGLite)', () => {
         address: 'Cairo',
         gpsLat: null,
         gpsLng: null,
-        status: 'ACTIVE',
+        status: 'SUSPENDED',
       },
     ]);
   });

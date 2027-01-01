@@ -306,8 +306,7 @@ export const routerAssignments = pgTable(
     holderType: routerHolderTypeEnum('holder_type').notNull(),
     warehouseId: uuid('warehouse_id').references(() => warehouses.id),
     technicianId: uuid('technician_id').references(() => users.id),
-    // Customer FK deferred to M4a - bare nullable UUID
-    customerId: uuid('customer_id'),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'restrict' }),
     assignedAt: timestamp('assigned_at', { withTimezone: true }).defaultNow().notNull(),
     releasedAt: timestamp('released_at', { withTimezone: true }),
     assignedBy: uuid('assigned_by')
@@ -378,8 +377,7 @@ export const ipAddresses = pgTable(
     address: inet('address').notNull().unique(),
     status: ipStatusEnum('status').default('FREE').notNull(),
     isArchived: boolean('is_archived').default(false).notNull(),
-    // Customer FK deferred to M4a - bare nullable UUID
-    customerId: uuid('customer_id'),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'restrict' }),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -449,6 +447,8 @@ export const customers = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     phone: varchar('phone', { length: 50 }).notNull(),
     address: varchar('address', { length: 255 }).notNull(),
+    nationalId: varchar('national_id', { length: 30 }),
+    subscriptionPlan: varchar('subscription_plan', { length: 100 }),
     gpsLat: doublePrecision('gps_lat'),
     gpsLng: doublePrecision('gps_lng'),
     status: customerStatusEnum('status').default('ACTIVE').notNull(),
@@ -458,6 +458,9 @@ export const customers = pgTable(
   (table) => [
     index('idx_customers_status').on(table.status),
     index('idx_customers_phone').on(table.phone),
+    uniqueIndex('idx_customers_national_id_unique')
+      .on(table.nationalId)
+      .where(sql`${table.nationalId} IS NOT NULL`),
     check(
       'customers_gps_lat_range',
       sql`${table.gpsLat} IS NULL OR (${table.gpsLat} >= -90 AND ${table.gpsLat} <= 90)`,
@@ -465,6 +468,10 @@ export const customers = pgTable(
     check(
       'customers_gps_lng_range',
       sql`${table.gpsLng} IS NULL OR (${table.gpsLng} >= -180 AND ${table.gpsLng} <= 180)`,
+    ),
+    check(
+      'customers_active_requires_gps',
+      sql`${table.status} != 'ACTIVE' OR (${table.gpsLat} IS NOT NULL AND ${table.gpsLng} IS NOT NULL)`,
     ),
   ],
 );
@@ -474,8 +481,9 @@ export const tickets = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     ticketNumber: varchar('ticket_number', { length: 50 }).notNull(),
-    // Bare UUID: No DB-level FK constraint until M4a customer reconciliation
-    customerId: uuid('customer_id').notNull(),
+    customerId: uuid('customer_id')
+      .references(() => customers.id, { onDelete: 'restrict' })
+      .notNull(),
     type: ticketTypeEnum('type').notNull(),
     priority: ticketPriorityEnum('priority').default('MEDIUM').notNull(),
     status: ticketStatusEnum('status').default('PENDING').notNull(),

@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTableConfig } from 'drizzle-orm/pg-core';
+import { eq } from 'drizzle-orm';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createPgliteTestDb, type PgliteTestDb } from '../../../test/helpers/pglite-db.js';
 import {
   assignmentBatches,
   assignmentSuggestions,
@@ -9,7 +11,9 @@ import {
   deviceTokens,
   ipAddresses,
   ipHistory,
+  products,
   routerAssignments,
+  routers,
   routerStatusHistory,
   systemSettingHistory,
   systemSettings,
@@ -18,6 +22,7 @@ import {
   ticketRoutes,
   ticketStatusHistory,
   tickets,
+  users,
 } from './index.js';
 
 describe('routerStatusHistory schema and database constraints', () => {
@@ -155,7 +160,7 @@ describe('ipHistory schema and audit columns', () => {
 describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
   const drizzleDir = path.resolve(__dirname, '../../../drizzle');
 
-  it('orders Phase 3 migrations linearly after 0009_mighty_domino in _journal.json', () => {
+  it('orders Phase 3 and M4a migrations linearly after 0009_mighty_domino in _journal.json', () => {
     const journalPath = path.resolve(drizzleDir, 'meta/_journal.json');
     const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
     const tags = journal.entries.map((e: { tag: string }) => e.tag);
@@ -167,10 +172,11 @@ describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
       '0010_m3a_ticket_core',
       '0011_m3b_morning_batch_dispatch',
       '0012_m3c_tracking_notifications',
+      '0013_m4a_customer_reconciliation',
     ]);
   });
 
-  it('defines M3a customer stub without M4 CRM fields and zero deferred FKs to customers', () => {
+  it('defines M3a migration history and M4a customer extensions with ON DELETE restrict FKs', () => {
     const customerConfig = getTableConfig(customers);
     const customerCols = customerConfig.columns.map((c) => c.name);
     expect(customerCols).toEqual([
@@ -178,30 +184,50 @@ describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
       'name',
       'phone',
       'address',
+      'national_id',
+      'subscription_plan',
       'gps_lat',
       'gps_lng',
       'status',
       'created_at',
       'updated_at',
     ]);
-    expect(customerCols).not.toContain('national_id');
-    expect(customerCols).not.toContain('subscription_plan');
     expect(customerCols).not.toContain('billing_account_id');
     expect(customerCols).not.toContain('contract_start');
 
+    const nationalIdUnique = customerConfig.indexes.find(
+      (idx) => idx.config.name === 'idx_customers_national_id_unique',
+    );
+    expect(nationalIdUnique).toBeDefined();
+    expect(nationalIdUnique?.config.unique).toBe(true);
+    expect(customerConfig.checks.some((c) => c.name === 'customers_active_requires_gps')).toBe(
+      true,
+    );
+
     const ticketConfig = getTableConfig(tickets);
     expect(ticketConfig.columns.map((c) => c.name)).toContain('customer_id');
-    expect(ticketConfig.foreignKeys.some((fk) => fk.reference().foreignTable === customers)).toBe(
-      false,
+    const ticketCustomerFk = ticketConfig.foreignKeys.find(
+      (fk) => fk.reference().foreignTable === customers,
     );
+    expect(ticketCustomerFk).toBeDefined();
+    expect(ticketCustomerFk?.onDelete).toBe('restrict');
+
+    const ipConfig = getTableConfig(ipAddresses);
+    const ipCustomerFk = ipConfig.foreignKeys.find(
+      (fk) => fk.reference().foreignTable === customers,
+    );
+    expect(ipCustomerFk).toBeDefined();
+    expect(ipCustomerFk?.onDelete).toBe('restrict');
 
     const routerAssignmentConfig = getTableConfig(routerAssignments);
     const raCustomerCol = routerAssignmentConfig.columns.find((c) => c.name === 'customer_id');
     expect(raCustomerCol).toBeDefined();
     expect(raCustomerCol?.notNull).toBe(false);
-    expect(
-      routerAssignmentConfig.foreignKeys.some((fk) => fk.reference().foreignTable === customers),
-    ).toBe(false);
+    const raCustomerFk = routerAssignmentConfig.foreignKeys.find(
+      (fk) => fk.reference().foreignTable === customers,
+    );
+    expect(raCustomerFk).toBeDefined();
+    expect(raCustomerFk?.onDelete).toBe('restrict');
 
     const historyConfig = getTableConfig(ticketStatusHistory);
     expect(historyConfig.name).toBe('ticket_status_history');
@@ -319,5 +345,235 @@ describe('Phase 3 schema and linear migrations (M3a -> M3b -> M3c)', () => {
     expect(snap0012.tables['public.technician_locations']).toBeDefined();
     expect(snap0012.tables['public.ticket_routes']).toBeDefined();
     expect(snap0012.tables['public.device_tokens']).toBeDefined();
+  });
+});
+
+function extractPgErrorCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  while (current && typeof current === 'object') {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+describe('M4a customer reconciliation DB constraints (PGLite)', () => {
+  let testDb: PgliteTestDb;
+
+  const USER_ID = '10000000-0000-4000-8000-000000000010';
+  const PRODUCT_ID = '20000000-0000-4000-8000-000000000010';
+  const ROUTER_ID = '30000000-0000-4000-8000-000000000010';
+  const CUSTOMER_ID = '40000000-0000-4000-8000-000000000010';
+  const MISSING_CUSTOMER_ID = '49999999-0000-4000-8000-000000000099';
+
+  beforeAll(async () => {
+    testDb = await createPgliteTestDb();
+  });
+
+  beforeEach(async () => {
+    await testDb.reset();
+    await testDb.db.insert(users).values({
+      id: USER_ID,
+      name: 'Admin',
+      email: 'm4a-admin@test.local',
+      passwordHash: 'hash',
+      role: 'ADMIN',
+    });
+    await testDb.db.insert(products).values({
+      id: PRODUCT_ID,
+      name: 'Router Model',
+      sku: 'SKU-M4A-1',
+      model: 'M4A',
+      category: 'Routers',
+      isSerialized: true,
+    });
+    await testDb.db.insert(routers).values({
+      id: ROUTER_ID,
+      serialNumber: 'SN-M4A-001',
+      productId: PRODUCT_ID,
+    });
+  });
+
+  afterAll(async () => {
+    await testDb?.close();
+  });
+
+  it('enforces customers_active_requires_gps check for ACTIVE customers while allowing null GPS for SUSPENDED/INACTIVE', async () => {
+    let latNullErr: unknown;
+    try {
+      await testDb.db.insert(customers).values({
+        name: 'No Lat Active',
+        phone: '+201000000001',
+        address: 'Cairo',
+        gpsLat: null,
+        gpsLng: 31.23,
+        status: 'ACTIVE',
+      });
+    } catch (err) {
+      latNullErr = err;
+    }
+    expect(extractPgErrorCode(latNullErr)).toBe('23514');
+
+    let lngNullErr: unknown;
+    try {
+      await testDb.db.insert(customers).values({
+        name: 'No Lng Active',
+        phone: '+201000000002',
+        address: 'Cairo',
+        gpsLat: 30.04,
+        gpsLng: null,
+        status: 'ACTIVE',
+      });
+    } catch (err) {
+      lngNullErr = err;
+    }
+    expect(extractPgErrorCode(lngNullErr)).toBe('23514');
+
+    const inserted = await testDb.db
+      .insert(customers)
+      .values([
+        {
+          name: 'Suspended No GPS',
+          phone: '+201000000003',
+          address: 'Giza',
+          gpsLat: null,
+          gpsLng: null,
+          status: 'SUSPENDED',
+        },
+        {
+          name: 'Inactive No GPS',
+          phone: '+201000000004',
+          address: 'Alex',
+          gpsLat: null,
+          gpsLng: null,
+          status: 'INACTIVE',
+        },
+      ])
+      .returning({ id: customers.id });
+    expect(inserted).toHaveLength(2);
+  });
+
+  it('enforces partial unique index on non-null national_id while allowing multiple NULLs', async () => {
+    await testDb.db.insert(customers).values([
+      {
+        name: 'Null National ID 1',
+        phone: '+201000000011',
+        address: 'Cairo',
+        gpsLat: 30.04,
+        gpsLng: 31.23,
+        nationalId: null,
+      },
+      {
+        name: 'Null National ID 2',
+        phone: '+201000000012',
+        address: 'Cairo',
+        gpsLat: 30.05,
+        gpsLng: 31.24,
+        nationalId: null,
+      },
+      {
+        name: 'With National ID',
+        phone: '+201000000013',
+        address: 'Cairo',
+        gpsLat: 30.06,
+        gpsLng: 31.25,
+        nationalId: '29501011234567',
+      },
+    ]);
+
+    let dupErr: unknown;
+    try {
+      await testDb.db.insert(customers).values({
+        name: 'Duplicate National ID',
+        phone: '+201000000014',
+        address: 'Giza',
+        gpsLat: 30.07,
+        gpsLng: 31.21,
+        nationalId: '29501011234567',
+      });
+    } catch (err) {
+      dupErr = err;
+    }
+    expect(extractPgErrorCode(dupErr)).toBe('23505');
+  });
+
+  it('rejects non-existent customer_id inserts across tickets, ip_addresses, and router_assignments', async () => {
+    let ticketErr: unknown;
+    try {
+      await testDb.db.insert(tickets).values({
+        ticketNumber: 'TKT-FK-FAIL',
+        customerId: MISSING_CUSTOMER_ID,
+        type: 'MAINTENANCE',
+        description: 'Invalid customer FK',
+        createdByUserId: USER_ID,
+      });
+    } catch (err) {
+      ticketErr = err;
+    }
+    expect(extractPgErrorCode(ticketErr)).toBe('23503');
+
+    let ipErr: unknown;
+    try {
+      await testDb.db.insert(ipAddresses).values({
+        address: '196.218.50.10',
+        status: 'RESERVED',
+        customerId: MISSING_CUSTOMER_ID,
+      });
+    } catch (err) {
+      ipErr = err;
+    }
+    expect(extractPgErrorCode(ipErr)).toBe('23503');
+
+    let raErr: unknown;
+    try {
+      await testDb.db.insert(routerAssignments).values({
+        routerId: ROUTER_ID,
+        holderType: 'CUSTOMER',
+        customerId: MISSING_CUSTOMER_ID,
+        assignedBy: USER_ID,
+      });
+    } catch (err) {
+      raErr = err;
+    }
+    expect(extractPgErrorCode(raErr)).toBe('23503');
+  });
+
+  it('blocks deleting a customer referenced by tickets, ip_addresses, or router_assignments (ON DELETE RESTRICT)', async () => {
+    await testDb.db.insert(customers).values({
+      id: CUSTOMER_ID,
+      name: 'Referenced Customer',
+      phone: '+201000000020',
+      address: 'Cairo',
+      gpsLat: 30.04,
+      gpsLng: 31.23,
+      status: 'ACTIVE',
+    });
+    await testDb.db.insert(tickets).values({
+      ticketNumber: 'TKT-RESTRICT',
+      customerId: CUSTOMER_ID,
+      type: 'MAINTENANCE',
+      description: 'Blocks delete',
+      createdByUserId: USER_ID,
+    });
+    await testDb.db.insert(ipAddresses).values({
+      address: '196.218.50.20',
+      status: 'RESERVED',
+      customerId: CUSTOMER_ID,
+    });
+    await testDb.db.insert(routerAssignments).values({
+      routerId: ROUTER_ID,
+      holderType: 'CUSTOMER',
+      customerId: CUSTOMER_ID,
+      assignedBy: USER_ID,
+    });
+
+    let deleteErr: unknown;
+    try {
+      await testDb.db.delete(customers).where(eq(customers.id, CUSTOMER_ID));
+    } catch (err) {
+      deleteErr = err;
+    }
+    expect(extractPgErrorCode(deleteErr)).toBe('23001');
   });
 });
