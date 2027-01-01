@@ -1,0 +1,13 @@
+.next/
+dist/
+build/
+out/
+coverage/
+node_modules/
+playwright-report/
+test-results/
+playwright/
+next-env.d.ts
+AGENTS.md
+*.tsbuildinfo
+*.log
