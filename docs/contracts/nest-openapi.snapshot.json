@@ -2330,6 +2330,9 @@
           },
           "403": {
             "description": "TECHNICIAN role required"
+          },
+          "404": {
+            "description": "Authenticated user not found"
           }
         },
         "security": [
