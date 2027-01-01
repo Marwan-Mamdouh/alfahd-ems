@@ -22,9 +22,7 @@ describe("ImportSummary Component", () => {
   });
 
   it("renders 0 failed rows cleanly when no errors exist", () => {
-    const html = renderToStaticMarkup(
-      <ImportSummary inserted={25} skipped={0} errors={[]} />
-    );
+    const html = renderToStaticMarkup(<ImportSummary inserted={25} skipped={0} errors={[]} />);
 
     expect(html).toContain("25");
     expect(html).toContain("0");

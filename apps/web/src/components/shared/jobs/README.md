@@ -54,7 +54,13 @@ import { Download } from "lucide-react";
 import { JobProgressDialog } from "@/components/shared/jobs/job-progress-dialog";
 import { useAttendanceReport } from "@/core/query/use-report-jobs";
 
-export function AttendanceExportButton({ startDate, endDate }: { startDate: string; endDate: string }) {
+export function AttendanceExportButton({
+  startDate,
+  endDate,
+}: {
+  startDate: string;
+  endDate: string;
+}) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const { jobId, generateReport, isGenerating } = useAttendanceReport();
 
@@ -177,4 +183,3 @@ export function ImportIpButton() {
   );
 }
 ```
-

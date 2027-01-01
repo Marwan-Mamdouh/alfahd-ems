@@ -49,9 +49,7 @@ export function ProductDeactivateDialog({
         typeof (err as { response?: { data?: { message?: string } } }).response?.data?.message ===
           "string"
       ) {
-        setLocalError(
-          (err as { response: { data: { message: string } } }).response.data.message
-        );
+        setLocalError((err as { response: { data: { message: string } } }).response.data.message);
       } else {
         setLocalError("تعذر تعطيل الصنف. يرجى مراجعة تبعيات المخزون وإعادة المحاولة.");
       }
@@ -82,10 +80,7 @@ export function ProductDeactivateDialog({
               <Archive className="h-6 w-6" />
             </div>
             <div>
-              <h2
-                id="deactivate-dialog-title"
-                className="text-lg font-bold text-foreground"
-              >
+              <h2 id="deactivate-dialog-title" className="text-lg font-bold text-foreground">
                 تعطيل وأرشفة الصنف
               </h2>
               <p id="deactivate-dialog-desc" className="text-xs text-muted-foreground">
@@ -121,9 +116,7 @@ export function ProductDeactivateDialog({
           </div>
 
           {item.description && (
-            <p className="mt-2 text-xs text-muted-foreground border-t pt-2">
-              {item.description}
-            </p>
+            <p className="mt-2 text-xs text-muted-foreground border-t pt-2">{item.description}</p>
           )}
         </div>
 
@@ -132,11 +125,13 @@ export function ProductDeactivateDialog({
           <div className="flex items-start gap-2.5">
             <Info className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
             <div className="space-y-1">
-              <p className="font-semibold">سياسة الحفاظ على البيانات (No-Hard-Delete Compliance):</p>
+              <p className="font-semibold">
+                سياسة الحفاظ على البيانات (No-Hard-Delete Compliance):
+              </p>
               <p className="leading-relaxed opacity-90">
                 لن يتم حذف هذا الصنف أو سجلاته نهائياً من قاعدة البيانات. سيتم فقط تعيين حالته إلى
-                &quot;معطّل&quot; لحظر إنشاء أوامر صرف أو استلام أو تحويل جديدة له، مع بقاء كافة الحركات
-                التاريخية والأرصدة الموثقة محفوظة في سجل التدقيق.
+                &quot;معطّل&quot; لحظر إنشاء أوامر صرف أو استلام أو تحويل جديدة له، مع بقاء كافة
+                الحركات التاريخية والأرصدة الموثقة محفوظة في سجل التدقيق.
               </p>
             </div>
           </div>

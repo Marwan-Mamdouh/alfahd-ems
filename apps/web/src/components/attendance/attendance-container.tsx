@@ -10,9 +10,7 @@ export interface AttendanceContainerProps {
   Presenter?: ComponentType<AttendanceProps>;
 }
 
-export function AttendanceContainer({
-  Presenter = AttendancePresenter,
-}: AttendanceContainerProps) {
+export function AttendanceContainer({ Presenter = AttendancePresenter }: AttendanceContainerProps) {
   const controller = useAttendanceController();
   return <Presenter {...controller} />;
 }

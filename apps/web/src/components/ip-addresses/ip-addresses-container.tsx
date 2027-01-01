@@ -1,10 +1,7 @@
 "use client";
 
 import type { ComponentType } from "react";
-import {
-  IpAddressesPresenter,
-  type IpAddressesPresenterProps,
-} from "./ip-addresses-presenter";
+import { IpAddressesPresenter, type IpAddressesPresenterProps } from "./ip-addresses-presenter";
 import { useIpAddressesController } from "./use-ip-addresses-controller";
 
 export interface IpAddressesContainerProps {

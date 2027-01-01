@@ -38,9 +38,7 @@ describe("InventoryItemForm Component (Interactive Validation, Submission & RTL)
     expect(screen.getByText("رمز الصنف (SKU) مطلوب.")).toBeTruthy();
     expect(screen.getByText("موديل الصنف مطلوب.")).toBeTruthy();
     expect(screen.getByText("تصنيف الصنف مطلوب.")).toBeTruthy();
-    expect(
-      screen.getByText("حد انخفاض المخزون يجب أن يكون رقمًا صحيحًا غير سالب.")
-    ).toBeTruthy();
+    expect(screen.getByText("حد انخفاض المخزون يجب أن يكون رقمًا صحيحًا غير سالب.")).toBeTruthy();
   });
 
   it("uppercases SKU, trims values, and submits cleaned payload", async () => {

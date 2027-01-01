@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { fetchAttendanceList, overrideAttendance } from "@/core/api/attendance";
 import { extractErrorMessage } from "@/core/api/errors";
 import { queryKeys } from "@/core/query/query-keys";
@@ -47,10 +42,7 @@ function projectAttendanceQueryResult(
 /**
  * Hook to fetch paginated and filtered attendance records with contextual totals (ADMIN only).
  */
-export function useAttendanceList(
-  params?: AttendanceListQueryDto,
-  options?: UseAttendanceOptions
-) {
+export function useAttendanceList(params?: AttendanceListQueryDto, options?: UseAttendanceOptions) {
   const query = useQuery({
     queryKey: queryKeys.attendance.list(params),
     queryFn: () => fetchAttendanceList(params),

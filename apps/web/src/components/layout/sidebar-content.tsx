@@ -40,8 +40,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   const isActive =
                     !item.comingSoon &&
                     Boolean(
-                      pathname &&
-                        (pathname === item.href || pathname.startsWith(`${item.href}/`))
+                      pathname && (pathname === item.href || pathname.startsWith(`${item.href}/`))
                     );
                   const linkClassName = cn(
                     "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",

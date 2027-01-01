@@ -18,12 +18,7 @@ describe("queryKeys factories", () => {
     expect(queryKeys.warehouses.all).toEqual(["warehouses"]);
     expect(queryKeys.warehouses.lists()).toEqual(["warehouses", "list"]);
     expect(queryKeys.warehouses.detail("wh-1")).toEqual(["warehouses", "detail", "wh-1"]);
-    expect(queryKeys.warehouses.stock("wh-1")).toEqual([
-      "warehouses",
-      "detail",
-      "wh-1",
-      "stock",
-    ]);
+    expect(queryKeys.warehouses.stock("wh-1")).toEqual(["warehouses", "detail", "wh-1", "stock"]);
     expect(queryKeys.warehouses.stock("wh-1", { limit: 20, offset: 0 })).toEqual([
       "warehouses",
       "detail",
@@ -117,4 +112,3 @@ describe("queryKeys factories", () => {
     ]);
   });
 });
-

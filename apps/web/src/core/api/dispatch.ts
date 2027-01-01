@@ -43,9 +43,7 @@ export async function updateMorningBatchSettings(
  * Manually trigger a morning batch suggestion run (`ADMIN`, `CS`).
  */
 export async function runMorningBatch(): Promise<AssignmentBatchDto> {
-  const response = await api.post<{ data: AssignmentBatchDto }>(
-    ENDPOINTS.dispatch.runMorningBatch
-  );
+  const response = await api.post<{ data: AssignmentBatchDto }>(ENDPOINTS.dispatch.runMorningBatch);
   return unwrap(response);
 }
 
@@ -55,10 +53,9 @@ export async function runMorningBatch(): Promise<AssignmentBatchDto> {
 export async function listAssignmentBatches(
   params?: QueryAssignmentBatchesDto
 ): Promise<AssignmentBatchListResult> {
-  const response = await api.get<{ data: AssignmentBatchListResult }>(
-    ENDPOINTS.dispatch.batches,
-    { params }
-  );
+  const response = await api.get<{ data: AssignmentBatchListResult }>(ENDPOINTS.dispatch.batches, {
+    params,
+  });
   return unwrap(response);
 }
 
@@ -66,9 +63,7 @@ export async function listAssignmentBatches(
  * Fetch a single assignment batch with its suggestions (`ADMIN`, `CS`).
  */
 export async function getAssignmentBatchById(id: string): Promise<AssignmentBatchDto> {
-  const response = await api.get<{ data: AssignmentBatchDto }>(
-    ENDPOINTS.dispatch.batchById(id)
-  );
+  const response = await api.get<{ data: AssignmentBatchDto }>(ENDPOINTS.dispatch.batchById(id));
   return unwrap(response);
 }
 

@@ -22,10 +22,7 @@ import {
   useRecordInbound,
   useRecordOutbound,
 } from "../use-inventory";
-import type {
-  WarehouseInventoryDto,
-  StockMovementDto,
-} from "@/core/api/types";
+import type { WarehouseInventoryDto, StockMovementDto } from "@/core/api/types";
 
 describe("Inventory React Query Integration", () => {
   let queryClient: QueryClient;
@@ -214,7 +211,9 @@ describe("Inventory React Query Integration", () => {
           },
         },
       };
-      expect(extractErrorMessage(err, "Fallback")).toBe("Insufficient stock: available 5, requested 10");
+      expect(extractErrorMessage(err, "Fallback")).toBe(
+        "Insufficient stock: available 5, requested 10"
+      );
     });
 
     it("joins array messages from validation pipe", () => {
@@ -222,7 +221,10 @@ describe("Inventory React Query Integration", () => {
         isAxiosError: true,
         response: {
           data: {
-            message: ["Mandatory justification notes required", "Target quantity cannot be negative"],
+            message: [
+              "Mandatory justification notes required",
+              "Target quantity cannot be negative",
+            ],
           },
         },
       };
@@ -247,15 +249,12 @@ describe("Inventory React Query Integration", () => {
     }
 
     it("does not request /inventory/movements or /inventory/movements/:id for CS or TECHNICIAN", async () => {
-      const adapterSpy = vi.fn<
-        (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>
-      >();
+      const adapterSpy = vi.fn<(config: InternalAxiosRequestConfig) => Promise<AxiosResponse>>();
       api.defaults.adapter = adapterSpy;
 
-      const { result: csMovements } = renderHook(
-        () => useInventoryMovements(undefined, Role.CS),
-        { wrapper: createWrapper() }
-      );
+      const { result: csMovements } = renderHook(() => useInventoryMovements(undefined, Role.CS), {
+        wrapper: createWrapper(),
+      });
       const { result: techDetail } = renderHook(
         () => useInventoryMovement("mov-1", Role.TECHNICIAN),
         { wrapper: createWrapper() }
@@ -269,7 +268,9 @@ describe("Inventory React Query Integration", () => {
     });
 
     it("fetches movement detail for ADMIN and WAREHOUSE_STAFF", async () => {
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
         data: {
           data: {
             ...mockMovement,
@@ -282,10 +283,9 @@ describe("Inventory React Query Integration", () => {
         config,
       });
 
-      const { result } = renderHook(
-        () => useInventoryMovement("mov-1", Role.WAREHOUSE_STAFF),
-        { wrapper: createWrapper() }
-      );
+      const { result } = renderHook(() => useInventoryMovement("mov-1", Role.WAREHOUSE_STAFF), {
+        wrapper: createWrapper(),
+      });
 
       await waitFor(() => {
         expect(result.current.movement?.id).toBe("mov-1");
@@ -295,7 +295,9 @@ describe("Inventory React Query Integration", () => {
     });
 
     it("caches useWarehouseInventoryStock under parameterized query keys", async () => {
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
         data: { data: { items: [mockStock], total: 1 } },
         status: 200,
         statusText: "OK",
@@ -304,10 +306,9 @@ describe("Inventory React Query Integration", () => {
       });
 
       const params = { limit: 20, offset: 20 };
-      const { result } = renderHook(
-        () => useWarehouseInventoryStock("wh-1", params),
-        { wrapper: createWrapper() }
-      );
+      const { result } = renderHook(() => useWarehouseInventoryStock("wh-1", params), {
+        wrapper: createWrapper(),
+      });
 
       await waitFor(() => {
         expect(result.current.stockItems).toHaveLength(1);
@@ -323,9 +324,27 @@ describe("Inventory React Query Integration", () => {
       const whKey = queryKeys.warehouses.list();
       const prodKey = queryKeys.products.list();
 
-      queryClient.setQueryData(invKey, { items: [mockStock], total: 1, page: 1, pageSize: 20, totalPages: 1 });
-      queryClient.setQueryData(whKey, { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 });
-      queryClient.setQueryData(prodKey, { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 });
+      queryClient.setQueryData(invKey, {
+        items: [mockStock],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+      });
+      queryClient.setQueryData(whKey, {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 0,
+      });
+      queryClient.setQueryData(prodKey, {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+        totalPages: 0,
+      });
 
       api.defaults.adapter = async () => {
         throw new Error("Insufficient stock");
@@ -350,7 +369,9 @@ describe("Inventory React Query Integration", () => {
       expect(queryClient.getQueryState(whKey)?.isInvalidated).toBe(false);
       expect(queryClient.getQueryState(prodKey)?.isInvalidated).toBe(false);
 
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
         data: { data: { inventory: mockStock, movement: mockMovement } },
         status: 201,
         statusText: "Created",

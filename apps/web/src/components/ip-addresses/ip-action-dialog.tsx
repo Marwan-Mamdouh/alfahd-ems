@@ -53,11 +53,9 @@ const ACTION_CONFIGS: Record<IpActionType, ActionConfig> = {
     description:
       "سيتم تحرير هذا العنوان وإعادته إلى حوض العناوين المتاحة (FREE) ليصبح قابلاً للتخصيص مجدداً.",
     buttonLabel: "تأكيد التحرير",
-    buttonClass:
-      "bg-emerald-600 hover:bg-emerald-700 text-white focus-visible:ring-emerald-500",
+    buttonClass: "bg-emerald-600 hover:bg-emerald-700 text-white focus-visible:ring-emerald-500",
     icon: Unlock,
-    iconContainerClass:
-      "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+    iconContainerClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
     defaultReason: "تحرير العنوان وإعادته للمخزون الحر",
   },
   archive: {
@@ -114,8 +112,7 @@ export function IpActionDialog({
   const config = ACTION_CONFIGS[action];
   const Icon = config.icon;
 
-  const isReservedArchiveBlocked =
-    action === "archive" && ip.status === IpStatus.RESERVED;
+  const isReservedArchiveBlocked = action === "archive" && ip.status === IpStatus.RESERVED;
 
   const handleClose = () => {
     if (isSubmitting) return;
@@ -145,90 +142,86 @@ export function IpActionDialog({
       testId="ip-action-dialog"
       closeButtonTestId="action-close-btn"
     >
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-action-form">
-          {errorMessage && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive"
-              data-testid="ip-action-error"
-            >
-              <AlertCircle className="size-4 shrink-0 mt-0.5" />
-              <div className="leading-relaxed">{errorMessage}</div>
-            </div>
-          )}
+      <form onSubmit={handleSubmit} className="mt-4 space-y-4" data-testid="ip-action-form">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive"
+            data-testid="ip-action-error"
+          >
+            <AlertCircle className="size-4 shrink-0 mt-0.5" />
+            <div className="leading-relaxed">{errorMessage}</div>
+          </div>
+        )}
 
-          {isReservedArchiveBlocked ? (
-            <div
-              className="flex items-start gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200"
-              data-testid="ip-action-blocked-warning"
-            >
-              <AlertTriangle className="size-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-              <div className="space-y-1">
-                <span className="font-semibold block">لا يمكن إتمام الأرشفة</span>
-                <p>
-                  هذا العنوان محجوز حالياً (RESERVED). يجب تحرير العنوان أولاً قبل التمكن من أرشفته.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {config.description}
-            </p>
-          )}
-
-          {/* Reason Input */}
-          {!isReservedArchiveBlocked && (
-            <div className="space-y-1.5">
-              <Label htmlFor="action-reason" className="text-xs font-medium text-foreground">
-                سبب الإجراء (اختياري)
-              </Label>
-              <Input
-                id="action-reason"
-                type="text"
-                value={reason}
-                onChange={(e) =>
-                  setReasonState({ key: contextKey, value: e.target.value })
-                }
-                disabled={isSubmitting}
-                placeholder={config.defaultReason}
-                className="h-10 text-xs focus-visible:border-teal-500 focus-visible:ring-teal-500/10"
-                data-testid="action-reason-input"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                سيتم تدوين هذا السبب في سجل التدقيق المالي والتشغيلي للعنوان.
+        {isReservedArchiveBlocked ? (
+          <div
+            className="flex items-start gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200"
+            data-testid="ip-action-blocked-warning"
+          >
+            <AlertTriangle className="size-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-1">
+              <span className="font-semibold block">لا يمكن إتمام الأرشفة</span>
+              <p>
+                هذا العنوان محجوز حالياً (RESERVED). يجب تحرير العنوان أولاً قبل التمكن من أرشفته.
               </p>
             </div>
-          )}
-
-          {/* Actions */}
-          <div className="mt-6 flex items-center justify-end gap-2.5 pt-2 border-t">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClose}
-              disabled={isSubmitting}
-              className="h-9 px-4 text-xs"
-              data-testid="action-cancel-btn"
-            >
-              إلغاء
-            </Button>
-            <Button
-              type="submit"
-              disabled={isSubmitting || isReservedArchiveBlocked}
-              className={`h-9 px-5 text-xs ${config.buttonClass}`}
-              data-testid="action-confirm-btn"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  جاري التنفيذ...
-                </>
-              ) : (
-                config.buttonLabel
-              )}
-            </Button>
           </div>
-        </form>
+        ) : (
+          <p className="text-xs text-muted-foreground leading-relaxed">{config.description}</p>
+        )}
+
+        {/* Reason Input */}
+        {!isReservedArchiveBlocked && (
+          <div className="space-y-1.5">
+            <Label htmlFor="action-reason" className="text-xs font-medium text-foreground">
+              سبب الإجراء (اختياري)
+            </Label>
+            <Input
+              id="action-reason"
+              type="text"
+              value={reason}
+              onChange={(e) => setReasonState({ key: contextKey, value: e.target.value })}
+              disabled={isSubmitting}
+              placeholder={config.defaultReason}
+              className="h-10 text-xs focus-visible:border-teal-500 focus-visible:ring-teal-500/10"
+              data-testid="action-reason-input"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              سيتم تدوين هذا السبب في سجل التدقيق المالي والتشغيلي للعنوان.
+            </p>
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="mt-6 flex items-center justify-end gap-2.5 pt-2 border-t">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleClose}
+            disabled={isSubmitting}
+            className="h-9 px-4 text-xs"
+            data-testid="action-cancel-btn"
+          >
+            إلغاء
+          </Button>
+          <Button
+            type="submit"
+            disabled={isSubmitting || isReservedArchiveBlocked}
+            className={`h-9 px-5 text-xs ${config.buttonClass}`}
+            data-testid="action-confirm-btn"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" />
+                جاري التنفيذ...
+              </>
+            ) : (
+              config.buttonLabel
+            )}
+          </Button>
+        </div>
+      </form>
     </IpDialogShell>
   );
 }

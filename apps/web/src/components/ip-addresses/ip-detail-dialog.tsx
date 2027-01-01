@@ -4,10 +4,7 @@ import React from "react";
 import { Globe, Loader2, ShieldAlert, User, Clock, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IpDialogShell } from "./ip-dialog-shell";
-import {
-  IpOperationalStatusBadge,
-  IpArchivedStatusBadge,
-} from "./ip-status-badge";
+import { IpOperationalStatusBadge, IpArchivedStatusBadge } from "./ip-status-badge";
 import type { IpAddressRow } from "./types";
 
 export interface IpDetailDialogProps {

@@ -85,11 +85,7 @@ describe("InventoryItemsTable Component (Low-Stock, Reactivation, Capabilities &
   });
 
   it("displays unavailable totalStock honestly when totalStock is undefined", () => {
-    render(
-      <InventoryItemsTable
-        items={[{ ...unavailableProduct, totalStock: undefined }]}
-      />
-    );
+    render(<InventoryItemsTable items={[{ ...unavailableProduct, totalStock: undefined }]} />);
 
     expect(screen.getByText("الإجمالي: غير متوفر")).toBeTruthy();
     expect(screen.queryByText("مخزون منخفض")).toBeNull();
@@ -183,11 +179,7 @@ describe("InventoryItemsTable Component (Low-Stock, Reactivation, Capabilities &
     expect(onPageChange).toHaveBeenNthCalledWith(2, 3);
 
     rerender(
-      <InventoryItemsTable
-        items={[]}
-        error="فشل استرجاع كتالوج الأصناف"
-        onRetry={onRetry}
-      />
+      <InventoryItemsTable items={[]} error="فشل استرجاع كتالوج الأصناف" onRetry={onRetry} />
     );
 
     expect(screen.getByText("فشل استرجاع كتالوج الأصناف")).toBeTruthy();

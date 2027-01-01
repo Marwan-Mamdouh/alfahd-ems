@@ -174,4 +174,3 @@ describe("Products React Query Integration", () => {
     expect(queryClient.getQueryState(routersKey)?.isInvalidated).toBe(true);
   });
 });
-

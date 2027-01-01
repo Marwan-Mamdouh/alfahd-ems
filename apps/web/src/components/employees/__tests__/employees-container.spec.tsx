@@ -143,10 +143,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
   const renderPresenter = (props: EmployeesPresenterProps) =>
     render(
       <QueryClientProvider client={queryClient}>
-        <EmployeesPresenter
-          {...props}
-          warehouses={[{ id: "wh-1", name: "Main Depot" }]}
-        />
+        <EmployeesPresenter {...props} warehouses={[{ id: "wh-1", name: "Main Depot" }]} />
       </QueryClientProvider>
     );
 
@@ -607,10 +604,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
 
     const captured: { detail?: Remote<EmployeeRow> } = {};
     function DetailProbe() {
-      captured.detail = useEmployeeDetailController(
-        "emp-1",
-        new Map([["wh-1", "Main Depot"]])
-      );
+      captured.detail = useEmployeeDetailController("emp-1", new Map([["wh-1", "Main Depot"]]));
       return null;
     }
 
@@ -676,16 +670,12 @@ describe("EmployeesContainer & Controller (#70)", () => {
     expect(within(detailDialog).getByText("في إجازة")).toBeDefined();
     expect(within(detailDialog).getByText("Main Depot")).toBeDefined();
 
-    fireEvent.click(
-      within(detailDialog).getByRole("button", { name: "تعديل بيانات الموظف" })
-    );
+    fireEvent.click(within(detailDialog).getByRole("button", { name: "تعديل بيانات الموظف" }));
     expect(screen.getByLabelText(/اسم الموظف/)).toBeDefined();
   });
 
   it("keeps the create dialog open with typed input after a rejected write", async () => {
-    const onCreate = vi
-      .fn()
-      .mockRejectedValue(new Error("البريد الإلكتروني مستخدم بالفعل"));
+    const onCreate = vi.fn().mockRejectedValue(new Error("البريد الإلكتروني مستخدم بالفعل"));
     renderPresenter(createPresenterProps({}, { onCreate }));
 
     fireEvent.click(screen.getByRole("button", { name: "إضافة موظف" }));
@@ -718,22 +708,16 @@ describe("EmployeesContainer & Controller (#70)", () => {
     });
     const openDialog = within(getOpenDialog());
     expect(openDialog.getAllByText("إضافة موظف جديد").length).toBeGreaterThan(0);
-    expect(openDialog.getByRole("alert").textContent).toContain(
-      "البريد الإلكتروني مستخدم بالفعل"
+    expect(openDialog.getByRole("alert").textContent).toContain("البريد الإلكتروني مستخدم بالفعل");
+    expect((openDialog.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe("Tariq Typed");
+    expect((openDialog.getByLabelText(/البريد الإلكتروني/) as HTMLInputElement).value).toBe(
+      "tariq@alfahd.local"
     );
-    expect((openDialog.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe(
-      "Tariq Typed"
-    );
-    expect(
-      (openDialog.getByLabelText(/البريد الإلكتروني/) as HTMLInputElement).value
-    ).toBe("tariq@alfahd.local");
     expect(openDialog.queryByText("تم بنجاح")).toBeNull();
   });
 
   it("keeps the edit dialog open with typed input after a rejected update", async () => {
-    const onUpdate = vi
-      .fn()
-      .mockRejectedValue(new Error("تعذر تحديث بيانات الموظف"));
+    const onUpdate = vi.fn().mockRejectedValue(new Error("تعذر تحديث بيانات الموظف"));
     renderPresenter(createPresenterProps({}, { onUpdate }));
 
     const nameButton = screen.getByRole("button", { name: "تفاصيل Omar Ali" });
@@ -760,12 +744,8 @@ describe("EmployeesContainer & Controller (#70)", () => {
     );
     const openDialog = within(getOpenDialog());
     expect(openDialog.getByRole("heading", { name: "تعديل بيانات الموظف" })).toBeDefined();
-    expect(openDialog.getByRole("alert").textContent).toContain(
-      "تعذر تحديث بيانات الموظف"
-    );
-    expect((openDialog.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe(
-      "Omar Edited"
-    );
+    expect(openDialog.getByRole("alert").textContent).toContain("تعذر تحديث بيانات الموظف");
+    expect((openDialog.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe("Omar Edited");
     expect((openDialog.getByLabelText(/رقم الهاتف/) as HTMLInputElement).value).toBe("");
     expect(openDialog.queryByText("تم بنجاح")).toBeNull();
   });
@@ -793,9 +773,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
     fireEvent.click(dialog.getByRole("button", { name: "حفظ التعديلات" }));
 
     await waitFor(() =>
-      expect(within(getOpenDialog()).getByRole("alert").textContent).toContain(
-        "كلٌ على حدة"
-      )
+      expect(within(getOpenDialog()).getByRole("alert").textContent).toContain("كلٌ على حدة")
     );
     expect(onUpdate).not.toHaveBeenCalled();
     expect(onStatus).not.toHaveBeenCalled();
@@ -883,11 +861,9 @@ describe("EmployeesContainer & Controller (#70)", () => {
       });
       expect(validateEmployeePhotoFile(badType)).toContain("JPEG أو PNG");
 
-      const tooLarge = new File(
-        [new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)],
-        "huge.jpg",
-        { type: "image/jpeg" }
-      );
+      const tooLarge = new File([new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)], "huge.jpg", {
+        type: "image/jpeg",
+      });
       expect(validateEmployeePhotoFile(tooLarge)).toContain("5 ميجابايت");
 
       expect(validateEmployeePhotoFile(jpegFile())).toBeNull();
@@ -927,12 +903,10 @@ describe("EmployeesContainer & Controller (#70)", () => {
         pageSize: 100,
         totalPages: 0,
       });
-      const uploadSpy = vi
-        .spyOn(employeesApi, "uploadEmployeePhoto")
-        .mockResolvedValue({
-          profilePhotoKey: "employees/photos/new-key",
-          url: "https://cdn.example.com/employees/photos/new-key.png",
-        });
+      const uploadSpy = vi.spyOn(employeesApi, "uploadEmployeePhoto").mockResolvedValue({
+        profilePhotoKey: "employees/photos/new-key",
+        url: "https://cdn.example.com/employees/photos/new-key.png",
+      });
 
       const listKey = queryKeys.employees.list({ page: 1, pageSize: 20 });
       queryClient.setQueryData(listKey, {
@@ -992,9 +966,7 @@ describe("EmployeesContainer & Controller (#70)", () => {
       });
 
       const createdDto = createMockEmployeeDto({ id: "created-emp-99", photoUrl: null });
-      const createSpy = vi
-        .spyOn(employeesApi, "createEmployee")
-        .mockResolvedValueOnce(createdDto);
+      const createSpy = vi.spyOn(employeesApi, "createEmployee").mockResolvedValueOnce(createdDto);
       const uploadSpy = vi
         .spyOn(employeesApi, "uploadEmployeePhoto")
         .mockRejectedValueOnce(new Error("Storage timeout"))
@@ -1061,11 +1033,9 @@ describe("EmployeesContainer & Controller (#70)", () => {
       fireEvent.change(fileInput, { target: { files: [invalidFile] } });
       expect(dialog.getByRole("alert").textContent).toContain("JPEG أو PNG");
 
-      const oversizedFile = new File(
-        [new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)],
-        "big.png",
-        { type: "image/png" }
-      );
+      const oversizedFile = new File([new Uint8Array(MAX_EMPLOYEE_PHOTO_BYTES + 1)], "big.png", {
+        type: "image/png",
+      });
       fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
       expect(dialog.getByRole("alert").textContent).toContain("5 ميجابايت");
       expect(onSubmit).not.toHaveBeenCalled();

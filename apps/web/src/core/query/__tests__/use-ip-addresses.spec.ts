@@ -204,8 +204,12 @@ describe("IP Addresses React Query Hooks & Invalidation (Task B6)", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.all });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.detail(mockIp.id) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.detail(mockIp.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.history(mockIp.id),
+      });
     });
 
     it("reserveIpAddress invalidates all, detail, and history queries", async () => {
@@ -227,8 +231,12 @@ describe("IP Addresses React Query Hooks & Invalidation (Task B6)", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.all });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.detail(mockIp.id) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.detail(mockIp.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.history(mockIp.id),
+      });
     });
 
     it("releaseIpAddress invalidates all, detail, and history queries", async () => {
@@ -250,8 +258,12 @@ describe("IP Addresses React Query Hooks & Invalidation (Task B6)", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.all });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.detail(mockIp.id) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.detail(mockIp.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.history(mockIp.id),
+      });
     });
 
     it("archiveIpAddress invalidates all, detail, and history queries", async () => {
@@ -273,8 +285,12 @@ describe("IP Addresses React Query Hooks & Invalidation (Task B6)", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.all });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.detail(mockIp.id) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.detail(mockIp.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.history(mockIp.id),
+      });
     });
 
     it("unarchiveIpAddress invalidates all, detail, and history queries", async () => {
@@ -296,9 +312,12 @@ describe("IP Addresses React Query Hooks & Invalidation (Task B6)", () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.all });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.detail(mockIp.id) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.ipAddresses.history(mockIp.id) });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.detail(mockIp.id),
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.ipAddresses.history(mockIp.id),
+      });
     });
   });
 });
-

@@ -152,9 +152,9 @@ describe("WarehouseDeactivateDialog Component (Criterion E & Accessibility)", ()
     );
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect((screen.getByRole("button", { name: /جاري التعطيل/ }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
+    expect(
+      (screen.getByRole("button", { name: /جاري التعطيل/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 
   it("calls onConfirm and onClose on success, and keeps dialog open with alert on 409 rejection", async () => {

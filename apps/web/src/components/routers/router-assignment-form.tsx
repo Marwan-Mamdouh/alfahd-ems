@@ -53,7 +53,9 @@ export function RouterAssignmentForm({
     notes: "",
   });
 
-  const [errors, setErrors] = useState<Partial<Record<keyof RouterAssignmentFormValues, string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<keyof RouterAssignmentFormValues, string>>>(
+    {}
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
 
@@ -161,7 +163,8 @@ export function RouterAssignmentForm({
                   {selectedRouter.serialNumber}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {selectedRouter.productName} {selectedRouter.productModel ? `(${selectedRouter.productModel})` : ""}
+                  {selectedRouter.productName}{" "}
+                  {selectedRouter.productModel ? `(${selectedRouter.productModel})` : ""}
                 </p>
               </div>
             </div>

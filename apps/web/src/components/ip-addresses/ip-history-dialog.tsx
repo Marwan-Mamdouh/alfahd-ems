@@ -1,15 +1,7 @@
 "use client";
 
 import React from "react";
-import {
-  History,
-  Clock,
-  User,
-  ArrowRight,
-  Loader2,
-  FileText,
-  ShieldAlert,
-} from "lucide-react";
+import { History, Clock, User, ArrowRight, Loader2, FileText, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IpDialogShell } from "./ip-dialog-shell";
 import type { IpHistoryAction, IpHistoryDto } from "@alfahd/types";
@@ -27,27 +19,33 @@ export interface IpHistoryDialogProps {
 const ACTION_LABELS: Record<IpHistoryAction, { label: string; badgeClass: string }> = {
   CREATE: {
     label: "إنشاء (CREATE)",
-    badgeClass: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
+    badgeClass:
+      "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
   },
   RESERVE: {
     label: "حجز (RESERVE)",
-    badgeClass: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
+    badgeClass:
+      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
   },
   RELEASE: {
     label: "تحرير (RELEASE)",
-    badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+    badgeClass:
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
   },
   ARCHIVE: {
     label: "أرشفة (ARCHIVE)",
-    badgeClass: "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    badgeClass:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
   },
   UNARCHIVE: {
     label: "إلغاء الأرشفة (UNARCHIVE)",
-    badgeClass: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300",
+    badgeClass:
+      "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300",
   },
   UPDATE_METADATA: {
     label: "تعديل الملاحظات (UPDATE_METADATA)",
-    badgeClass: "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300",
+    badgeClass:
+      "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900 dark:bg-purple-950/40 dark:text-purple-300",
   },
 };
 

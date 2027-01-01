@@ -63,10 +63,7 @@ describe("AttendanceFilters", () => {
 
   it("shows accessible invalid date range alert when from is after to", () => {
     render(
-      <AttendanceFilters
-        value={{ from: "2026-10-20", to: "2026-10-10" }}
-        onChange={vi.fn()}
-      />
+      <AttendanceFilters value={{ from: "2026-10-20", to: "2026-10-10" }} onChange={vi.fn()} />
     );
 
     const alert = screen.getByRole("alert");
@@ -82,11 +79,7 @@ describe("AttendanceFilters", () => {
     expect(screen.queryByRole("button", { name: /مسح الفلاتر/ })).toBeNull();
 
     rerender(
-      <AttendanceFilters
-        value={{ department: "TECHNICAL" }}
-        onChange={vi.fn()}
-        onReset={onReset}
-      />
+      <AttendanceFilters value={{ department: "TECHNICAL" }} onChange={vi.fn()} onReset={onReset} />
     );
 
     const clearBtn = screen.getByRole("button", { name: /مسح الفلاتر/ });
@@ -109,8 +102,8 @@ describe("AttendanceFilters", () => {
     expect((screen.getByLabelText("إلى تاريخ") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText("القسم") as HTMLSelectElement).disabled).toBe(true);
     expect((screen.getByLabelText("حالة الحضور") as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /مسح الفلاتر/ }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
+    expect(
+      (screen.getByRole("button", { name: /مسح الفلاتر/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 });

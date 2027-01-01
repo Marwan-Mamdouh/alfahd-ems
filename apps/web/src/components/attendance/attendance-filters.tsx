@@ -192,7 +192,13 @@ export function AttendanceFilters({
 
       {hasActiveFilters && (
         <div className="flex justify-end">
-          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={clearFilters}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={clearFilters}
+          >
             <X className="h-4 w-4" />
             مسح الفلاتر
           </Button>

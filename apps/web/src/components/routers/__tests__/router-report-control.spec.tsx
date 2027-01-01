@@ -65,10 +65,7 @@ describe("RouterReportControl Component (Admin-Only Export & Authenticated Downl
     const onDownload = vi.fn().mockResolvedValue(undefined);
 
     const { container, rerender } = render(
-      <RouterReportControl
-        canExport={true}
-        job={{ id: "job-1", status: "COMPLETED" }}
-      />
+      <RouterReportControl canExport={true} job={{ id: "job-1", status: "COMPLETED" }} />
     );
 
     expect(container.querySelector("a")).toBeNull();

@@ -14,10 +14,7 @@ import {
 } from "lucide-react";
 import { IpStatus } from "@alfahd/types";
 import { Button } from "@/components/ui/button";
-import {
-  IpOperationalStatusBadge,
-  IpArchivedStatusBadge,
-} from "./ip-status-badge";
+import { IpOperationalStatusBadge, IpArchivedStatusBadge } from "./ip-status-badge";
 import type { IpAddressRow } from "./types";
 
 export interface IpTableProps {
@@ -136,11 +133,7 @@ export function IpTable({
                   <td className="px-5 py-4 text-center">
                     <IpOperationalStatusBadge
                       status={row.status}
-                      testId={
-                        isFree
-                          ? `ip-status-free-${row.id}`
-                          : `ip-status-reserved-${row.id}`
-                      }
+                      testId={isFree ? `ip-status-free-${row.id}` : `ip-status-reserved-${row.id}`}
                     />
                   </td>
 
@@ -149,9 +142,7 @@ export function IpTable({
                     <IpArchivedStatusBadge
                       isArchived={isArchived}
                       testId={
-                        isArchived
-                          ? `ip-archived-badge-${row.id}`
-                          : `ip-active-badge-${row.id}`
+                        isArchived ? `ip-archived-badge-${row.id}` : `ip-active-badge-${row.id}`
                       }
                     />
                   </td>
@@ -218,9 +209,7 @@ export function IpTable({
                             disabled={isReserved}
                             className="gap-1 border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                             title={
-                              isReserved
-                                ? "لا يمكن أرشفة عنوان محجوز. حرره أولاً."
-                                : "أرشفة العنوان"
+                              isReserved ? "لا يمكن أرشفة عنوان محجوز. حرره أولاً." : "أرشفة العنوان"
                             }
                             data-testid={`archive-btn-${row.id}`}
                           >

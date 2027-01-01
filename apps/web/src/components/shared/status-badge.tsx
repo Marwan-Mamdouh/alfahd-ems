@@ -19,11 +19,7 @@ export interface StatusBadgeProps {
 /**
  * Shared config-driven status pill badge (follow-up-plan.md T-5).
  */
-export function StatusBadge({
-  config,
-  className,
-  "data-testid": testId,
-}: StatusBadgeProps) {
+export function StatusBadge({ config, className, "data-testid": testId }: StatusBadgeProps) {
   const Icon = config.icon;
 
   return (

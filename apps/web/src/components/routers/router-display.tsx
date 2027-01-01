@@ -1,22 +1,9 @@
 "use client";
 
-import {
-  AlertTriangle,
-  Building2,
-  CheckCircle2,
-  UserRound,
-  Wrench,
-} from "lucide-react";
-import type {
-  RouterHolderType,
-  RouterPhysicalCondition,
-  RouterStatus,
-} from "@alfahd/types";
+import { AlertTriangle, Building2, CheckCircle2, UserRound, Wrench } from "lucide-react";
+import type { RouterHolderType, RouterPhysicalCondition, RouterStatus } from "@alfahd/types";
 
-export const ROUTER_STATUS_CONFIG: Record<
-  RouterStatus,
-  { label: string; className: string }
-> = {
+export const ROUTER_STATUS_CONFIG: Record<RouterStatus, { label: string; className: string }> = {
   AVAILABLE: {
     label: "متاح بالمخزن",
     className:
@@ -67,15 +54,13 @@ export const ROUTER_CONDITION_CONFIG: Record<
     label: "سليم",
     auditLabel: "سليم (صالح)",
     icon: CheckCircle2,
-    className:
-      "text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border-teal-200",
+    className: "text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border-teal-200",
   },
   DAMAGED: {
     label: "تالف",
     auditLabel: "تالف",
     icon: AlertTriangle,
-    className:
-      "text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200",
+    className: "text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200",
   },
   UNDER_REPAIR: {
     label: "قيد الإصلاح",
@@ -187,8 +172,8 @@ export function RouterCustodyDisplay({
         {holderName
           ? `مركب لدى عميل (${holderName})`
           : holderId
-          ? `مركب لدى عميل (${holderId})`
-          : "مركب لدى عميل"}
+            ? `مركب لدى عميل (${holderId})`
+            : "مركب لدى عميل"}
       </span>
     </span>
   );

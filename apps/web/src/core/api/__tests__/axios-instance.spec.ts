@@ -1,16 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
-import {
-  api,
-  unwrap,
-  downloadBlob,
-  clearSessionAndBroadcast,
-} from "../axios-instance";
+import { api, unwrap, downloadBlob, clearSessionAndBroadcast } from "../axios-instance";
 import { useAuthStore } from "@/core/auth/auth.store";
 import { ENDPOINTS } from "../endpoints";
-import {
-  SESSION_EXPIRED_EVENT,
-} from "@/core/auth/auth-events";
+import { SESSION_EXPIRED_EVENT } from "@/core/auth/auth-events";
 
 describe("Axios instance and interceptors", () => {
   beforeEach(() => {

@@ -112,7 +112,9 @@ describe("AttendanceOverrideDialog (Admin Override & Audit Reason)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "حفظ التعديل" }));
 
-    expect(screen.getByRole("alert").textContent).toContain("وقت الانصراف يجب أن يكون بعد وقت الحضور");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "وقت الانصراف يجب أن يكون بعد وقت الحضور"
+    );
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -228,9 +230,9 @@ describe("AttendanceOverrideDialog (Admin Override & Audit Reason)", () => {
     expect((screen.getByLabelText(/سبب التعديل الإداري/) as HTMLTextAreaElement).disabled).toBe(
       true
     );
-    expect((screen.getByRole("button", { name: "جارٍ الحفظ..." }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
+    expect(
+      (screen.getByRole("button", { name: "جارٍ الحفظ..." }) as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 
   it("submits trimmed overrideReason and closes dialog on success", async () => {

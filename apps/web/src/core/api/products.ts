@@ -32,9 +32,7 @@ export async function fetchProducts(
  * Fetch every product page for selectors and historical label resolution.
  * The API caps `limit` at 100, so callers needing the full catalog page explicitly.
  */
-export async function fetchAllProducts(options?: {
-  activeOnly?: boolean;
-}): Promise<ProductDto[]> {
+export async function fetchAllProducts(options?: { activeOnly?: boolean }): Promise<ProductDto[]> {
   const pageSize = 100;
   const products: ProductDto[] = [];
   let offset = 0;
@@ -57,9 +55,7 @@ export async function fetchAllProducts(options?: {
  * Fetch a single product by ID.
  */
 export async function fetchProductById(id: string): Promise<ProductDto> {
-  const response = await api.get<{ data: ProductDto }>(
-    ENDPOINTS.products.byId(id)
-  );
+  const response = await api.get<{ data: ProductDto }>(ENDPOINTS.products.byId(id));
   return unwrap(response);
 }
 
@@ -67,35 +63,24 @@ export async function fetchProductById(id: string): Promise<ProductDto> {
  * Create a new product in the catalog (ADMIN, WAREHOUSE_STAFF).
  * Normalizes SKU to uppercase before submission.
  */
-export async function createProduct(
-  dto: CreateProductDto
-): Promise<ProductDto> {
+export async function createProduct(dto: CreateProductDto): Promise<ProductDto> {
   const payload: CreateProductDto = {
     ...dto,
     sku: dto.sku.trim().toUpperCase(),
   };
-  const response = await api.post<{ data: ProductDto }>(
-    ENDPOINTS.products.create,
-    payload
-  );
+  const response = await api.post<{ data: ProductDto }>(ENDPOINTS.products.create, payload);
   return unwrap(response);
 }
 
 /**
  * Update an existing product (ADMIN, WAREHOUSE_STAFF).
  */
-export async function updateProduct(
-  id: string,
-  dto: UpdateProductDto
-): Promise<ProductDto> {
+export async function updateProduct(id: string, dto: UpdateProductDto): Promise<ProductDto> {
   const payload: UpdateProductDto = {
     ...dto,
     ...(dto.sku ? { sku: dto.sku.trim().toUpperCase() } : {}),
   };
-  const response = await api.patch<{ data: ProductDto }>(
-    ENDPOINTS.products.update(id),
-    payload
-  );
+  const response = await api.patch<{ data: ProductDto }>(ENDPOINTS.products.update(id), payload);
   return unwrap(response);
 }
 
@@ -113,5 +98,3 @@ export async function deleteProduct(id: string): Promise<void> {
 export async function reactivateProduct(id: string): Promise<void> {
   await api.post(ENDPOINTS.products.reactivate(id));
 }
-
-

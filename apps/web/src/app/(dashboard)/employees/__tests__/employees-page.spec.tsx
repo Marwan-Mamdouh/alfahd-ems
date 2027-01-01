@@ -19,9 +19,7 @@ vi.mock("@/components/employees/employees-container", () => ({
   EmployeesContainer: () => <div data-testid="employees-container">Employees Container</div>,
 }));
 
-function buildPresenterProps(
-  overrides?: Partial<EmployeeProps["capabilities"]>
-): EmployeeProps {
+function buildPresenterProps(overrides?: Partial<EmployeeProps["capabilities"]>): EmployeeProps {
   const mutation = { pending: false, error: null, fieldErrors: {}, conflict: null };
   return {
     data: {
@@ -117,7 +115,12 @@ describe("Employees Route Guard & Navigation Alignment (Issue #88)", () => {
 
     render(
       <EmployeesPresenter
-        {...buildPresenterProps({ create: true, edit: true, changeStatus: true, uploadPhoto: true })}
+        {...buildPresenterProps({
+          create: true,
+          edit: true,
+          changeStatus: true,
+          uploadPhoto: true,
+        })}
       />
     );
     expect(screen.getByRole("button", { name: /إضافة موظف/ })).toBeTruthy();

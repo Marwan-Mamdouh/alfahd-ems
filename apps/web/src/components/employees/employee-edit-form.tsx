@@ -230,7 +230,10 @@ function EmployeeEditFormContent({
         </div>
 
         <div>
-          <label htmlFor="edit-emp-phone" className="mb-2 block text-sm font-medium text-foreground">
+          <label
+            htmlFor="edit-emp-phone"
+            className="mb-2 block text-sm font-medium text-foreground"
+          >
             رقم الهاتف
           </label>
           <Input

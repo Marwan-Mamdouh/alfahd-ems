@@ -176,4 +176,3 @@ describe("Products API Client Functions", () => {
     expect(capturedData).toBeUndefined();
   });
 });
-

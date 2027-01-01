@@ -9,10 +9,7 @@ import {
   UserRoundPlus,
   X,
 } from "lucide-react";
-import {
-  ALLOWED_ROUTER_TRANSITIONS,
-  type RouterStatus,
-} from "@alfahd/types";
+import { ALLOWED_ROUTER_TRANSITIONS, type RouterStatus } from "@alfahd/types";
 
 import {
   Dialog,
@@ -136,9 +133,7 @@ function RouterTransitionDialogBody({
   );
 
   const [targetStatus, setTargetStatus] = useState<RouterStatus | "">("");
-  const [targetWarehouseId, setTargetWarehouseId] = useState<string>(
-    router.warehouseId ?? ""
-  );
+  const [targetWarehouseId, setTargetWarehouseId] = useState<string>(router.warehouseId ?? "");
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<{
@@ -170,7 +165,8 @@ function RouterTransitionDialogBody({
     }
 
     if (targetStatus === "INSTALLED_AT_CUSTOMER") {
-      nextErrors.status = "التركيب لدى العميل مغلق في المرحلة الحالية وبانتظار مرحلة التذاكر (M3a).";
+      nextErrors.status =
+        "التركيب لدى العميل مغلق في المرحلة الحالية وبانتظار مرحلة التذاكر (M3a).";
     }
 
     if (requiresWarehouse && !targetWarehouseId) {
@@ -255,7 +251,8 @@ function RouterTransitionDialogBody({
             <div>
               <p className="text-sm font-semibold">حالة نهائية غير قابلة للتغيير</p>
               <p className="mt-1 text-xs leading-relaxed">
-                هذا الجهاز في حالة نهائية ({getStatusOptionLabel(router.status)}). لا يمكن تغيير حالته التشغيلية أو إعادته للخدمة بموجب اشتراطات دورة الحياة المعتمدة.
+                هذا الجهاز في حالة نهائية ({getStatusOptionLabel(router.status)}). لا يمكن تغيير
+                حالته التشغيلية أو إعادته للخدمة بموجب اشتراطات دورة الحياة المعتمدة.
               </p>
             </div>
           </div>
@@ -292,20 +289,14 @@ function RouterTransitionDialogBody({
               {allowedTransitions.map((status) => {
                 const isCustomerGate = status === "INSTALLED_AT_CUSTOMER";
                 return (
-                  <option
-                    key={status}
-                    value={status}
-                    disabled={isCustomerGate}
-                  >
+                  <option key={status} value={status} disabled={isCustomerGate}>
                     {getStatusOptionLabel(status)}
                     {isCustomerGate ? " — (مؤجل لمرحلة M3a - التذاكر)" : ""}
                   </option>
                 );
               })}
             </select>
-            {errors.status && (
-              <p className="mt-1 text-xs text-red-600">{errors.status}</p>
-            )}
+            {errors.status && <p className="mt-1 text-xs text-red-600">{errors.status}</p>}
           </div>
 
           {/* Special Prompt for ASSIGNED_TO_TECHNICIAN */}
@@ -316,7 +307,8 @@ function RouterTransitionDialogBody({
                 صرف وتخصيص الراوتر لفني
               </div>
               <p className="mt-1 text-xs leading-relaxed">
-                يتطلب تسليم الجهاز لفني توثيق استلام العهدة وتحديد الفني المستلم بدقة. يرجى استخدام شاشة التخصيص المخصصة.
+                يتطلب تسليم الجهاز لفني توثيق استلام العهدة وتحديد الفني المستلم بدقة. يرجى استخدام
+                شاشة التخصيص المخصصة.
               </p>
               {onOpenAssign && (
                 <button
@@ -386,9 +378,7 @@ function RouterTransitionDialogBody({
               placeholder="أدخل سبب الانتقال (مثال: فحص فني بعد الإرجاع، تلف أثناء النقل، تخريد نهائي...)"
               className="w-full resize-none rounded-lg border border-input bg-background p-3 text-sm outline-none transition-colors focus:border-teal-500"
             />
-            {errors.reason && (
-              <p className="mt-1 text-xs text-red-600">{errors.reason}</p>
-            )}
+            {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason}</p>}
           </div>
 
           {/* Optional Notes */}

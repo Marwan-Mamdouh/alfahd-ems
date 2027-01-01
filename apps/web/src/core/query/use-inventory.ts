@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useQuery,
-  useMutation,
-  useQueryClient,
-  keepPreviousData,
-} from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { queryKeys } from "@/core/query/query-keys";
 import {
   fetchInventoryStock,
@@ -41,10 +36,7 @@ export { extractErrorMessage } from "@/core/api/errors";
 /**
  * Hook to fetch paginated inventory stock balances across all warehouses.
  */
-export function useInventoryStock(
-  params?: QueryInventoryDto,
-  options?: UseInventoryOptions
-) {
+export function useInventoryStock(params?: QueryInventoryDto, options?: UseInventoryOptions) {
   const query = useQuery({
     queryKey: queryKeys.inventory.balances(params),
     queryFn: () => fetchInventoryStock(params),
@@ -156,9 +148,7 @@ export function useInventoryMovement(
   const isAuthorized = isMovementReadAuthorized(userRole);
 
   const query = useQuery({
-    queryKey: id
-      ? queryKeys.inventory.movementDetail(id)
-      : queryKeys.inventory.movements(),
+    queryKey: id ? queryKeys.inventory.movementDetail(id) : queryKeys.inventory.movements(),
     queryFn: () => fetchInventoryMovementById(id!),
     enabled: (options?.enabled ?? true) && isAuthorized && Boolean(id),
     staleTime: 30_000,

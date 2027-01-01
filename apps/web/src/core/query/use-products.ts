@@ -11,11 +11,7 @@ import {
   deleteProduct,
   reactivateProduct,
 } from "@/core/api/products";
-import type {
-  CreateProductDto,
-  UpdateProductDto,
-  QueryProductsDto,
-} from "@/core/api/types";
+import type { CreateProductDto, UpdateProductDto, QueryProductsDto } from "@/core/api/types";
 
 export interface UseProductsOptions {
   enabled?: boolean;
@@ -28,10 +24,7 @@ export interface UseAllProductsOptions extends UseProductsOptions {
 /**
  * Hook to fetch paginated products catalog.
  */
-export function useProducts(
-  params?: QueryProductsDto,
-  options?: UseProductsOptions
-) {
+export function useProducts(params?: QueryProductsDto, options?: UseProductsOptions) {
   const query = useQuery({
     queryKey: queryKeys.products.list(params),
     queryFn: () => fetchProducts(params),
@@ -125,8 +118,7 @@ export function useUpdateProduct() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: UpdateProductDto }) =>
-      updateProduct(id, dto),
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateProductDto }) => updateProduct(id, dto),
     onSuccess: async (_data, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.products.all }),
@@ -190,5 +182,3 @@ export function useReactivateProduct() {
  * User-facing error message extractor re-exported from @/core/api/errors.
  */
 export { extractErrorMessage } from "@/core/api/errors";
-
-

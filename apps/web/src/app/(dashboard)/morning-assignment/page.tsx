@@ -20,10 +20,7 @@ import {
 } from "@/core/query/use-dispatch";
 import { useTechniciansLookup } from "@/core/query/use-employee-lookup";
 import { useAssignTicket } from "@/core/query/use-tickets";
-import {
-  MorningAssignmentBoard,
-  MorningBatchSettingsPanel,
-} from "@/components/morning-assignment";
+import { MorningAssignmentBoard, MorningBatchSettingsPanel } from "@/components/morning-assignment";
 import { PageHeader } from "@/components/shared/page-header/page-header";
 import { TicketAssignDialog } from "@/components/tickets";
 import { lookupToTechnicianRow } from "@/components/tickets/ticket-mappers";
@@ -66,10 +63,7 @@ function MorningAssignmentContent() {
   const { technicians: rawTechnicians } = useTechniciansLookup(undefined, {
     enabled: capabilities.view,
   });
-  const technicians = useMemo(
-    () => rawTechnicians.map(lookupToTechnicianRow),
-    [rawTechnicians]
-  );
+  const technicians = useMemo(() => rawTechnicians.map(lookupToTechnicianRow), [rawTechnicians]);
 
   const runBatchMutation = useRunMorningBatch();
   const confirmBatchMutation = useConfirmAssignmentBatch();

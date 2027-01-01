@@ -38,10 +38,9 @@ export async function fetchEmployees(
 export async function fetchEmployeeLookup(
   params?: EmployeeLookupQueryDto
 ): Promise<EmployeeLookupDto[]> {
-  const response = await api.get<{ data: EmployeeLookupDto[] }>(
-    ENDPOINTS.employees.lookup,
-    { params }
-  );
+  const response = await api.get<{ data: EmployeeLookupDto[] }>(ENDPOINTS.employees.lookup, {
+    params,
+  });
   return unwrap(response);
 }
 
@@ -64,14 +63,8 @@ export async function createEmployee(dto: CreateEmployeeDto): Promise<EmployeeDt
 /**
  * Update an employee (ADMIN only).
  */
-export async function updateEmployee(
-  id: string,
-  dto: UpdateEmployeeDto
-): Promise<EmployeeDto> {
-  const response = await api.patch<{ data: EmployeeDto }>(
-    ENDPOINTS.employees.update(id),
-    dto
-  );
+export async function updateEmployee(id: string, dto: UpdateEmployeeDto): Promise<EmployeeDto> {
+  const response = await api.patch<{ data: EmployeeDto }>(ENDPOINTS.employees.update(id), dto);
   return unwrap(response);
 }
 
@@ -104,4 +97,3 @@ export async function uploadEmployeePhoto(
   );
   return unwrap(response);
 }
-

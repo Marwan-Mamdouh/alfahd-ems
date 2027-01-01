@@ -47,7 +47,9 @@ test.describe("Phase 2 Auth, Session Restore, Preview Redirects & Multi-Role RBA
     try {
       // Permitted supply routes
       await page.goto("/warehouses");
-      await expect(page.getByRole("heading", { name: "إدارة المستودعات ونقاط الإمداد" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "إدارة المستودعات ونقاط الإمداد" })
+      ).toBeVisible();
       await expect(page.getByRole("button", { name: /إضافة مخزن جديد/ })).toHaveCount(0);
 
       await page.goto("/inventory");
@@ -88,7 +90,9 @@ test.describe("Phase 2 Auth, Session Restore, Preview Redirects & Multi-Role RBA
 
     try {
       await page.goto("/warehouses");
-      await expect(page.getByRole("heading", { name: "إدارة المستودعات ونقاط الإمداد" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "إدارة المستودعات ونقاط الإمداد" })
+      ).toBeVisible();
       await expect(page.getByRole("button", { name: /إضافة مخزن جديد/ })).toHaveCount(0);
 
       await page.goto("/inventory");

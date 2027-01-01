@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 import { createElement, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { api } from "@/core/api/axios-instance";
 import { queryKeys } from "../query-keys";
-import {
-  fetchRouters,
-  fetchRouterById,
-  createRouter,
-  assignRouter,
-} from "@/core/api/routers";
+import { fetchRouters, fetchRouterById, createRouter, assignRouter } from "@/core/api/routers";
 import {
   extractErrorMessage,
   useAssignRouter,
@@ -211,7 +211,9 @@ describe("Routers React Query Integration", () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
     await queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail("router-1") });
     await queryClient.invalidateQueries({ queryKey: queryKeys.routers.statusHistory("router-1") });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory("router-1") });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.routers.assignmentHistory("router-1"),
+    });
     await queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
     await queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
 
@@ -241,8 +243,12 @@ describe("Routers React Query Integration", () => {
     // Mimic useUpdateRouterCondition onSuccess:
     await queryClient.invalidateQueries({ queryKey: queryKeys.routers.all });
     await queryClient.invalidateQueries({ queryKey: queryKeys.routers.detail("router-1") });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.routers.conditionHistory("router-1") });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.routers.assignmentHistory("router-1") });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.routers.conditionHistory("router-1"),
+    });
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.routers.assignmentHistory("router-1"),
+    });
     await queryClient.invalidateQueries({ queryKey: queryKeys.warehouses.all });
     await queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
 
@@ -272,7 +278,9 @@ describe("Routers React Query Integration", () => {
       queryClient.setQueryData(movementsKey, { items: [], total: 0 });
       queryClient.setQueryData(prodKey, []);
 
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
         data: { data: { ...mockRouter, status: "ASSIGNED_TO_TECHNICIAN" } },
         status: 200,
         statusText: "OK",
@@ -317,7 +325,9 @@ describe("Routers React Query Integration", () => {
       queryClient.setQueryData(movementsKey, { items: [], total: 0 });
       queryClient.setQueryData(prodKey, []);
 
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
         data: { data: { ...mockRouter, status: "RETURNED" } },
         status: 200,
         statusText: "OK",
@@ -363,8 +373,17 @@ describe("Routers React Query Integration", () => {
       queryClient.setQueryData(movementsKey, { items: [], total: 0 });
       queryClient.setQueryData(prodKey, []);
 
-      api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => ({
-        data: { data: { ...mockRouter, physicalCondition: "UNDER_REPAIR", warehouseId: null, externalLocation: "Repair Lab" } },
+      api.defaults.adapter = async (
+        config: InternalAxiosRequestConfig
+      ): Promise<AxiosResponse> => ({
+        data: {
+          data: {
+            ...mockRouter,
+            physicalCondition: "UNDER_REPAIR",
+            warehouseId: null,
+            externalLocation: "Repair Lab",
+          },
+        },
         status: 200,
         statusText: "OK",
         headers: {},
@@ -401,19 +420,13 @@ describe("Routers React Query Integration", () => {
     it("flags isForbidden on 403 responses across all three audit hooks", async () => {
       api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
         const headers = new AxiosHeaders();
-        throw new AxiosError(
-          "Insufficient role",
-          "ERR_BAD_REQUEST",
+        throw new AxiosError("Insufficient role", "ERR_BAD_REQUEST", config, undefined, {
+          status: 403,
+          statusText: "Forbidden",
+          headers,
           config,
-          undefined,
-          {
-            status: 403,
-            statusText: "Forbidden",
-            headers,
-            config,
-            data: { message: "Insufficient role" },
-          }
-        );
+          data: { message: "Insufficient role" },
+        });
       };
 
       const { result: asgn } = renderHook(() => useRouterAssignments("router-1"), {
@@ -486,4 +499,3 @@ describe("Routers React Query Integration", () => {
     });
   });
 });
-

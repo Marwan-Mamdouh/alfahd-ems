@@ -35,8 +35,7 @@ export function validateEmployeePhotoFile(file: File): string | null {
 
 export type WarehouseOption = { id: string; name: string };
 export type EmployeeFormSubmitResult =
-  | { ok: true }
-  | { ok: false; error: string; createdEmployeeId?: string; updatedRow?: EmployeeRow };
+  { ok: true } | { ok: false; error: string; createdEmployeeId?: string; updatedRow?: EmployeeRow };
 export type EmployeeFormSubmit = (
   values: EmployeeFormValues,
   employee: EmployeeRow | null
@@ -60,7 +59,7 @@ export function mapEmployeeToRow(
     createdAt: employee.createdAt,
     updatedAt: employee.updatedAt,
     warehouseName: employee.assignedWarehouseId
-      ? warehouseNames.get(employee.assignedWarehouseId) ?? null
+      ? (warehouseNames.get(employee.assignedWarehouseId) ?? null)
       : null,
     photoUrl: employee.photoUrl ?? null,
   };
@@ -246,7 +245,13 @@ export async function submitEmployeeFormWithHandlers(
   try {
     if (!employee) {
       const created = await handlers.onCreate(adaptFormToCreateDto(cleanedValues));
-      if (cleanedValues.photoFile && created && typeof created === "object" && "id" in created && handlers.onPhoto) {
+      if (
+        cleanedValues.photoFile &&
+        created &&
+        typeof created === "object" &&
+        "id" in created &&
+        handlers.onPhoto
+      ) {
         try {
           await handlers.onPhoto(created.id, cleanedValues.photoFile);
         } catch (photoError) {

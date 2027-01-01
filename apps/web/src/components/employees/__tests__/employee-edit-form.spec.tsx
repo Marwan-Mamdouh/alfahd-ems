@@ -38,11 +38,7 @@ describe("EmployeeEditForm", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
 
     render(
-      <EmployeeEditForm
-        employee={makeEmployee()}
-        warehouses={warehouses}
-        onSubmit={onSubmit}
-      />
+      <EmployeeEditForm employee={makeEmployee()} warehouses={warehouses} onSubmit={onSubmit} />
     );
 
     expect(screen.getByText("omar@alfahd.local")).toBeDefined();
@@ -83,11 +79,7 @@ describe("EmployeeEditForm", () => {
     });
 
     const { rerender } = render(
-      <EmployeeEditForm
-        employee={firstEmployee}
-        warehouses={warehouses}
-        onSubmit={vi.fn()}
-      />
+      <EmployeeEditForm employee={firstEmployee} warehouses={warehouses} onSubmit={vi.fn()} />
     );
 
     const nameInput = screen.getByLabelText(/اسم الموظف/) as HTMLInputElement;
@@ -96,11 +88,7 @@ describe("EmployeeEditForm", () => {
     expect(screen.getByText("اسم الموظف مطلوب.")).toBeDefined();
 
     rerender(
-      <EmployeeEditForm
-        employee={secondEmployee}
-        warehouses={warehouses}
-        onSubmit={vi.fn()}
-      />
+      <EmployeeEditForm employee={secondEmployee} warehouses={warehouses} onSubmit={vi.fn()} />
     );
 
     expect((screen.getByLabelText(/اسم الموظف/) as HTMLInputElement).value).toBe("منى إبراهيم");
@@ -118,11 +106,7 @@ describe("EmployeeEditForm", () => {
     );
 
     render(
-      <EmployeeEditForm
-        employee={makeEmployee()}
-        warehouses={warehouses}
-        onSubmit={onSubmit}
-      />
+      <EmployeeEditForm employee={makeEmployee()} warehouses={warehouses} onSubmit={onSubmit} />
     );
 
     const nameInput = screen.getByLabelText(/اسم الموظف/) as HTMLInputElement;

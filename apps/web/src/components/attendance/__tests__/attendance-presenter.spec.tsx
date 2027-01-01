@@ -101,7 +101,9 @@ describe("AttendancePresenter (A2 Contract Presentation)", () => {
       />
     );
 
-    expect(screen.getByRole("alert").textContent).toContain("غير مصرح بعرض سجلات الحضور والانصراف.");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "غير مصرح بعرض سجلات الحضور والانصراف."
+    );
     expect(screen.queryByTestId("attendance-totals-cards")).toBeNull();
   });
 

@@ -59,9 +59,7 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
 
   it("toggles between NEW_RECEIPT and EXISTING_STOCK modes and flags DAMAGED deduction", async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(
-      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />
-    );
+    render(<RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />);
 
     fireEvent.click(screen.getByRole("button", { name: /تسجيل من رصيد المخزن الحالي/ }));
     expect(
@@ -105,9 +103,7 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
         })
     );
 
-    render(
-      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />
-    );
+    render(<RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText("الرقم التسلسلي (Serial Number) *"), {
       target: { value: "SN-DUP-409" },
@@ -157,9 +153,7 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
   });
 
   it("explains UNDER_REPAIR -1 adjustment on existing stock and 0-delta/empty-custody on non-serviceable new receipt", () => {
-    render(
-      <RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={vi.fn()} />
-    );
+    render(<RouterForm products={mockProducts} warehouses={mockWarehouses} onSubmit={vi.fn()} />);
 
     // New receipt + DAMAGED => 0 usable stock delta and empty custody notice
     fireEvent.change(screen.getByLabelText("الحالة الفيزيائية الابتدائية *"), {
@@ -183,9 +177,27 @@ describe("RouterForm Component (Interactive Onboarding & Guardrails)", () => {
     render(
       <RouterForm
         products={[
-          { id: "prod-active", name: "Active Router", sku: "ACT-01", isSerialized: true, isActive: true },
-          { id: "prod-inactive", name: "Retired Router", sku: "RET-01", isSerialized: true, isActive: false },
-          { id: "prod-new", name: "New Router Model", sku: "NEW-01", isSerialized: false, isActive: true },
+          {
+            id: "prod-active",
+            name: "Active Router",
+            sku: "ACT-01",
+            isSerialized: true,
+            isActive: true,
+          },
+          {
+            id: "prod-inactive",
+            name: "Retired Router",
+            sku: "RET-01",
+            isSerialized: true,
+            isActive: false,
+          },
+          {
+            id: "prod-new",
+            name: "New Router Model",
+            sku: "NEW-01",
+            isSerialized: false,
+            isActive: true,
+          },
         ]}
         warehouses={mockWarehouses}
         onSubmit={vi.fn()}

@@ -30,12 +30,7 @@ import { IpHistoryDialog } from "./ip-history-dialog";
 import { IpImportDialog } from "./ip-import-dialog";
 import { IpTable } from "./ip-table";
 import type { IpContainerExtras } from "./use-ip-addresses-controller";
-import type {
-  IpActionType,
-  IpAddressRow,
-  IpArchivedFilter,
-  IpStatusFilter,
-} from "./types";
+import type { IpActionType, IpAddressRow, IpArchivedFilter, IpStatusFilter } from "./types";
 
 export type IpAddressesPresenterProps = IpProps &
   Partial<IpContainerExtras> & {
@@ -64,8 +59,7 @@ const STATUS_FILTER_OPTIONS: ReadonlyArray<{
   {
     value: IpStatus.RESERVED,
     label: "المحجوز (RESERVED)",
-    activeClass:
-      "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background",
+    activeClass: "bg-background text-amber-700 dark:text-amber-300 shadow-xs hover:bg-background",
     testId: "filter-status-reserved",
   },
 ];
@@ -79,15 +73,13 @@ const ARCHIVED_FILTER_OPTIONS: ReadonlyArray<{
   {
     value: "active",
     label: "النشطة فقط",
-    activeClass:
-      "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background",
+    activeClass: "bg-background text-teal-700 dark:text-teal-300 shadow-xs hover:bg-background",
     testId: "filter-archived-active",
   },
   {
     value: "archived",
     label: "المؤرشفة فقط",
-    activeClass:
-      "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background",
+    activeClass: "bg-background text-slate-700 dark:text-slate-300 shadow-xs hover:bg-background",
     testId: "filter-archived-only",
   },
   {
@@ -174,10 +166,7 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
   });
 
   const pageData = data.kind === "ready" ? data.value : null;
-  const rows = useMemo<IpAddressRow[]>(
-    () => (pageData ? [...pageData.items] : []),
-    [pageData]
-  );
+  const rows = useMemo<IpAddressRow[]>(() => (pageData ? [...pageData.items] : []), [pageData]);
 
   const totalCount = pageData?.total ?? 0;
   const pageSize = pageData?.pageSize ?? filter.limit ?? 20;
@@ -185,9 +174,7 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   const stats = useMemo(() => {
-    const freeActive = rows.filter(
-      (ip) => ip.status === IpStatus.FREE && !ip.isArchived
-    ).length;
+    const freeActive = rows.filter((ip) => ip.status === IpStatus.FREE && !ip.isArchived).length;
     const reserved = rows.filter((ip) => ip.status === IpStatus.RESERVED).length;
     const archived = rows.filter((ip) => ip.isArchived).length;
     return { total: totalCount, freeActive, reserved, archived };
@@ -284,20 +271,18 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
 
   const activeFormError =
     formMode === "create"
-      ? actions.create.conflict ?? actions.create.error
-      : actions.edit.conflict ?? actions.edit.error;
+      ? (actions.create.conflict ?? actions.create.error)
+      : (actions.edit.conflict ?? actions.edit.error);
 
   const activeActionState = actionDialog.action ? actions[actionDialog.action] : null;
-  const activeActionError =
-    activeActionState?.conflict ?? activeActionState?.error ?? null;
+  const activeActionError = activeActionState?.conflict ?? activeActionState?.error ?? null;
 
   const resolvedDetailIp = detail?.kind === "ready" ? detail.value : detailIp;
   const isDetailLoading = detail?.kind === "loading";
   const isDetailError = detail?.kind === "error";
   const detailError = detail?.kind === "error" ? detail.message : null;
 
-  const historyEntries =
-    history?.data.kind === "ready" ? [...history.data.value] : [];
+  const historyEntries = history?.data.kind === "ready" ? [...history.data.value] : [];
   const isHistoryLoading = history?.data.kind === "loading";
   const isHistoryError = history?.data.kind === "error";
   const historyError = history?.data.kind === "error" ? history.data.message : null;
@@ -315,15 +300,14 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
 
   const importResult =
     job.kind === "complete"
-      ? job.job.result ?? {
+      ? (job.job.result ?? {
           inserted: job.job.inserted,
           skipped: job.job.skipped,
           errors: job.job.errors,
-        }
+        })
       : null;
 
-  const importErrorMessage =
-    job.kind === "error" ? job.message : actions.import.error;
+  const importErrorMessage = job.kind === "error" ? job.message : actions.import.error;
 
   return (
     <div className="space-y-6" data-testid={pageTestId}>
@@ -335,9 +319,9 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
         >
           <ShieldAlert className="size-4 shrink-0" />
           <span>
-            أنت مسجل بصلاحية <strong>فني (TECHNICIAN)</strong>: يمكنك استعراض العناوين
-            وحالاتها التشغيلية بصفة قراءة فقط، وتقتصر صلاحيات الحجز والتحرير والأرشفة وسجل
-            التدقيق على الإدارة.
+            أنت مسجل بصلاحية <strong>فني (TECHNICIAN)</strong>: يمكنك استعراض العناوين وحالاتها
+            التشغيلية بصفة قراءة فقط، وتقتصر صلاحيات الحجز والتحرير والأرشفة وسجل التدقيق على
+            الإدارة.
           </span>
         </div>
       )}
@@ -384,8 +368,7 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
                 إدارة عناوين IP (IP Management)
               </h1>
               <p className="text-xs text-muted-foreground">
-                السجل المركزي الموحد لإدارة عناوين IPv4، تتبع الحالات التشغيلية، وعمليات
-                الأرشفة.
+                السجل المركزي الموحد لإدارة عناوين IPv4، تتبع الحالات التشغيلية، وعمليات الأرشفة.
               </p>
             </div>
           </div>
@@ -431,9 +414,7 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
           <p className="text-2xl font-bold text-foreground mt-2" data-testid="ip-stat-total">
             {stats.total}
           </p>
-          <p className="text-[11px] text-muted-foreground mt-1">
-            في قاعدة البيانات (حسب الفلتر)
-          </p>
+          <p className="text-[11px] text-muted-foreground mt-1">في قاعدة البيانات (حسب الفلتر)</p>
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
@@ -531,8 +512,7 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
                   onClick={() =>
                     onFilterChange({
                       ...filter,
-                      isArchived:
-                        opt.value === "all" ? undefined : opt.value === "archived",
+                      isArchived: opt.value === "all" ? undefined : opt.value === "archived",
                     })
                   }
                   className={`h-7 px-3 rounded-lg font-medium ${
@@ -578,25 +558,11 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
           items={rows}
           isLoading={data.kind === "loading"}
           canManage={canManage}
-          onReserve={
-            capabilities.reserve
-              ? (row) => openActionDialog("reserve", row)
-              : undefined
-          }
-          onRelease={
-            capabilities.reserve
-              ? (row) => openActionDialog("release", row)
-              : undefined
-          }
-          onArchive={
-            capabilities.archive
-              ? (row) => openActionDialog("archive", row)
-              : undefined
-          }
+          onReserve={capabilities.reserve ? (row) => openActionDialog("reserve", row) : undefined}
+          onRelease={capabilities.reserve ? (row) => openActionDialog("release", row) : undefined}
+          onArchive={capabilities.archive ? (row) => openActionDialog("archive", row) : undefined}
           onUnarchive={
-            capabilities.archive
-              ? (row) => openActionDialog("unarchive", row)
-              : undefined
+            capabilities.archive ? (row) => openActionDialog("unarchive", row) : undefined
           }
           onEditNotes={capabilities.edit ? handleOpenEditNotes : undefined}
           onViewHistory={capabilities.history ? handleViewHistory : undefined}
@@ -611,8 +577,8 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
           data-testid="ip-pagination"
         >
           <span>
-            عرض الصفحة <strong>{currentPage}</strong> من <strong>{totalPages}</strong>{" "}
-            (إجمالي {totalCount} عنوان)
+            عرض الصفحة <strong>{currentPage}</strong> من <strong>{totalPages}</strong> (إجمالي{" "}
+            {totalCount} عنوان)
           </span>
 
           <div className="flex items-center gap-2">
@@ -656,13 +622,9 @@ export function IpAddressesPresenter(props: IpAddressesPresenterProps) {
           onSubmit={handleFormSubmit}
           mode={formMode}
           initialValues={
-            selectedIp
-              ? { address: selectedIp.address, notes: selectedIp.notes ?? "" }
-              : undefined
+            selectedIp ? { address: selectedIp.address, notes: selectedIp.notes ?? "" } : undefined
           }
-          isSubmitting={
-            formMode === "create" ? actions.create.pending : actions.edit.pending
-          }
+          isSubmitting={formMode === "create" ? actions.create.pending : actions.edit.pending}
           errorMessage={activeFormError}
         />
       )}

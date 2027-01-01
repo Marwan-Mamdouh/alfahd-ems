@@ -261,4 +261,3 @@ describe("IP Addresses API Client Functions (Task B6)", () => {
     expect(result[0].action).toBe("CREATE");
   });
 });
-

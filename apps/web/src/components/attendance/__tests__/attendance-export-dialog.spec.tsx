@@ -53,7 +53,9 @@ describe("AttendanceExportDialog (Export Report Lifecycle)", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "تجهيز التقرير" }));
-    expect(screen.getByRole("alert").textContent).toContain("يرجى تحديد تاريخ البداية وتاريخ النهاية");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "يرجى تحديد تاريخ البداية وتاريخ النهاية"
+    );
     expect(onStartExport).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText(/من تاريخ/), { target: { value: "2026-11-20" } });

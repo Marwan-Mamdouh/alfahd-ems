@@ -178,8 +178,7 @@ function EmployeeStatusDialogContent({
             >
               {USER_STATUSES.map((statusOption) => (
                 <option key={statusOption} value={statusOption}>
-                  {statusLabel(statusOption)}{" "}
-                  {statusOption === employee.status ? "(الحالية)" : ""}
+                  {statusLabel(statusOption)} {statusOption === employee.status ? "(الحالية)" : ""}
                 </option>
               ))}
             </select>
@@ -212,8 +211,8 @@ function EmployeeStatusDialogContent({
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div>
                 <strong className="block font-semibold">إجازة رسمية (ON_LEAVE)</strong>
-                يتم تعليق إسناد المهام وجداول العمل مؤقتاً، مع بقاء صلاحيات الحساب والجلسات دون
-                إنهاء قسري.
+                يتم تعليق إسناد المهام وجداول العمل مؤقتاً، مع بقاء صلاحيات الحساب والجلسات دون إنهاء
+                قسري.
               </div>
             </div>
           )}

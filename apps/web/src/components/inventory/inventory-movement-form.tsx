@@ -120,9 +120,9 @@ export function InventoryMovementForm({
     };
   });
 
-  const [clientErrors, setClientErrors] = useState<Partial<Record<keyof InventoryMovementFormValues, string>>>(
-    {}
-  );
+  const [clientErrors, setClientErrors] = useState<
+    Partial<Record<keyof InventoryMovementFormValues, string>>
+  >({});
 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
@@ -373,8 +373,9 @@ export function InventoryMovementForm({
                   صنف خاضع للتتبع بالسيريال (راوتر / جهاز معرّف)
                 </p>
                 <p className="text-xs leading-relaxed opacity-90">
-                  هذا الصنف خاضع للتتبع الفردي برقم السيريال (Serial Number). يمنع النظام الحركات الكمية العادية عليه حفاظاً على تتبع الأصول.
-                  يرجى الانتقال إلى شاشة إدارة الراوترات لتسجيل استلام أو صرف أو تتبع هذا الجهاز.
+                  هذا الصنف خاضع للتتبع الفردي برقم السيريال (Serial Number). يمنع النظام الحركات
+                  الكمية العادية عليه حفاظاً على تتبع الأصول. يرجى الانتقال إلى شاشة إدارة الراوترات
+                  لتسجيل استلام أو صرف أو تتبع هذا الجهاز.
                 </p>
                 {(trimmedRoutersHref || onNavigateToRouters) && (
                   <div className="pt-2">
@@ -409,10 +410,10 @@ export function InventoryMovementForm({
             {effectiveType === "TRANSFER_WAREHOUSE"
               ? "المخزن المصدر *"
               : effectiveType === "OUTBOUND_TECHNICIAN" || effectiveType === "OUTBOUND"
-              ? "مخزن الصرف *"
-              : effectiveType === "RETURN_TECHNICIAN" || effectiveType === "RETURN"
-              ? "مخزن الاستلام *"
-              : "المخزن *"}
+                ? "مخزن الصرف *"
+                : effectiveType === "RETURN_TECHNICIAN" || effectiveType === "RETURN"
+                  ? "مخزن الاستلام *"
+                  : "المخزن *"}
           </label>
           <select
             id="movement-warehouse"

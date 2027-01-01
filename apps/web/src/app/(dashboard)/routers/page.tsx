@@ -206,10 +206,7 @@ function RoutersContent() {
     () => allProducts.filter((p) => p.isSerialized),
     [allProducts]
   );
-  const onboardingProducts = useMemo(
-    () => allProducts.filter((p) => p.isActive),
-    [allProducts]
-  );
+  const onboardingProducts = useMemo(() => allProducts.filter((p) => p.isActive), [allProducts]);
 
   const {
     warehouses: allWarehouses,

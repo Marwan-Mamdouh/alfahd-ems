@@ -23,11 +23,7 @@ describe("useWarehouseManagersLookup", () => {
 
   function createWrapper() {
     return function Wrapper({ children }: { children: ReactNode }) {
-      return (
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      );
+      return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
     };
   }
 
@@ -53,9 +49,7 @@ describe("useWarehouseManagersLookup", () => {
       },
     ];
 
-    api.defaults.adapter = async (
-      config: InternalAxiosRequestConfig
-    ): Promise<AxiosResponse> => {
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
       const params = config.params as EmployeeLookupQueryDto | undefined;
       recordedRequests.push({ url: config.url, params });
       const data = params?.role === Role.ADMIN ? adminUsers : staffUsers;
@@ -95,20 +89,16 @@ describe("useWarehouseManagersLookup", () => {
       ])
     );
     expect(result.current.isError).toBe(false);
-    expect(result.current.managers.map((m) => m.id)).toEqual([
-      "staff-1",
-      "admin-1",
-    ]);
+    expect(result.current.managers.map((m) => m.id)).toEqual(["staff-1", "admin-1"]);
   });
 
   it("fires zero requests when enabled is false", () => {
     const adapterSpy = vi.fn();
     api.defaults.adapter = adapterSpy;
 
-    const { result } = renderHook(
-      () => useWarehouseManagersLookup(undefined, { enabled: false }),
-      { wrapper: createWrapper() }
-    );
+    const { result } = renderHook(() => useWarehouseManagersLookup(undefined, { enabled: false }), {
+      wrapper: createWrapper(),
+    });
 
     expect(adapterSpy).not.toHaveBeenCalled();
     expect(result.current.managers).toEqual([]);

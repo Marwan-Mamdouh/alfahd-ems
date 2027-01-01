@@ -28,4 +28,3 @@ export type IpStatusFilter = "all" | IpStatus;
 export type IpArchivedFilter = "active" | "archived" | "all";
 
 export type IpActionType = "reserve" | "release" | "archive" | "unarchive";
-

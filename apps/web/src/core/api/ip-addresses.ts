@@ -48,10 +48,7 @@ export async function fetchIpAddressById(id: string): Promise<IpAddressDto> {
  * ADMIN role only.
  */
 export async function createIpAddress(dto: CreateIpDto): Promise<IpAddressDto> {
-  const response = await api.post<{ data: IpAddressDto }>(
-    ENDPOINTS.ipAddresses.create,
-    dto
-  );
+  const response = await api.post<{ data: IpAddressDto }>(ENDPOINTS.ipAddresses.create, dto);
   return unwrap(response);
 }
 
@@ -59,14 +56,8 @@ export async function createIpAddress(dto: CreateIpDto): Promise<IpAddressDto> {
  * Update metadata notes on an IP address.
  * ADMIN role only.
  */
-export async function updateIpAddress(
-  id: string,
-  dto: UpdateIpDto
-): Promise<IpAddressDto> {
-  const response = await api.patch<{ data: IpAddressDto }>(
-    ENDPOINTS.ipAddresses.update(id),
-    dto
-  );
+export async function updateIpAddress(id: string, dto: UpdateIpDto): Promise<IpAddressDto> {
+  const response = await api.patch<{ data: IpAddressDto }>(ENDPOINTS.ipAddresses.update(id), dto);
   return unwrap(response);
 }
 
@@ -74,10 +65,7 @@ export async function updateIpAddress(
  * Manually reserve an available FREE IP address.
  * ADMIN role only.
  */
-export async function reserveIpAddress(
-  id: string,
-  reason?: string
-): Promise<IpAddressDto> {
+export async function reserveIpAddress(id: string, reason?: string): Promise<IpAddressDto> {
   const response = await api.post<{ data: IpAddressDto }>(
     ENDPOINTS.ipAddresses.reserve(id),
     reason !== undefined ? { reason } : {}
@@ -89,10 +77,7 @@ export async function reserveIpAddress(
  * Release a RESERVED IP address back to FREE.
  * ADMIN role only.
  */
-export async function releaseIpAddress(
-  id: string,
-  reason?: string
-): Promise<IpAddressDto> {
+export async function releaseIpAddress(id: string, reason?: string): Promise<IpAddressDto> {
   const response = await api.post<{ data: IpAddressDto }>(
     ENDPOINTS.ipAddresses.release(id),
     reason !== undefined ? { reason } : {}
@@ -105,10 +90,7 @@ export async function releaseIpAddress(
  * Throws 409 Conflict if the IP is currently RESERVED.
  * ADMIN role only.
  */
-export async function archiveIpAddress(
-  id: string,
-  reason?: string
-): Promise<IpAddressDto> {
+export async function archiveIpAddress(id: string, reason?: string): Promise<IpAddressDto> {
   const response = await api.post<{ data: IpAddressDto }>(
     ENDPOINTS.ipAddresses.archive(id),
     reason !== undefined ? { reason } : {}
@@ -120,10 +102,7 @@ export async function archiveIpAddress(
  * Unarchive an archived IP address, restoring it to the active pool.
  * ADMIN role only.
  */
-export async function unarchiveIpAddress(
-  id: string,
-  reason?: string
-): Promise<IpAddressDto> {
+export async function unarchiveIpAddress(id: string, reason?: string): Promise<IpAddressDto> {
   const response = await api.post<{ data: IpAddressDto }>(
     ENDPOINTS.ipAddresses.unarchive(id),
     reason !== undefined ? { reason } : {}
@@ -136,9 +115,6 @@ export async function unarchiveIpAddress(
  * ADMIN role only.
  */
 export async function fetchIpHistory(id: string): Promise<IpHistoryDto[]> {
-  const response = await api.get<{ data: IpHistoryDto[] }>(
-    ENDPOINTS.ipAddresses.history(id)
-  );
+  const response = await api.get<{ data: IpHistoryDto[] }>(ENDPOINTS.ipAddresses.history(id));
   return unwrap(response);
 }
-

@@ -52,7 +52,9 @@ export function InventoryItemForm({
   const isEdit = Boolean(item);
 
   const [values, setValues] = useState<InventoryItemFormValues>(() => getInitialValues(item));
-  const [clientErrors, setClientErrors] = useState<Partial<Record<keyof InventoryItemFormValues, string>>>({});
+  const [clientErrors, setClientErrors] = useState<
+    Partial<Record<keyof InventoryItemFormValues, string>>
+  >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [localSubmitting, setLocalSubmitting] = useState(false);
 

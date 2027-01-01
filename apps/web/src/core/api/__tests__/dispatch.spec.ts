@@ -85,7 +85,9 @@ describe("dispatch API client", () => {
     const confirmPayload = {
       decisions: [{ suggestionId: "sug-1", decision: "CONFIRMED" as const }],
     };
-    vi.mocked(api.post).mockResolvedValueOnce({ data: { data: { ...batch, status: "COMPLETED" } } });
+    vi.mocked(api.post).mockResolvedValueOnce({
+      data: { data: { ...batch, status: "COMPLETED" } },
+    });
     expect((await confirmAssignmentBatch("batch-1", confirmPayload)).status).toBe("COMPLETED");
     expect(api.post).toHaveBeenCalledWith("/dispatch/batches/batch-1/confirm", confirmPayload);
 

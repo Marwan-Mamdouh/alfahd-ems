@@ -66,8 +66,8 @@ export function normalizePaginatedResponse<T>(
       typeof meta.totalPages === "number"
         ? meta.totalPages
         : total > 0
-        ? Math.ceil(total / resolvedPageSize)
-        : 0;
+          ? Math.ceil(total / resolvedPageSize)
+          : 0;
 
     return {
       items,
@@ -102,4 +102,3 @@ export function normalizePaginatedResponse<T>(
     totalPages: 0,
   };
 }
-

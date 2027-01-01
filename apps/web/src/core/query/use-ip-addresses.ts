@@ -14,11 +14,7 @@ import {
   unarchiveIpAddress,
   fetchIpHistory,
 } from "@/core/api/ip-addresses";
-import type {
-  CreateIpDto,
-  UpdateIpDto,
-  IpQueryDto,
-} from "@/core/api/types";
+import type { CreateIpDto, UpdateIpDto, IpQueryDto } from "@/core/api/types";
 
 export interface UseIpAddressesOptions {
   enabled?: boolean;
@@ -33,10 +29,7 @@ export { extractErrorMessage } from "@/core/api/errors";
  * Hook to fetch paginated IPv4 addresses with optional filtering (status, isArchived, search).
  * Supported by ADMIN and TECHNICIAN roles.
  */
-export function useIpAddresses(
-  params?: IpQueryDto,
-  options?: UseIpAddressesOptions
-) {
+export function useIpAddresses(params?: IpQueryDto, options?: UseIpAddressesOptions) {
   const query = useQuery({
     queryKey: queryKeys.ipAddresses.list(params),
     queryFn: () => fetchIpAddresses(params),
@@ -53,9 +46,7 @@ export function useIpAddresses(
     totalPages: query.data?.totalPages ?? 0,
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error
-      ? extractErrorMessage(query.error, "تعذر تحميل قائمة عناوين IP")
-      : null,
+    error: query.error ? extractErrorMessage(query.error, "تعذر تحميل قائمة عناوين IP") : null,
     refetch: query.refetch,
   };
 }
@@ -76,9 +67,7 @@ export function useIpAddress(id?: string, options?: UseIpAddressesOptions) {
     ipAddress: query.data ?? null,
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error
-      ? extractErrorMessage(query.error, "تعذر تحميل تفاصيل عنوان IP")
-      : null,
+    error: query.error ? extractErrorMessage(query.error, "تعذر تحميل تفاصيل عنوان IP") : null,
     refetch: query.refetch,
   };
 }
@@ -108,8 +97,7 @@ export function useUpdateIpAddress() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: UpdateIpDto }) =>
-      updateIpAddress(id, dto),
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateIpDto }) => updateIpAddress(id, dto),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.detail(variables.id) });
@@ -127,8 +115,7 @@ export function useReserveIpAddress() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      reserveIpAddress(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => reserveIpAddress(id, reason),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.detail(variables.id) });
@@ -146,8 +133,7 @@ export function useReleaseIpAddress() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      releaseIpAddress(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => releaseIpAddress(id, reason),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.detail(variables.id) });
@@ -166,8 +152,7 @@ export function useArchiveIpAddress() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      archiveIpAddress(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => archiveIpAddress(id, reason),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.detail(variables.id) });
@@ -185,8 +170,7 @@ export function useUnarchiveIpAddress() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      unarchiveIpAddress(id, reason),
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => unarchiveIpAddress(id, reason),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.ipAddresses.detail(variables.id) });
@@ -211,10 +195,7 @@ export function useIpHistory(id?: string, options?: UseIpAddressesOptions) {
     history: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error
-      ? extractErrorMessage(query.error, "تعذر تحميل سجل عمليات عنوان IP")
-      : null,
+    error: query.error ? extractErrorMessage(query.error, "تعذر تحميل سجل عمليات عنوان IP") : null,
     refetch: query.refetch,
   };
 }
-

@@ -51,36 +51,23 @@ export async function fetchAllWarehouses(): Promise<WarehouseDto[]> {
  * Fetch a single warehouse by ID.
  */
 export async function fetchWarehouseById(id: string): Promise<WarehouseDto> {
-  const response = await api.get<{ data: WarehouseDto }>(
-    ENDPOINTS.warehouses.byId(id)
-  );
+  const response = await api.get<{ data: WarehouseDto }>(ENDPOINTS.warehouses.byId(id));
   return unwrap(response);
 }
 
 /**
  * Create a new warehouse (ADMIN only).
  */
-export async function createWarehouse(
-  dto: CreateWarehouseDto
-): Promise<WarehouseDto> {
-  const response = await api.post<{ data: WarehouseDto }>(
-    ENDPOINTS.warehouses.create,
-    dto
-  );
+export async function createWarehouse(dto: CreateWarehouseDto): Promise<WarehouseDto> {
+  const response = await api.post<{ data: WarehouseDto }>(ENDPOINTS.warehouses.create, dto);
   return unwrap(response);
 }
 
 /**
  * Update an existing warehouse (ADMIN only).
  */
-export async function updateWarehouse(
-  id: string,
-  dto: UpdateWarehouseDto
-): Promise<WarehouseDto> {
-  const response = await api.patch<{ data: WarehouseDto }>(
-    ENDPOINTS.warehouses.update(id),
-    dto
-  );
+export async function updateWarehouse(id: string, dto: UpdateWarehouseDto): Promise<WarehouseDto> {
+  const response = await api.patch<{ data: WarehouseDto }>(ENDPOINTS.warehouses.update(id), dto);
   return unwrap(response);
 }
 
@@ -91,4 +78,3 @@ export async function updateWarehouse(
 export async function deleteWarehouse(id: string): Promise<void> {
   await api.delete(ENDPOINTS.warehouses.remove(id));
 }
-

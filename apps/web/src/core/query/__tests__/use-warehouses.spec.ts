@@ -200,4 +200,3 @@ describe("Warehouses React Query Integration", () => {
     expect(result.current.warehouses[0].id).toBe("wh-1");
   });
 });
-

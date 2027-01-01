@@ -31,10 +31,7 @@ export async function createCustomer(dto: CreateCustomerDto): Promise<CustomerDt
   return unwrap(response);
 }
 
-export async function updateCustomer(
-  id: string,
-  dto: UpdateCustomerDto
-): Promise<CustomerDto> {
+export async function updateCustomer(id: string, dto: UpdateCustomerDto): Promise<CustomerDto> {
   const response = await api.patch<{ data: CustomerDto }>(ENDPOINTS.customers.update(id), dto);
   return unwrap(response);
 }

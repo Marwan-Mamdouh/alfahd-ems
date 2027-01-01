@@ -1,4 +1,10 @@
-import { expect, type Browser, type BrowserContext, type Download, type Page } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Download,
+  type Page,
+} from "@playwright/test";
 import ExcelJS from "exceljs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

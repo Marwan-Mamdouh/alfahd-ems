@@ -29,10 +29,7 @@ function invalidateEmployeeQueries(queryClient: QueryClient) {
 /**
  * Hook to fetch paginated and filtered employees list (ADMIN only).
  */
-export function useEmployees(
-  params?: EmployeeQueryDto,
-  options?: UseEmployeesOptions
-) {
+export function useEmployees(params?: EmployeeQueryDto, options?: UseEmployeesOptions) {
   const query = useQuery({
     queryKey: queryKeys.employees.list(params),
     queryFn: () => fetchEmployees(params),
@@ -96,8 +93,7 @@ export function useUpdateEmployee() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: UpdateEmployeeDto }) =>
-      updateEmployee(id, dto),
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateEmployeeDto }) => updateEmployee(id, dto),
     onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }
@@ -124,8 +120,7 @@ export function useUploadEmployeePhoto() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, file }: { id: string; file: File }) =>
-      uploadEmployeePhoto(id, file),
+    mutationFn: ({ id, file }: { id: string; file: File }) => uploadEmployeePhoto(id, file),
     onSuccess: () => invalidateEmployeeQueries(queryClient),
   });
 }

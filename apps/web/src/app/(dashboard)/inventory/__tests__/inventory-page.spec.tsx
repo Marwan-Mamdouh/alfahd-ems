@@ -181,7 +181,9 @@ describe("InventoryPage (#77/#89)", () => {
       }
       if (url === "/warehouses") {
         return {
-          data: { data: { items: [{ id: "wh-1", name: "مخزن المعادي", isActive: true }], total: 1 } },
+          data: {
+            data: { items: [{ id: "wh-1", name: "مخزن المعادي", isActive: true }], total: 1 },
+          },
           status: 200,
           statusText: "OK",
           headers: {},

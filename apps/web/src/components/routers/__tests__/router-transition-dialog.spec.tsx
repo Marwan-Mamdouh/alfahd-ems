@@ -55,9 +55,7 @@ describe("RouterTransitionDialog Component (Legal Transitions, Terminal States &
     fireEvent.click(screen.getByRole("button", { name: "تأكيد تغيير الحالة" }));
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("سبب الانتقال مطلوب لتوثيق السجل الرقابي.")
-    ).toBeTruthy();
+    expect(screen.getByText("سبب الانتقال مطلوب لتوثيق السجل الرقابي.")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("المخزن المستلم للراوتر *"), {
       target: { value: "wh-2" },
@@ -152,7 +150,9 @@ describe("RouterTransitionDialog Component (Legal Transitions, Terminal States &
     fireEvent.click(submitBtn);
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "جاري الحفظ..." }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "جاري الحفظ..." }).hasAttribute("disabled")).toBe(
+      true
+    );
 
     rejectSubmit(new Error("تعارض: تم تحديث حالة الراوتر من مستخدم آخر"));
     await waitFor(() => {

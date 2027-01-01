@@ -55,12 +55,7 @@ describe("IpImportDialog Component & CSV Import Constraints (Issue #87)", () => 
     expect(submittingHtml).not.toContain("ip-import-running");
 
     const queuedHtml = renderToStaticMarkup(
-      <IpImportDialog
-        isOpen={true}
-        onClose={vi.fn()}
-        onImport={vi.fn()}
-        jobStatus="QUEUED"
-      />
+      <IpImportDialog isOpen={true} onClose={vi.fn()} onImport={vi.fn()} jobStatus="QUEUED" />
     );
     expect(queuedHtml).toContain("ip-import-queued");
     expect(queuedHtml).toContain("في قائمة الانتظار (QUEUED)");
@@ -69,12 +64,7 @@ describe("IpImportDialog Component & CSV Import Constraints (Issue #87)", () => 
     expect(queuedHtml).toContain("disabled");
 
     const runningHtml = renderToStaticMarkup(
-      <IpImportDialog
-        isOpen={true}
-        onClose={vi.fn()}
-        onImport={vi.fn()}
-        jobStatus="RUNNING"
-      />
+      <IpImportDialog isOpen={true} onClose={vi.fn()} onImport={vi.fn()} jobStatus="RUNNING" />
     );
     expect(runningHtml).toContain("ip-import-running");
     expect(runningHtml).toContain("جاري التنفيذ والمعالجة (RUNNING)");
@@ -206,7 +196,10 @@ describe("IpImportDialog Component & CSV Import Constraints (Issue #87)", () => 
     expect(sizeRes.isValid).toBe(false);
 
     // > 5,000 rows rejected
-    const manyRows = ["address", ...Array.from({ length: MAX_CSV_ROWS + 1 }, (_, i) => `10.0.0.${i % 250}`)];
+    const manyRows = [
+      "address",
+      ...Array.from({ length: MAX_CSV_ROWS + 1 }, (_, i) => `10.0.0.${i % 250}`),
+    ];
     const rowsFile = new File([manyRows.join("\n")], "many.csv", { type: "text/csv" });
     const rowsRes = await validateCsvFile(rowsFile, { requiredHeaders: ["address"] });
     expect(rowsRes.isValid).toBe(false);
@@ -219,9 +212,13 @@ describe("IpImportDialog Component & CSV Import Constraints (Issue #87)", () => 
     expect(headerRes.isValid).toBe(false);
 
     // Unclosed/multiline quotes rejected
-    const multilineQuoteFile = new File(['address,notes\n10.0.0.1,"unclosed\nline"'], "multiline.csv", {
-      type: "text/csv",
-    });
+    const multilineQuoteFile = new File(
+      ['address,notes\n10.0.0.1,"unclosed\nline"'],
+      "multiline.csv",
+      {
+        type: "text/csv",
+      }
+    );
     const quoteRes = await validateCsvFile(multilineQuoteFile, { requiredHeaders: ["address"] });
     expect(quoteRes.isValid).toBe(false);
   });

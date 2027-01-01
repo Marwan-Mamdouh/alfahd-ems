@@ -270,9 +270,9 @@ describe("WarehouseForm Component & Validation", () => {
       expect(lngInput.value).toBe("31.2569");
       expect(geofenceInput.value).toBe("200");
       expect(nameInput.disabled).toBe(false);
-      expect((screen.getByRole("button", { name: /إضافة المخزن/ }) as HTMLButtonElement).disabled).toBe(
-        false
-      );
+      expect(
+        (screen.getByRole("button", { name: /إضافة المخزن/ }) as HTMLButtonElement).disabled
+      ).toBe(false);
     });
 
     it("disables all inputs and buttons when isSubmitting is true", () => {
@@ -292,10 +292,12 @@ describe("WarehouseForm Component & Validation", () => {
       expect((screen.getByLabelText(/نطاق السياج الجغرافي/) as HTMLInputElement).disabled).toBe(
         true
       );
-      expect((screen.getByRole("button", { name: /جاري الحفظ/ }) as HTMLButtonElement).disabled).toBe(
+      expect(
+        (screen.getByRole("button", { name: /جاري الحفظ/ }) as HTMLButtonElement).disabled
+      ).toBe(true);
+      expect((screen.getByRole("button", { name: /إلغاء/ }) as HTMLButtonElement).disabled).toBe(
         true
       );
-      expect((screen.getByRole("button", { name: /إلغاء/ }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     it("preserves existing inactive or unlisted managerId on unrelated edit submission", async () => {

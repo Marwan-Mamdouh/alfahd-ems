@@ -263,9 +263,7 @@ describe("InventoryMovementForm Component — Interactive Workflows & Guardrails
 
         expect(screen.queryByRole("button", { name: /تسوية جردية/ })).toBeNull();
         expect(screen.queryByLabelText("الرصيد الفعلي بعد الجرد *")).toBeNull();
-        expect(
-          screen.queryByLabelText("ملاحظات ومبررات التسوية الجردية (إجباري) *")
-        ).toBeNull();
+        expect(screen.queryByLabelText("ملاحظات ومبررات التسوية الجردية (إجباري) *")).toBeNull();
 
         fireEvent.change(screen.getByLabelText("الصنف *"), { target: { value: "item-1" } });
         fireEvent.change(screen.getByLabelText("المخزن *"), { target: { value: "wh-1" } });
@@ -370,9 +368,7 @@ describe("InventoryMovementForm Component — Interactive Workflows & Guardrails
       fireEvent.click(screen.getByRole("button", { name: "تسجيل الحركة" }));
 
       expect(onSubmit).not.toHaveBeenCalled();
-      expect(
-        screen.getByText("الرصيد الجديد يجب أن يكون عددًا صحيحًا صفر أو أكبر.")
-      ).toBeTruthy();
+      expect(screen.getByText("الرصيد الجديد يجب أن يكون عددًا صحيحًا صفر أو أكبر.")).toBeTruthy();
       expect(
         screen.getByText("ملاحظات ومبررات التسوية الجردية مطلوبة إجباريًا لأغراض التدقيق الرقابي.")
       ).toBeTruthy();
@@ -392,9 +388,7 @@ describe("InventoryMovementForm Component — Interactive Workflows & Guardrails
 
       fireEvent.change(screen.getByLabelText("الصنف *"), { target: { value: "item-2" } });
 
-      expect(
-        screen.getByText("صنف خاضع للتتبع بالسيريال (راوتر / جهاز معرّف)")
-      ).toBeTruthy();
+      expect(screen.getByText("صنف خاضع للتتبع بالسيريال (راوتر / جهاز معرّف)")).toBeTruthy();
       expect((screen.getByLabelText("الصنف *") as HTMLSelectElement).disabled).toBe(false);
       expect((screen.getByLabelText("المخزن *") as HTMLSelectElement).disabled).toBe(true);
       expect((screen.getByLabelText("الكمية *") as HTMLInputElement).disabled).toBe(true);
@@ -539,9 +533,7 @@ describe("InventoryMovementForm Component — Interactive Workflows & Guardrails
         expect(screen.getByRole("alert")).toBeTruthy();
       });
 
-      expect(
-        screen.getByText("الكمية المطلوبة تتجاوز الرصيد المتاح في المخزن")
-      ).toBeTruthy();
+      expect(screen.getByText("الكمية المطلوبة تتجاوز الرصيد المتاح في المخزن")).toBeTruthy();
       expect((screen.getByLabelText("اسم المورد *") as HTMLInputElement).value).toBe("مورد الشرق");
       expect((screen.getByLabelText("الكمية *") as HTMLInputElement).value).toBe("15");
     });

@@ -50,15 +50,10 @@ export function IpOperationalStatusBadge({
   const config = IP_OPERATIONAL_STATUS_CONFIG[status];
   if (!config) return null;
 
-  const defaultTestId =
-    status === IpStatus.FREE ? "status-badge-free" : "status-badge-reserved";
+  const defaultTestId = status === IpStatus.FREE ? "status-badge-free" : "status-badge-reserved";
 
   return (
-    <StatusBadge
-      config={config}
-      className={className}
-      data-testid={testId ?? defaultTestId}
-    />
+    <StatusBadge config={config} className={className} data-testid={testId ?? defaultTestId} />
   );
 }
 
@@ -73,18 +68,12 @@ export function IpArchivedStatusBadge({
   className,
   testId,
 }: IpArchivedStatusBadgeProps) {
-  const config = isArchived
-    ? IP_ARCHIVED_STATUS_CONFIG.archived
-    : IP_ARCHIVED_STATUS_CONFIG.active;
+  const config = isArchived ? IP_ARCHIVED_STATUS_CONFIG.archived : IP_ARCHIVED_STATUS_CONFIG.active;
 
   const defaultTestId = isArchived ? "status-badge-archived" : "status-badge-active";
 
   return (
-    <StatusBadge
-      config={config}
-      className={className}
-      data-testid={testId ?? defaultTestId}
-    />
+    <StatusBadge config={config} className={className} data-testid={testId ?? defaultTestId} />
   );
 }
 

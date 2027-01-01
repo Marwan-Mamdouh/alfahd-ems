@@ -76,9 +76,7 @@ describe("IpTable Component (Task B6 / F6)", () => {
   });
 
   it("shows reserve, archive, edit-notes, and history for active FREE IP in ADMIN view", () => {
-    const html = renderToStaticMarkup(
-      <IpTable items={[mockFreeIp]} canManage={true} />
-    );
+    const html = renderToStaticMarkup(<IpTable items={[mockFreeIp]} canManage={true} />);
 
     expect(html).toContain("reserve-btn-ip-1");
     expect(html).not.toContain("release-btn-ip-1");
@@ -89,9 +87,7 @@ describe("IpTable Component (Task B6 / F6)", () => {
   });
 
   it("shows release and disables archive button for RESERVED IP address (conflict enforcement)", () => {
-    const html = renderToStaticMarkup(
-      <IpTable items={[mockReservedIp]} canManage={true} />
-    );
+    const html = renderToStaticMarkup(<IpTable items={[mockReservedIp]} canManage={true} />);
 
     expect(html).toContain("release-btn-ip-2");
     expect(html).not.toContain("reserve-btn-ip-2");
@@ -101,9 +97,7 @@ describe("IpTable Component (Task B6 / F6)", () => {
   });
 
   it("shows unarchive and hides reserve/archive for archived FREE IP", () => {
-    const html = renderToStaticMarkup(
-      <IpTable items={[mockArchivedIp]} canManage={true} />
-    );
+    const html = renderToStaticMarkup(<IpTable items={[mockArchivedIp]} canManage={true} />);
 
     expect(html).toContain('data-testid="unarchive-btn-ip-3"');
     expect(html).toContain("إلغاء الأرشفة");

@@ -171,23 +171,15 @@ describe("ProductDetail Component (Authoritative Totals, Capabilities, Navigatio
   });
 
   it("handles optional router navigation cleanly without hardcoded /routers-preview", () => {
-    const { rerender } = render(
-      <ProductDetail product={mockSerializedProduct} onBack={vi.fn()} />
-    );
+    const { rerender } = render(<ProductDetail product={mockSerializedProduct} onBack={vi.fn()} />);
 
-    expect(
-      screen.getByText("صنف خاضع للتتبع الفردي برقم السيريال (Serial Number)")
-    ).toBeTruthy();
+    expect(screen.getByText("صنف خاضع للتتبع الفردي برقم السيريال (Serial Number)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /الانتقال إلى شاشة إدارة الراوترات/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /الانتقال إلى شاشة إدارة الراوترات/ })).toBeNull();
 
     // With routersHref prop
     rerender(
-      <ProductDetail
-        product={mockSerializedProduct}
-        routersHref="/routers"
-        onBack={vi.fn()}
-      />
+      <ProductDetail product={mockSerializedProduct} routersHref="/routers" onBack={vi.fn()} />
     );
     const link = screen.getByRole("link", { name: /الانتقال إلى شاشة إدارة الراوترات/ });
     expect(link.getAttribute("href")).toBe("/routers");
@@ -291,9 +283,7 @@ describe("ProductDetail Component (Authoritative Totals, Capabilities, Navigatio
     fireEvent.click(reactivateBtn);
 
     expect(onReactivate).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByRole("button", { name: /إعادة تفعيل/ }).hasAttribute("disabled")
-    ).toBe(true);
+    expect(screen.getByRole("button", { name: /إعادة تفعيل/ }).hasAttribute("disabled")).toBe(true);
 
     rejectReactivate(new Error("غير مصرح للمستخدم بإعادة التفعيل (403)"));
 

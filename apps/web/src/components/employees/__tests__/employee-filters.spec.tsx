@@ -38,11 +38,7 @@ describe("EmployeeFilters", () => {
     const initial: EmployeeFilter = { page: 3, pageSize: 20 };
 
     render(
-      <EmployeeFilters
-        filter={initial}
-        onFilterChange={onFilterChange}
-        warehouses={warehouses}
-      />
+      <EmployeeFilters filter={initial} onFilterChange={onFilterChange} warehouses={warehouses} />
     );
 
     fireEvent.change(screen.getByLabelText("البحث عن موظف"), {

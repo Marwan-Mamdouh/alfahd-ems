@@ -10,12 +10,7 @@ afterEach(() => {
   cleanup();
 });
 
-const SUPPORTED_QUERY_KEYS = new Set([
-  "warehouseId",
-  "productId",
-  "movementType",
-  "technicianId",
-]);
+const SUPPORTED_QUERY_KEYS = new Set(["warehouseId", "productId", "movementType", "technicianId"]);
 
 describe("InventoryFilters Component (QueryStockMovementsDto Alignment)", () => {
   const mockWarehouses: SelectOption[] = [
