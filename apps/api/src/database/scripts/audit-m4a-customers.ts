@@ -75,7 +75,6 @@ export interface AuditCliOptions {
 export interface RunAuditCliDeps {
   createPool?: (connectionString: string) => M4aAuditQueryable & { end(): Promise<void> };
   writeOutput?: (text: string) => void;
-  writeError?: (text: string) => void;
   writeFile?: (filePath: string, content: string) => void;
 }
 
