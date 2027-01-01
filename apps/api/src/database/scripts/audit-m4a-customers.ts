@@ -19,7 +19,6 @@ export interface OrphanTicketFinding {
 
 export interface OrphanIpAddressFinding {
   id: string;
-  address: string;
   customerId: string;
 }
 
@@ -95,7 +94,7 @@ export async function runM4aCustomerAudit(
   );
 
   const orphanIpAddressesResult = await client.query<OrphanIpAddressFinding>(
-    `SELECT ip.id, ip.address::text AS address, ip.customer_id AS "customerId"
+    `SELECT ip.id, ip.customer_id AS "customerId"
      FROM ip_addresses ip
      LEFT JOIN customers c ON c.id = ip.customer_id
      WHERE ip.customer_id IS NOT NULL AND c.id IS NULL
@@ -206,7 +205,7 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
     lines.push('', '## Orphan `tickets.customer_id`', '');
     for (const item of report.findings.orphanTickets) {
       lines.push(
-        `- ticket \`${item.id}\` (\`${item.ticketNumber}\`) -> missing customer \`${item.customerId}\``,
+        `- ticket \`${item.id}\` (\`${item.ticketNumber}\`) -> missing customer \`${item.customerId}\` — disposition: pending`,
       );
     }
   }
@@ -215,7 +214,7 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
     lines.push('', '## Orphan `ip_addresses.customer_id`', '');
     for (const item of report.findings.orphanIpAddresses) {
       lines.push(
-        `- ip \`${item.id}\` (\`${item.address}\`) -> missing customer \`${item.customerId}\``,
+        `- ip \`${item.id}\` -> missing customer \`${item.customerId}\` — disposition: pending`,
       );
     }
   }
@@ -224,7 +223,7 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
     lines.push('', '## Orphan `router_assignments.customer_id`', '');
     for (const item of report.findings.orphanRouterAssignments) {
       lines.push(
-        `- assignment \`${item.id}\` (router \`${item.routerId}\`) -> missing customer \`${item.customerId}\``,
+        `- assignment \`${item.id}\` (router \`${item.routerId}\`) -> missing customer \`${item.customerId}\` — disposition: pending`,
       );
     }
   }
@@ -235,7 +234,7 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
       const missing: string[] = [];
       if (item.missingLat) missing.push('gps_lat');
       if (item.missingLng) missing.push('gps_lng');
-      lines.push(`- customer \`${item.id}\` missing ${missing.join(', ')}`);
+      lines.push(`- customer \`${item.id}\` missing ${missing.join(', ')} — disposition: pending`);
     }
   }
 
@@ -243,7 +242,7 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
     lines.push('', '## Duplicate Non-Null `national_id` Groups', '');
     for (const item of report.findings.duplicateNationalIds) {
       lines.push(
-        `- hash \`${item.nationalIdHash}\` (${item.count} rows): ${item.customerIds.map((id) => `\`${id}\``).join(', ')}`,
+        `- hash \`${item.nationalIdHash}\` (${item.count} rows): ${item.customerIds.map((id) => `\`${id}\``).join(', ')} — disposition: pending`,
       );
     }
   }

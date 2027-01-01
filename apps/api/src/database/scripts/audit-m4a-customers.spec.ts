@@ -125,7 +125,7 @@ describe('audit-m4a-customers (pre-M4a PGLite)', () => {
       { id: orphanTicketId, ticketNumber: 'TKT-ORPHAN', customerId: orphanCustomerId },
     ]);
     expect(report.findings.orphanIpAddresses).toEqual([
-      { id: orphanIpId, address: '196.218.42.10/32', customerId: orphanCustomerId },
+      { id: orphanIpId, customerId: orphanCustomerId },
     ]);
     expect(report.findings.orphanRouterAssignments).toEqual([
       { id: orphanAssignmentId, routerId, customerId: orphanCustomerId },
@@ -135,12 +135,17 @@ describe('audit-m4a-customers (pre-M4a PGLite)', () => {
     ]);
     expect(report.findings.duplicateNationalIds).toEqual([]);
 
+    const serializedJson = JSON.stringify(report);
+    expect(serializedJson).not.toContain('196.218.42.10');
+
     const markdown = formatM4aAuditMarkdown(report);
     expect(markdown).toContain('FAIL');
     expect(markdown).toContain(orphanTicketId);
     expect(markdown).toContain(orphanIpId);
     expect(markdown).toContain(orphanAssignmentId);
     expect(markdown).toContain(missingGpsCustomerId);
+    expect(markdown).toContain('disposition: pending');
+    expect(markdown).not.toContain('196.218.42.10');
     expect(markdown).toContain('not present');
 
     // Confirm read-only: row counts unchanged
