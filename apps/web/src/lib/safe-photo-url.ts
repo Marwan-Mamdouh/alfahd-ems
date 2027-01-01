@@ -2,30 +2,22 @@ const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml)(?:;|,)/
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
 function escapeUrlMetaChars(value: string): string {
-  return value.replace(/[<>"']/g, (ch) => encodeURIComponent(ch));
-}
-
-export interface SanitizePhotoUrlOptions {
-  /** Permit `data:image/*` URLs (used by ticket preview fixtures). Defaults to `false`. */
-  allowDataImage?: boolean;
+  return value
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E")
+    .replace(/"/g, "%22")
+    .replace(/'/g, "%27");
 }
 
 /**
  * Validates and normalizes an image URL before rendering it in `<img src>`.
- * Returns a sanitized URL string if the scheme is explicitly allowed, or `null` otherwise.
+ * Permits `https:`, `http:`, `blob:http(s):`, and same-origin relative paths,
+ * percent-encoding HTML metacharacters on every returned value.
  */
-export function sanitizePhotoUrl(
-  url: string | null | undefined,
-  options: SanitizePhotoUrlOptions = {}
-): string | null {
-  if (typeof url !== "string") return null;
-  if (CONTROL_CHARS.test(url)) return null;
+export function sanitizePhotoUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string" || CONTROL_CHARS.test(url)) return null;
   const trimmed = url.trim();
   if (!trimmed) return null;
-
-  if (options.allowDataImage && SAFE_IMAGE_DATA_URL.test(trimmed)) {
-    return trimmed;
-  }
 
   // Same-origin relative path (reject protocol-relative `//` and backslash tricks `/\`)
   if (trimmed.startsWith("/")) {
@@ -60,4 +52,15 @@ export function sanitizePhotoUrl(
   } catch {
     return null;
   }
+}
+
+/**
+ * Variant for ticket preview photos that additionally permits `data:image/*` URLs.
+ */
+export function sanitizeTicketPhotoUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string" || CONTROL_CHARS.test(url)) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (SAFE_IMAGE_DATA_URL.test(trimmed)) return trimmed;
+  return sanitizePhotoUrl(trimmed);
 }

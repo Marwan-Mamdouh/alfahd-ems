@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizePhotoUrl } from "../safe-photo-url";
+import { sanitizePhotoUrl, sanitizeTicketPhotoUrl } from "../safe-photo-url";
 
 describe("sanitizePhotoUrl", () => {
   it("allows valid https, http, blob, and same-origin relative URLs", () => {
@@ -27,15 +27,15 @@ describe("sanitizePhotoUrl", () => {
     expect(sanitized).not.toMatch(/[<>"']/);
   });
 
-  it("rejects data:image/* by default and allows it when allowDataImage is true", () => {
+  it("rejects data:image/* in sanitizePhotoUrl and allows it in sanitizeTicketPhotoUrl", () => {
     const pngDataUrl = "data:image/png;base64,iVBORw0KGgo=";
     const svgDataUrl = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'></svg>";
 
     expect(sanitizePhotoUrl(pngDataUrl)).toBeNull();
     expect(sanitizePhotoUrl(svgDataUrl)).toBeNull();
 
-    expect(sanitizePhotoUrl(pngDataUrl, { allowDataImage: true })).toBe(pngDataUrl);
-    expect(sanitizePhotoUrl(svgDataUrl, { allowDataImage: true })).toBe(svgDataUrl);
+    expect(sanitizeTicketPhotoUrl(pngDataUrl)).toBe(pngDataUrl);
+    expect(sanitizeTicketPhotoUrl(svgDataUrl)).toBe(svgDataUrl);
   });
 
   it.each([
@@ -58,6 +58,6 @@ describe("sanitizePhotoUrl", () => {
     ["undefined", undefined],
   ])("rejects %s payload", (_label, input) => {
     expect(sanitizePhotoUrl(input)).toBeNull();
-    expect(sanitizePhotoUrl(input, { allowDataImage: true })).toBeNull();
+    expect(sanitizeTicketPhotoUrl(input)).toBeNull();
   });
 });
