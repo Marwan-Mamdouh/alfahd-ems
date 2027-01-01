@@ -26,6 +26,7 @@
     "db:migrate:prod": "node dist/database/migrate.cli.js --force",
     "db:seed": "node src/database/seed.ts",
     "db:audit:m4a": "node src/database/scripts/audit-m4a-customers.ts",
+    "db:audit:m4a:prod": "node dist/database/scripts/audit-m4a-customers.js",
     "db:studio": "drizzle-kit studio",
     "openapi:generate": "node scripts/generate-openapi-snapshot.mjs"
   },

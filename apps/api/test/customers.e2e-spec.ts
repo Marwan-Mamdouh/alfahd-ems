@@ -67,7 +67,7 @@ describe('Customers (e2e, PGLite)', () => {
   });
 
   describe('POST /customers', () => {
-    it('allows ADMIN and CS to create customer stubs', async () => {
+    it('allows ADMIN and CS to create ACTIVE customers with GPS coordinates', async () => {
       const adminHeader = getAuthHeader(jwtService, Role.ADMIN);
       const csHeader = getAuthHeader(jwtService, Role.CS);
 

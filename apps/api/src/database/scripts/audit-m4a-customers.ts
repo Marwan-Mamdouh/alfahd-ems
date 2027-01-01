@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -19,7 +18,6 @@ export interface OrphanTicketFinding {
 
 export interface OrphanIpAddressFinding {
   id: string;
-  address: string;
   customerId: string;
 }
 
@@ -31,7 +29,7 @@ export interface OrphanRouterAssignmentFinding {
 
 export interface ActiveCustomerMissingGpsFinding {
   id: string;
-  status: string;
+  status: 'ACTIVE';
   missingLat: boolean;
   missingLng: boolean;
 }
@@ -95,7 +93,7 @@ export async function runM4aCustomerAudit(
   );
 
   const orphanIpAddressesResult = await client.query<OrphanIpAddressFinding>(
-    `SELECT ip.id, ip.address::text AS address, ip.customer_id AS "customerId"
+    `SELECT ip.id, ip.customer_id AS "customerId"
      FROM ip_addresses ip
      LEFT JOIN customers c ON c.id = ip.customer_id
      WHERE ip.customer_id IS NOT NULL AND c.id IS NULL
@@ -180,6 +178,19 @@ export async function runM4aCustomerAudit(
   };
 }
 
+function appendFindingsSection<T>(
+  lines: string[],
+  heading: string,
+  items: T[],
+  formatItem: (item: T) => string,
+): void {
+  if (items.length === 0) return;
+  lines.push('', `## ${heading}`, '');
+  for (const item of items) {
+    lines.push(`${formatItem(item)} — disposition: pending`);
+  }
+}
+
 export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
   const statusLabel = report.passed ? 'PASS' : 'FAIL';
   const nationalIdNote = report.nationalIdColumnPresent
@@ -202,51 +213,48 @@ export function formatM4aAuditMarkdown(report: M4aCustomerAuditReport): string {
     `| Duplicate non-null \`national_id\` groups | ${nationalIdNote} |`,
   ];
 
-  if (report.findings.orphanTickets.length > 0) {
-    lines.push('', '## Orphan `tickets.customer_id`', '');
-    for (const item of report.findings.orphanTickets) {
-      lines.push(
-        `- ticket \`${item.id}\` (\`${item.ticketNumber}\`) -> missing customer \`${item.customerId}\``,
-      );
-    }
-  }
+  appendFindingsSection(
+    lines,
+    'Orphan `tickets.customer_id`',
+    report.findings.orphanTickets,
+    (item) =>
+      `- ticket \`${item.id}\` (\`${item.ticketNumber}\`) -> missing customer \`${item.customerId}\``,
+  );
 
-  if (report.findings.orphanIpAddresses.length > 0) {
-    lines.push('', '## Orphan `ip_addresses.customer_id`', '');
-    for (const item of report.findings.orphanIpAddresses) {
-      lines.push(
-        `- ip \`${item.id}\` (\`${item.address}\`) -> missing customer \`${item.customerId}\``,
-      );
-    }
-  }
+  appendFindingsSection(
+    lines,
+    'Orphan `ip_addresses.customer_id`',
+    report.findings.orphanIpAddresses,
+    (item) => `- ip \`${item.id}\` -> missing customer \`${item.customerId}\``,
+  );
 
-  if (report.findings.orphanRouterAssignments.length > 0) {
-    lines.push('', '## Orphan `router_assignments.customer_id`', '');
-    for (const item of report.findings.orphanRouterAssignments) {
-      lines.push(
-        `- assignment \`${item.id}\` (router \`${item.routerId}\`) -> missing customer \`${item.customerId}\``,
-      );
-    }
-  }
+  appendFindingsSection(
+    lines,
+    'Orphan `router_assignments.customer_id`',
+    report.findings.orphanRouterAssignments,
+    (item) =>
+      `- assignment \`${item.id}\` (router \`${item.routerId}\`) -> missing customer \`${item.customerId}\``,
+  );
 
-  if (report.findings.activeCustomersMissingGps.length > 0) {
-    lines.push('', '## `ACTIVE` Customers Missing GPS', '');
-    for (const item of report.findings.activeCustomersMissingGps) {
+  appendFindingsSection(
+    lines,
+    '`ACTIVE` Customers Missing GPS',
+    report.findings.activeCustomersMissingGps,
+    (item) => {
       const missing: string[] = [];
       if (item.missingLat) missing.push('gps_lat');
       if (item.missingLng) missing.push('gps_lng');
-      lines.push(`- customer \`${item.id}\` missing ${missing.join(', ')}`);
-    }
-  }
+      return `- customer \`${item.id}\` missing ${missing.join(', ')}`;
+    },
+  );
 
-  if (report.findings.duplicateNationalIds.length > 0) {
-    lines.push('', '## Duplicate Non-Null `national_id` Groups', '');
-    for (const item of report.findings.duplicateNationalIds) {
-      lines.push(
-        `- hash \`${item.nationalIdHash}\` (${item.count} rows): ${item.customerIds.map((id) => `\`${id}\``).join(', ')}`,
-      );
-    }
-  }
+  appendFindingsSection(
+    lines,
+    'Duplicate Non-Null `national_id` Groups',
+    report.findings.duplicateNationalIds,
+    (item) =>
+      `- hash \`${item.nationalIdHash}\` (${item.count} rows): ${item.customerIds.map((id) => `\`${id}\``).join(', ')}`,
+  );
 
   lines.push('');
   return lines.join('\n');
@@ -296,10 +304,16 @@ export async function runAuditCli(
   argv: string[] = process.argv.slice(2),
   deps: RunAuditCliDeps = {},
 ): Promise<number> {
+  if (env === process.env && env.NODE_ENV !== 'production') {
+    await import('dotenv/config').catch(() => undefined);
+  }
+
   const options = parseAuditCliArgs(argv);
-  const connectionString = env.DATABASE_URL;
+  const connectionString = env.MIGRATION_DATABASE_URL ?? env.DATABASE_URL;
   if (!connectionString) {
-    throw new Error('DATABASE_URL environment variable is required to run the M4a audit script.');
+    throw new Error(
+      'MIGRATION_DATABASE_URL or DATABASE_URL environment variable is required to run the M4a audit script.',
+    );
   }
 
   const createPool =
