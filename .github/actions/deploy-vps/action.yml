@@ -1,0 +1,89 @@
+name: Deploy VPS Stack
+description: Deploy api and web GHCR images to a Hostinger VPS Compose stack over SSH.
+
+inputs:
+  stack:
+    description: Target stack subdirectory under VPS_DEPLOY_DIR (staging or prod)
+    required: true
+  image_tag:
+    description: GHCR image tag to deploy (e.g. sha-<commit>)
+    required: true
+  repo_owner:
+    description: GitHub repository owner
+    required: true
+  vps_host:
+    description: Hostinger VPS hostname or IP
+    required: true
+  vps_user:
+    description: SSH deployment user
+    required: true
+  vps_ssh_key:
+    description: Private SSH key
+    required: true
+  vps_ssh_known_hosts:
+    description: SSH known_hosts entry for the VPS
+    required: true
+  vps_deploy_dir:
+    description: Path to deploy/ on the VPS
+    required: true
+  ghcr_username:
+    description: GHCR username with read:packages
+    required: true
+  ghcr_read_token:
+    description: GHCR token with read:packages
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Deploy ${{ inputs.stack }} stack over SSH
+      shell: bash
+      env:
+        STACK: ${{ inputs.stack }}
+        IMAGE_TAG: ${{ inputs.image_tag }}
+        REPO_OWNER: ${{ inputs.repo_owner }}
+        VPS_HOST: ${{ inputs.vps_host }}
+        VPS_USER: ${{ inputs.vps_user }}
+        VPS_SSH_KEY: ${{ inputs.vps_ssh_key }}
+        VPS_SSH_KNOWN_HOSTS: ${{ inputs.vps_ssh_known_hosts }}
+        VPS_DEPLOY_DIR: ${{ inputs.vps_deploy_dir }}
+        GHCR_USERNAME: ${{ inputs.ghcr_username }}
+        GHCR_READ_TOKEN: ${{ inputs.ghcr_read_token }}
+      run: |
+        set -euo pipefail
+        install -m 700 -d ~/.ssh
+        printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+        chmod 600 ~/.ssh/id_deploy
+        printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+        chmod 644 ~/.ssh/known_hosts
+
+        OWNER_LOWER=$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+        API_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-api:${IMAGE_TAG}"
+        WEB_IMAGE="ghcr.io/${OWNER_LOWER}/alfahd-ems-web:${IMAGE_TAG}"
+
+        # Stream the remote script plus token via stdin so GHCR_READ_TOKEN is never
+        # exposed in remote process command-line arguments.
+        {
+          printf 'export API_IMAGE=%q WEB_IMAGE=%q STACK_DIR=%q GHCR_USERNAME=%q\n' \
+            "$API_IMAGE" "$WEB_IMAGE" "${VPS_DEPLOY_DIR}/${STACK}" "$GHCR_USERNAME"
+          printf 'export GHCR_READ_TOKEN=%q\n' "$GHCR_READ_TOKEN"
+          cat <<'REMOTE_EOF'
+          set -euo pipefail
+          printf '%s\n' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          unset GHCR_READ_TOKEN
+          cd "$STACK_DIR"
+          upsert_env() {
+            local key="$1" val="$2"
+            if grep -q "^${key}=" .env; then
+              sed -i "s|^${key}=.*|${key}=${val}|" .env
+            else
+              printf '\n%s=%s\n' "$key" "$val" >> .env
+            fi
+          }
+          upsert_env API_IMAGE "$API_IMAGE"
+          upsert_env WEB_IMAGE "$WEB_IMAGE"
+          docker compose pull api web
+          docker compose up -d --remove-orphans
+          docker compose ps
+        REMOTE_EOF
+        } | ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" 'bash -se'
