@@ -3,7 +3,12 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, describe, expect, it } from 'vitest';
-import { formatM4aAuditMarkdown, runM4aCustomerAudit } from './audit-m4a-customers.js';
+import {
+  formatM4aAuditMarkdown,
+  parseAuditCliArgs,
+  runAuditCli,
+  runM4aCustomerAudit,
+} from './audit-m4a-customers.js';
 
 const DRIZZLE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../drizzle');
 
@@ -125,7 +130,7 @@ describe('audit-m4a-customers (pre-M4a PGLite)', () => {
       { id: orphanTicketId, ticketNumber: 'TKT-ORPHAN', customerId: orphanCustomerId },
     ]);
     expect(report.findings.orphanIpAddresses).toEqual([
-      { id: orphanIpId, address: '196.218.42.10/32', customerId: orphanCustomerId },
+      { id: orphanIpId, customerId: orphanCustomerId },
     ]);
     expect(report.findings.orphanRouterAssignments).toEqual([
       { id: orphanAssignmentId, routerId, customerId: orphanCustomerId },
@@ -135,12 +140,17 @@ describe('audit-m4a-customers (pre-M4a PGLite)', () => {
     ]);
     expect(report.findings.duplicateNationalIds).toEqual([]);
 
+    const serializedJson = JSON.stringify(report);
+    expect(serializedJson).not.toContain('196.218.42.10');
+
     const markdown = formatM4aAuditMarkdown(report);
     expect(markdown).toContain('FAIL');
     expect(markdown).toContain(orphanTicketId);
     expect(markdown).toContain(orphanIpId);
     expect(markdown).toContain(orphanAssignmentId);
     expect(markdown).toContain(missingGpsCustomerId);
+    expect(markdown).toContain('disposition: pending');
+    expect(markdown).not.toContain('196.218.42.10');
     expect(markdown).toContain('not present');
 
     // Confirm read-only: row counts unchanged
@@ -198,5 +208,91 @@ describe('audit-m4a-customers (pre-M4a PGLite)', () => {
     expect(serializedJson).not.toContain(rawDuplicate);
     expect(markdown).not.toContain(rawDuplicate);
     expect(markdown).toContain(report.findings.duplicateNationalIds[0].nationalIdHash);
+  });
+});
+
+describe('audit-m4a-customers CLI', () => {
+  it('parses CLI flags and validates missing/invalid arguments', () => {
+    expect(parseAuditCliArgs([])).toEqual({ format: 'both', failOnFindings: false });
+    expect(
+      parseAuditCliArgs([
+        '--format',
+        'json',
+        '--json-out',
+        'out/audit.json',
+        '--md-out',
+        'out/audit.md',
+        '--fail-on-findings',
+      ]),
+    ).toEqual({
+      format: 'json',
+      jsonOut: 'out/audit.json',
+      mdOut: 'out/audit.md',
+      failOnFindings: true,
+    });
+    expect(() => parseAuditCliArgs(['--format', 'xml'])).toThrow(/Invalid --format/);
+    expect(() => parseAuditCliArgs(['--json-out'])).toThrow(/Missing file path/);
+    expect(() => parseAuditCliArgs(['--md-out'])).toThrow(/Missing file path/);
+  });
+
+  it('prefers MIGRATION_DATABASE_URL, fails cleanly when unset, and handles NODE_ENV=production without dotenv', async () => {
+    await expect(runAuditCli({}, [])).rejects.toThrow(/MIGRATION_DATABASE_URL or DATABASE_URL/);
+
+    const seenUrls: string[] = [];
+    const writtenOutput: string[] = [];
+    const writtenFiles = new Map<string, string>();
+    const db = await createPreM4aPgliteDb();
+
+    try {
+      const exitCode = await runAuditCli(
+        {
+          NODE_ENV: 'production',
+          DATABASE_URL: 'postgres://ignored@localhost/app',
+          MIGRATION_DATABASE_URL: 'postgres://preferred@localhost/migrate',
+        },
+        ['--format', 'markdown', '--json-out', 'tmp/r.json', '--md-out', 'tmp/r.md'],
+        {
+          createPool: (url) => {
+            seenUrls.push(url);
+            return {
+              query: (sql, params) => db.query(sql, params),
+              end: async () => undefined,
+            };
+          },
+          writeOutput: (text) => writtenOutput.push(text),
+          writeFile: (filePath, content) => {
+            writtenFiles.set(filePath, content);
+          },
+        },
+      );
+
+      expect(exitCode).toBe(0);
+      expect(seenUrls).toEqual(['postgres://preferred@localhost/migrate']);
+      expect(writtenOutput.join('')).toContain('Gate Status:** PASS');
+      expect(JSON.parse(writtenFiles.get('tmp/r.json') ?? '{}').passed).toBe(true);
+      expect(writtenFiles.get('tmp/r.md')).toContain('# M4a Customer Reconciliation Audit Report');
+
+      // Returns exit code 2 with --fail-on-findings when an anomaly is present
+      await db.query(
+        `INSERT INTO customers (name, phone, address, status) VALUES ('No GPS', '+201000000077', 'Cairo', 'ACTIVE')`,
+      );
+      const failCode = await runAuditCli(
+        {
+          NODE_ENV: 'production',
+          DATABASE_URL: 'postgres://app@localhost/app',
+        },
+        ['--format', 'json', '--fail-on-findings'],
+        {
+          createPool: () => ({
+            query: (sql, params) => db.query(sql, params),
+            end: async () => undefined,
+          }),
+          writeOutput: () => undefined,
+        },
+      );
+      expect(failCode).toBe(2);
+    } finally {
+      await db.close();
+    }
   });
 });
