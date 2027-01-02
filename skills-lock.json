@@ -56,6 +56,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "handoff": {
+      "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
+      "computedHash": "1b0bcb3a4fc86b2fd3ced50146d519ae7a244097b56c9ae5c806e81654fddafb",
+      "skillPath": "skills/productivity/handoff/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "implement": {
       "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
       "computedHash": "ff7b415fd0ea2d5d442fe9b981daa409a576d3d6b48559453a5f20454532d48f",
@@ -105,6 +112,13 @@
       "source": "redis/agent-skills",
       "sourceType": "github"
     },
+    "research": {
+      "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
+      "computedHash": "7662666af51f8b1672ed7d88360d4b82656da21bb7b11c49e956eeb3036b85d5",
+      "skillPath": "skills/engineering/research/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "retro": {
       "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
       "computedHash": "b8a9784599cae6ee8fcb214ae02ed857a1b36503ea1bc82bbe9fd8c149a87aaf",
@@ -151,6 +165,20 @@
       "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
       "computedHash": "47fd8213fdeb06518742443d9acee53deeded22572a88d8528dfca523234503b",
       "skillPath": "skills/engineering/to-tickets/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "triage": {
+      "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
+      "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
+      "skillPath": "skills/engineering/triage/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "writing-for-agents": {
+      "commit": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
+      "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca",
+      "skillPath": "skills/productivity/writing-for-agents/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
     }
