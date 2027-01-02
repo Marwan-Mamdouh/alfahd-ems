@@ -192,4 +192,10 @@ describe('GET /attendance/me (e2e, PGLite)', () => {
 
     await request(app.getHttpServer()).get('/attendance/me?pageSize=51').set(auth).expect(400);
   });
+
+  it('returns 404 when the authenticated technician does not exist', async () => {
+    const auth = getAuthHeader(jwtService, Role.TECHNICIAN, '99999999-9999-4999-8999-999999999999');
+
+    await request(app.getHttpServer()).get('/attendance/me').set(auth).expect(404);
+  });
 });

@@ -27,7 +27,7 @@ export function toTicketRow(dto: TicketDto): TicketRow {
     assignedRouter: dto.assignedRouterId
       ? {
           id: dto.assignedRouterId,
-          serialNumber: dto.assignedRouterSerialNumber ?? dto.assignedRouterId,
+          serialNumber: dto.assignedRouterSerial ?? dto.assignedRouterId,
         }
       : null,
     assignedIp: dto.assignedIpId

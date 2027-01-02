@@ -948,11 +948,9 @@ export interface TicketDto {
   assignedTechnicianId: string | null;
   assignedTechnicianName?: string | null;
   assignedRouterId: string | null;
-  assignedRouterSerial: string | null;
-  /** @deprecated Legacy alias used by web mapper; prefer assignedRouterSerial. */
-  assignedRouterSerialNumber?: string | null;
+  readonly assignedRouterSerial?: string | null;
   assignedIpId: string | null;
-  assignedIpAddress: string | null;
+  readonly assignedIpAddress?: string | null;
   assignedAt: string | null;
   startedAt: string | null;
   completedAt: string | null;

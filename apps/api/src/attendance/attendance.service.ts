@@ -109,19 +109,10 @@ export class AttendanceService {
           .offset((query.page - 1) * query.pageSize);
         return {
           items: rows.map(({ record, employeeName, department }) => ({
-            id: record.id,
+            ...this.toAttendanceRecordDto(record),
             userId: record.userId,
             employeeName,
             department,
-            workDate: record.workDate,
-            checkInAt: record.checkInAt.toISOString(),
-            checkOutAt: record.checkOutAt?.toISOString() ?? null,
-            checkInDistanceM: record.checkInDistanceM,
-            hoursWorked: calculateHoursWorked(record.checkInAt, record.checkOutAt),
-            status: record.status,
-            overrideReason: record.overrideReason,
-            overriddenBy: record.overriddenBy,
-            overriddenAt: record.overriddenAt?.toISOString() ?? null,
           })),
           page: query.page,
           pageSize: query.pageSize,
@@ -138,7 +129,7 @@ export class AttendanceService {
     );
   }
 
-  private toMeRecordDto(record: AttendanceRecord): AttendanceMeRecordResponseDto {
+  private toAttendanceRecordDto(record: AttendanceRecord): AttendanceMeRecordResponseDto {
     return {
       id: record.id,
       workDate: record.workDate,
@@ -175,6 +166,8 @@ export class AttendanceService {
           throw new NotFoundException('User not found');
         }
 
+        // Return null when unassigned or when warehouse GPS coordinates are missing
+        // so AttendanceAssignedWarehouseDto keeps non-nullable numeric gpsLat/gpsLng.
         const assignedWarehouse =
           userRow.warehouseId &&
           userRow.warehouseName &&
@@ -213,10 +206,10 @@ export class AttendanceService {
           .offset((query.page - 1) * query.pageSize);
 
         return {
-          today: todayRow ? this.toMeRecordDto(todayRow) : null,
+          today: todayRow ? this.toAttendanceRecordDto(todayRow) : null,
           assignedWarehouse,
           history: {
-            items: historyRows.map((record) => this.toMeRecordDto(record)),
+            items: historyRows.map((record) => this.toAttendanceRecordDto(record)),
             total: counts.total,
             page: query.page,
             pageSize: query.pageSize,
@@ -493,18 +486,7 @@ export class AttendanceService {
 
     const updated = updatedRows[0];
 
-    return {
-      id: updated.id,
-      workDate: updated.workDate,
-      checkInAt: updated.checkInAt.toISOString(),
-      checkInDistanceM: updated.checkInDistanceM,
-      checkOutAt: updated.checkOutAt?.toISOString() ?? null,
-      status: updated.status as AttendanceStatus,
-      hoursWorked: calculateHoursWorked(updated.checkInAt, updated.checkOutAt),
-      overrideReason: updated.overrideReason,
-      overriddenBy: updated.overriddenBy,
-      overriddenAt: updated.overriddenAt?.toISOString() ?? null,
-    };
+    return this.toAttendanceRecordDto(updated);
   }
 
   async enqueueReport(

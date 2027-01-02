@@ -66,7 +66,7 @@ export class AttendanceController {
   @ApiOperation({
     summary: 'Get authenticated technician attendance status, assigned warehouse, and history',
     description:
-      'Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates or null, and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.',
+      'Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates (or null when unassigned or missing warehouse GPS coordinates), and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.',
   })
   @ApiExtraModels(AttendanceMeResponseDto)
   @ApiOkResponse({
