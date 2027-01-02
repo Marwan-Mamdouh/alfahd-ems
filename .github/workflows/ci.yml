@@ -3,6 +3,8 @@ name: CI
 on:
   pull_request:
     branches: [master]
+  push:
+    branches: [master]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,6 +15,7 @@ jobs:
     name: Detect Changed Paths
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       api: ${{ steps.filter.outputs.api }}
@@ -23,6 +26,10 @@ jobs:
       hooks: ${{ steps.filter.outputs.hooks }}
       deps: ${{ steps.filter.outputs.deps }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Detect changed paths
         id: filter
         uses: dorny/paths-filter@v4
@@ -46,6 +53,9 @@ jobs:
             hooks:
               - 'scripts/pre-commit.mjs'
               - 'scripts/pre-commit.test.mjs'
+              - 'scripts/pre-push.mjs'
+              - 'scripts/pre-push.test.mjs'
+              - '.husky/**'
             deps:
               - 'package.json'
               - 'pnpm-lock.yaml'
@@ -53,7 +63,7 @@ jobs:
               - 'packages/*/package.json'
 
   api:
-    name: API (Typecheck, Lint, Build, Test, E2E)
+    name: API (Typecheck, Lint, Format, Build, Test)
     needs: changes
     if: >-
       needs.changes.outputs.api == 'true' ||
@@ -79,17 +89,41 @@ jobs:
       - name: Lint API
         run: pnpm --filter @alfahd/api lint
 
+      - name: Format Check API
+        run: pnpm --filter @alfahd/api format:check
+
       - name: Build API
         run: pnpm --filter @alfahd/api build
 
       - name: Test API
         run: pnpm --filter @alfahd/api test
 
+  api-e2e:
+    name: API E2E
+    needs: changes
+    if: >-
+      needs.changes.outputs.api == 'true' ||
+      needs.changes.outputs.types == 'true' ||
+      needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Copy API environment config
+        run: cp apps/api/.env.example apps/api/.env
+
+      - name: Build types
+        run: pnpm --filter @alfahd/types build
+
       - name: E2E Test API
         run: pnpm --filter @alfahd/api test:e2e
 
   web:
-    name: Web (Typecheck, Lint, Build, Test)
+    name: Web (Typecheck, Lint, Format, Build, Test)
     needs: changes
     if: >-
       needs.changes.outputs.web == 'true' ||
@@ -117,11 +151,111 @@ jobs:
       - name: Lint Web
         run: pnpm --filter fahd-dashboard lint
 
+      - name: Format Check Web
+        run: pnpm --filter fahd-dashboard format:check
+
       - name: Build Web
         run: pnpm --filter fahd-dashboard build
 
       - name: Test Web
         run: pnpm --filter fahd-dashboard test
+
+  e2e-browser:
+    name: E2E Browser (Playwright)
+    needs: changes
+    if: >-
+      needs.changes.outputs.api == 'true' ||
+      needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.types == 'true' ||
+      needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alfahd
+          POSTGRES_PASSWORD: alfahd_dev_password
+          POSTGRES_DB: alfahd_ems
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd="pg_isready -U alfahd"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - '6379:6379'
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Copy API environment config
+        run: cp apps/api/.env.example apps/api/.env
+
+      - name: Write Web environment config
+        run: echo "API_URL=http://localhost:3000" >> apps/web/.env.local
+
+      - name: Build types
+        run: pnpm --filter @alfahd/types build
+
+      - name: Build API
+        run: pnpm --filter @alfahd/api build
+
+      - name: Build Web
+        run: pnpm --filter fahd-dashboard build
+
+      - name: Setup database
+        run: pnpm db:setup
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter fahd-dashboard exec playwright install --with-deps chromium
+
+      - name: Run Playwright tests
+        run: |
+          (cd apps/api && node dist/main.js) > /tmp/api.log 2>&1 &
+          API_PID=$!
+          pnpm --filter fahd-dashboard start > /tmp/web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill "$API_PID" "$WEB_PID" 2>/dev/null || true' EXIT
+
+          ready=false
+          for i in $(seq 1 60); do
+            api_status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ || true)
+            web_status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/auth/login || true)
+            if [ "$api_status" = "200" ] && [ "$web_status" = "200" ]; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != "true" ]; then
+            echo "::error::Servers failed to become ready in time."
+            echo "=== /tmp/api.log ==="
+            cat /tmp/api.log || true
+            echo "=== /tmp/web.log ==="
+            cat /tmp/web.log || true
+            exit 1
+          fi
+
+          pnpm --filter fahd-dashboard test:e2e:browser
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report/
 
   contracts-and-scripts:
     name: Contracts & Scripts
@@ -149,6 +283,10 @@ jobs:
         if: needs.changes.outputs.hooks == 'true'
         run: node --test scripts/pre-commit.test.mjs
 
+      - name: Test pre-push hook script
+        if: needs.changes.outputs.hooks == 'true'
+        run: node --test scripts/pre-push.test.mjs
+
   audit:
     name: Dependency Audit
     needs: changes
@@ -167,7 +305,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [changes, api, web, contracts-and-scripts]
+    needs: [changes, api, api-e2e, web, e2e-browser, contracts-and-scripts]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -176,14 +314,18 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           API_RESULT: ${{ needs.api.result }}
+          API_E2E_RESULT: ${{ needs.api-e2e.result }}
           WEB_RESULT: ${{ needs.web.result }}
+          E2E_BROWSER_RESULT: ${{ needs.e2e-browser.result }}
           CONTRACTS_RESULT: ${{ needs.contracts-and-scripts.result }}
         run: |
           echo "changes=${CHANGES_RESULT}"
           echo "api=${API_RESULT}"
+          echo "api-e2e=${API_E2E_RESULT}"
           echo "web=${WEB_RESULT}"
+          echo "e2e-browser=${E2E_BROWSER_RESULT}"
           echo "contracts-and-scripts=${CONTRACTS_RESULT}"
-          for result in "$CHANGES_RESULT" "$API_RESULT" "$WEB_RESULT" "$CONTRACTS_RESULT"; do
+          for result in "$CHANGES_RESULT" "$API_RESULT" "$API_E2E_RESULT" "$WEB_RESULT" "$E2E_BROWSER_RESULT" "$CONTRACTS_RESULT"; do
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::An upstream CI job ended with status: $result"
               exit 1
