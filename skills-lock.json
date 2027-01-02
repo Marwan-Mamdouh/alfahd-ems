@@ -29,7 +29,8 @@
       "sourceType": "github"
     },
     "drizzle-best-practices": {
-      "computedHash": "",
+      "commit": "c1bc07273a843190f5f9ce6e12b957864d93ee8f",
+      "computedHash": "1d260367bb6b59d9411a3c9c9ad6022e300029b6809a60b42046e70b3644ece0",
       "skillPath": "SKILL.md",
       "source": "honra-io/drizzle-best-practices",
       "sourceType": "github"
