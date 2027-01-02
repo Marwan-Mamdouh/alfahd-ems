@@ -162,7 +162,7 @@ A technician views their read-only employee details and assigned warehouse, swit
 - **FR-013**: `apps/mobile` Task Detail MUST hide IP Allocation and Router Selection for non-installation tickets, keep Camera photo optional, and prompt confirmation before completing with zero photos.
 - **FR-014**: `apps/mobile` MUST register/deactivate FCM device tokens via `POST /notifications/device-tokens` and `DELETE /notifications/device-tokens/:deviceId` and handle `alfahd://tickets` and `alfahd://tickets/:ticketId` deep links from foreground, background, and killed states.
 - **FR-015**: `apps/mobile` MUST remain online-only in M5a; offline check-in caching, `idempotencyKey`, and sync MUST remain deferred to M5b.
-- **FR-016**: `apps/mobile` MUST integrate into root pnpm workspace checks (`typecheck`, `lint`, `jest-expo` `test`), `scripts/pre-commit.mjs`, and a path-scoped `mobile` job in `.github/workflows/ci.yml` gated by `ci-gate`.
+- **FR-016**: `apps/mobile` MUST integrate into root pnpm workspace checks (`typecheck`, `lint`, `jest-expo` `test`), `apps/mobile/.lintstagedrc.json`, `scripts/pre-push.mjs` (`WORKSPACE_TYPECHECK_MAP`), and a path-scoped `mobile` job in `.github/workflows/ci.yml` gated by `ci-gate`.
 
 ### Key Entities
 

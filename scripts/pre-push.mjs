@@ -40,6 +40,20 @@ export function parsePrePushStdin(text) {
 }
 
 /**
+ * Return true if any non-blank pre-push stdin line does not have exactly 4 whitespace-separated tokens.
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function hasMalformedPrePushLine(text) {
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.split(/\s+/).length !== 4) return true;
+  }
+  return false;
+}
+
+/**
  * Resolve git diff ranges for pre-push updates.
  * Uses `remoteSha..localSha` for existing remote refs; for new branches
  * (`remoteSha === ZERO_OID`), calls `resolveMergeBase(localSha)`.
@@ -179,7 +193,7 @@ export function main() {
     packages: new Set(),
     typesChanged: false,
     rootConfigChanged: false,
-    fallbackAll: stdin.trim().length === 0,
+    fallbackAll: stdin.trim().length === 0 || hasMalformedPrePushLine(stdin),
   };
 
   if (!scope.fallbackAll) {
@@ -224,10 +238,10 @@ export function main() {
 
   for (const step of plan) {
     console.log(`\n[pre-push] -> ${step.label}`);
-    const result = spawnSync(step.cmd, step.args, {
-      stdio: 'inherit',
-      shell: process.platform === 'win32' && step.cmd === 'pnpm',
-    });
+    const result =
+      process.platform === 'win32' && step.cmd === 'pnpm'
+        ? spawnSync([step.cmd, ...step.args].join(' '), { stdio: 'inherit', shell: true })
+        : spawnSync(step.cmd, step.args, { stdio: 'inherit' });
 
     if (result.error) {
       console.error(`[pre-push] Failed to start "${step.label}": ${result.error.message}`);

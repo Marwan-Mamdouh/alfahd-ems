@@ -130,7 +130,8 @@ apps/mobile/
         └── tracking-service.ts             # Socket.io /tracking client + foreground service lifecycle
 
 .github/workflows/ci.yml                    # Add path-scoped `mobile` job gated by `ci-gate`
-scripts/pre-commit.mjs                      # Add `apps/mobile/**` check rule
+apps/mobile/.lintstagedrc.json             # Add lint-staged config for `apps/mobile`
+scripts/pre-push.mjs                        # Add `@alfahd/mobile` entry to `WORKSPACE_TYPECHECK_MAP`
 ```
 
 **Structure Decision**: Keep `apps/mobile` isolated as `@alfahd/mobile` under the existing `apps/*` workspace, consuming `@alfahd/types` built `dist/` via Metro config. No new backend modules or DB migrations are needed — only targeted additive changes to `attendance`, `routers`, and `tickets`.
