@@ -5,6 +5,7 @@ import {
   ZERO_OID,
   buildPrePushPlan,
   classifyChangedFiles,
+  hasMalformedPrePushLine,
   parsePrePushStdin,
   resolveDiffRanges,
 } from './pre-push.mjs';
@@ -35,6 +36,35 @@ test('parsePrePushStdin parses updates, ignores blank lines, and skips deletions
       remoteSha: ZERO_OID,
     },
   ]);
+});
+
+test('hasMalformedPrePushLine flags malformed lines and allows blank lines, updates, and deletions', () => {
+  const localA = 'a'.repeat(40);
+  const remoteA = 'b'.repeat(40);
+
+  assert.equal(hasMalformedPrePushLine('garbage'), true);
+  assert.equal(hasMalformedPrePushLine('refs/heads/main abc'), true);
+  assert.equal(
+    hasMalformedPrePushLine(
+      `refs/heads/feat ${localA} refs/heads/feat ${remoteA}\nextra-token line here`,
+    ),
+    true,
+  );
+
+  assert.equal(hasMalformedPrePushLine(''), false);
+  assert.equal(hasMalformedPrePushLine('   \n\t\n'), false);
+  assert.equal(
+    hasMalformedPrePushLine(
+      [
+        '',
+        `refs/heads/feat ${localA} refs/heads/feat ${remoteA}`,
+        `refs/heads/old ${ZERO_OID} refs/heads/old ${remoteA}`,
+        `refs/heads/new ${localA} refs/heads/new ${ZERO_OID}`,
+        '   ',
+      ].join('\n'),
+    ),
+    false,
+  );
 });
 
 test('resolveDiffRanges uses remoteSha..localSha for existing branches', () => {

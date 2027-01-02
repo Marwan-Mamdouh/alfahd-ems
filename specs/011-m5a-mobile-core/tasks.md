@@ -39,7 +39,7 @@
 - [ ] T010 [P] Create bilingual i18n module (Arabic `ar` default RTL + English `en` LTR, persisted locale, `I18nManager.forceRTL` + reload helper) in `apps/mobile/src/i18n/index.ts`, `apps/mobile/src/i18n/ar.ts`, and `apps/mobile/src/i18n/en.ts`
 - [ ] T011 [P] Implement `expo-secure-store` helpers (`refreshToken`, stable UUID `deviceId`) in `apps/mobile/src/auth/secure-storage.ts` and `GPS_PING_INTERVAL_MS = 30_000` constant in `apps/mobile/src/constants/tracking.ts`
 - [ ] T012 Implement fetch API client with `{ data }` envelope unwrapping, error normalization, and single-flight `POST /auth/refresh` queue in `apps/mobile/src/api/client.ts` (plus unit tests in `apps/mobile/src/api/__tests__/client.spec.ts`)
-- [ ] T013 [P] Add path-scoped `mobile` job (gated by `ci-gate`) in `.github/workflows/ci.yml` and `apps/mobile/**` check rule in `scripts/pre-commit.mjs` (plus update `scripts/pre-commit.test.mjs`)
+- [ ] T013 [P] Add path-scoped `mobile` job (gated by `ci-gate`) in `.github/workflows/ci.yml` and `apps/mobile/.lintstagedrc.json` and `WORKSPACE_TYPECHECK_MAP` entry in `scripts/pre-push.mjs` (plus update `scripts/pre-push.test.mjs`)
 
 **Checkpoint**: `apps/mobile` builds types, lints, and passes unit tests in workspace and CI.
 
