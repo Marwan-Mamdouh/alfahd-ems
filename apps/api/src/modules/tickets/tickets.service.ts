@@ -176,8 +176,8 @@ export class TicketsService {
   ) {}
 
   /** Builds a ticket select query with read-only display joins for assigned router serial and IP address. */
-  private selectTicketWithAssets(client: DbOrTx = this.db) {
-    return client
+  private selectTicketWithAssets() {
+    return this.db
       .select({
         ticket: tickets,
         assignedRouterSerial: routers.serialNumber,
@@ -188,23 +188,15 @@ export class TicketsService {
       .leftJoin(ipAddresses, eq(tickets.assignedIpId, ipAddresses.id));
   }
 
-  /** Maps a ticket row to `TicketDto`, resolving `assignedRouterSerial` and `assignedIpAddress` when non-null. */
-  private async toEnrichedTicketDto(
-    row: Ticket,
-    extras?: {
-      customer?: TicketDto['customer'];
-      statusHistory?: TicketStatusHistory[];
-      photos?: TicketPhoto[];
-    },
-  ): Promise<TicketResponseDto> {
+  /** Maps a ticket row to `TicketResponseDto`, resolving `assignedRouterSerial` and `assignedIpAddress` when non-null. */
+  private async toEnrichedTicketDto(row: Ticket): Promise<TicketResponseDto> {
     if (row.assignedRouterId === null && row.assignedIpId === null) {
-      return toTicketDto(row, extras);
+      return toTicketDto(row);
     }
 
     const [joined] = await this.selectTicketWithAssets().where(eq(tickets.id, row.id)).limit(1);
 
     return toTicketDto(row, {
-      ...extras,
       assignedRouterSerial: joined?.assignedRouterSerial ?? null,
       assignedIpAddress: joined?.assignedIpAddress ?? null,
     });

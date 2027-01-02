@@ -876,6 +876,58 @@ describe('Routers (e2e)', () => {
         .expect(200);
       const csList = envelopeData<{ items: RouterDto[]; total: number }>(csListRes);
       expect(csList.total).toBe(2);
+
+      // Verify physicalCondition + status filter composition (exact mobile Task Detail query)
+      const damagedRes = await request(app.getHttpServer())
+        .post('/routers')
+        .set(adminAuth)
+        .send(
+          makeCreateRouterDto({
+            serialNumber: 'SN-SCOPE-TECH1-DMG',
+            productId: PRODUCT_ROUTER_ID,
+            warehouseId: WAREHOUSE_ACTIVE_ID,
+            isNewReceipt: true,
+          }),
+        )
+        .expect(201);
+      const damagedRouter = envelopeData<RouterDto>(damagedRes);
+
+      await request(app.getHttpServer())
+        .post(`/routers/${damagedRouter.id}/assign`)
+        .set(adminAuth)
+        .send(makeAssignRouterDto({ technicianId: TECH_USER_ID }))
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .patch(`/routers/${damagedRouter.id}/condition`)
+        .set(adminAuth)
+        .send(
+          makeUpdateRouterConditionDto({
+            physicalCondition: 'DAMAGED',
+            reason: 'Damaged in transit',
+          }),
+        )
+        .expect(200);
+
+      const serviceableRes = await request(app.getHttpServer())
+        .get(
+          '/routers?search=SN-SCOPE-&status=ASSIGNED_TO_TECHNICIAN&physicalCondition=SERVICEABLE&limit=100',
+        )
+        .set(tech1Auth)
+        .expect(200);
+      const serviceableList = envelopeData<{ items: RouterDto[]; total: number }>(serviceableRes);
+      expect(serviceableList.total).toBe(1);
+      expect(serviceableList.items.map((r) => r.serialNumber)).toEqual(['SN-SCOPE-TECH1']);
+
+      const damagedListRes = await request(app.getHttpServer())
+        .get(
+          '/routers?search=SN-SCOPE-&status=ASSIGNED_TO_TECHNICIAN&physicalCondition=DAMAGED&limit=100',
+        )
+        .set(tech1Auth)
+        .expect(200);
+      const damagedList = envelopeData<{ items: RouterDto[]; total: number }>(damagedListRes);
+      expect(damagedList.total).toBe(1);
+      expect(damagedList.items.map((r) => r.serialNumber)).toEqual(['SN-SCOPE-TECH1-DMG']);
     });
   });
 
