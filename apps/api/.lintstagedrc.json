@@ -1,0 +1,7 @@
+{
+  "*.{ts,mts,cts,js,mjs,cjs}": [
+    "pnpm exec prettier --write",
+    "pnpm exec eslint --fix --no-warn-ignored"
+  ],
+  "*.{json,md,yml,yaml}": ["pnpm exec prettier --write"]
+}
