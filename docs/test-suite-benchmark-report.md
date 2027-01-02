@@ -87,10 +87,12 @@ WALL_CLOCK_MS=289496
 | `25,122ms` | `7,043ms` | `7,033ms` | 10 | `apps/api/src/modules/inventory/inventory.pglite.spec.ts` |
 | `21,740ms` | `21,737ms` | `21,736ms` | 4 | `apps/api/src/database/scripts/audit-m4a-customers.spec.ts` |
 | `19,165ms` | `19,142ms` | `1,318ms` | 17 | `apps/api/src/database/schema/schema.spec.ts` |
-| `15,514ms` | — | — | 5 | `apps/api/src/modules/ip-management/ip-import.pglite.spec.ts` |
+| `15,514ms` | —† | —† | 5 | `apps/api/src/modules/ip-management/ip-import.pglite.spec.ts` |
 | `14,989ms` | `3,607ms` | `3,605ms` | 13 | `apps/api/src/modules/ip-management/ip.pglite.spec.ts` |
 | `14,934ms` | `14,592ms` | `14,564ms` | 26 | `apps/api/src/auth/auth.service.spec.ts` |
 | `14,335ms` | `5,422ms` | `5,414ms` | 23 | `apps/api/src/modules/tickets/tickets.service.spec.ts` |
+
+> † `—` indicates the file fell outside the top-12 JSON assertion-time slice recorded in the summary script.
 
 ### Slowest Individual Tests
 
@@ -107,7 +109,7 @@ WALL_CLOCK_MS=289496
 
 1. **Module-scoped PGlite snapshot cache is defeated by Vitest worker isolation (`apps/api/test/helpers/pglite-db.ts`):**
    - `templateSnapshotPromise` is cached in module scope inside `pglite-db.ts`. Because `apps/api/vitest.config.ts` uses Vitest's default `isolate: true`, every test file gets a fresh module registry and rebuilds the entire snapshot from scratch: `PGlite.create()` → Drizzle `migrate()` → `client.dumpDataDir('none')` → `PGlite.create({ loadDataDir })`.
-   - Across `32` API files referencing `createPgliteTestDb`/`PGlite.create`, this explains why `inventory.service.spec.ts` spends `~20.4s` outside assertions, `dispatch.service.spec.ts` `~22.5s`, `routers.service.spec.ts` `~21.0s`, and `schema.spec.ts` `17.8s` in hook overhead for only `1.3s` of assertions.
+   - Across `32` API files referencing `createPgliteTestDb`/`PGlite.create` (1 helper, 1 manual replay spec, 18 unit specs, and 12 e2e specs — **30** specs hitting `templateSnapshotPromise`), this explains why `inventory.service.spec.ts` spends `~20.4s` outside assertions, `dispatch.service.spec.ts` `~22.4s`, `routers.service.spec.ts` `~21.0s`, and `schema.spec.ts` `17.8s` in hook overhead for only `1.3s` of assertions.
 2. **Manual per-test PGlite + raw SQL migration replay (`apps/api/src/database/scripts/audit-m4a-customers.spec.ts`):**
    - Bypasses `createPgliteTestDb()` entirely and creates a brand-new `PGlite.create()`, replaying 13 SQL migration files statement-by-statement (`PRE_M4A_MIGRATION_TAGS`) **per test case** (`9.69s`, `6.99s`, `5.04s` — `21.74s` total for 4 tests).
 3. **Real Argon2 hashing/verification in unit tests (`apps/api/src/auth/auth.service.spec.ts`, `src/database/schema/mappers.spec.ts`):**
@@ -152,9 +154,11 @@ WALL_CLOCK_MS=419284
 | `23,220ms` | `3,451ms` | 25 | `apps/api/test/warehouses.e2e-spec.ts` |
 | `21,698ms` | `2,417ms` | 25 | `apps/api/test/inventory.e2e-spec.ts` |
 | `13,331ms` | `4,714ms` | 10 | `apps/api/test/tickets.e2e-spec.ts` |
-| `10,436ms` | — | 36 | `apps/api/test/ip.e2e-spec.ts` |
-| `9,603ms` | — | 7 | `apps/api/test/intraday-dispatch.e2e-spec.ts` |
+| `10,436ms` | —† | 36 | `apps/api/test/ip.e2e-spec.ts` |
+| `9,603ms` | —† | 7 | `apps/api/test/intraday-dispatch.e2e-spec.ts` |
 | `9,453ms` | `2,415ms` | 11 | `apps/api/test/customers.e2e-spec.ts` |
+
+> † `—` indicates the file fell outside the top-12 JSON assertion-time slice recorded in the summary script.
 
 ### Slowest Individual Tests
 
