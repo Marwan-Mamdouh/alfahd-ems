@@ -51,6 +51,10 @@ runs:
         GHCR_READ_TOKEN: ${{ inputs.ghcr_read_token }}
       run: |
         set -euo pipefail
+        if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+          echo "Error: invalid image_tag '${IMAGE_TAG}'. Allowed characters: [A-Za-z0-9._-]." >&2
+          exit 1
+        fi
         install -m 700 -d ~/.ssh
         printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
         chmod 600 ~/.ssh/id_deploy
@@ -86,4 +90,4 @@ runs:
           docker compose up -d --remove-orphans
           docker compose ps
         REMOTE_EOF
-        } | ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" 'bash -se'
+        } | ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "${VPS_USER}@${VPS_HOST}" 'bash -se'

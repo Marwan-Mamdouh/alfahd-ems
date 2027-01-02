@@ -35,13 +35,15 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build-and-push:
     name: Build & Push Images to GHCR
     if: github.event_name == 'push' || inputs.image_tag == ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       image_tag: ${{ steps.meta.outputs.image_tag }}
       image_prefix: ${{ steps.meta.outputs.image_prefix }}

@@ -122,15 +122,23 @@ describe('Hostinger VPS deployment templates (ADR 0003)', () => {
     assert.ok(stagingMiB <= 2048, `staging memory cap ${stagingMiB} MiB exceeds 2048 MiB (2.0 GB)`);
   });
 
-  it('configures Caddyfile with staging basic_auth and Socket.io proxies using unique aliases', () => {
+  it('configures Caddyfile with staging basic_auth scoping and Socket.io proxies using unique aliases', () => {
     const caddyfile = fs.readFileSync(path.join(deployDir, 'edge', 'Caddyfile'), 'utf8');
-    assert.match(caddyfile, /basic_auth\s*\{/);
+    assert.match(caddyfile, /not path \/api\/\* \/socket\.io\/\*/);
+    assert.match(caddyfile, /basic_auth @staging_web\s*\{/);
+    assert.match(caddyfile, /path \/api\/socket\.io \/api\/socket\.io\/\*/);
+    assert.match(caddyfile, /uri strip_prefix \/api/);
     assert.match(caddyfile, /reverse_proxy\s+prod-api:3000/);
     assert.match(caddyfile, /reverse_proxy\s+prod-web:3001/);
     assert.match(caddyfile, /reverse_proxy\s+staging-api:3000/);
     assert.match(caddyfile, /reverse_proxy\s+staging-web:3001/);
     assert.match(caddyfile, /handle\s+\/socket\.io\/\*/);
     assert.ok(!caddyfile.includes('\t'), 'Caddyfile must use spaces, not tabs (.editorconfig)');
+  });
+
+  it('keeps trailing newline on .dockerignore', () => {
+    const dockerignore = fs.readFileSync(path.join(repoRoot, '.dockerignore'), 'utf8');
+    assert.ok(dockerignore.endsWith('\n'), '.dockerignore must end with LF newline (.editorconfig)');
   });
 
   it('validates backup-pg-to-r2.sh syntax and dry-run retention defaults', (t) => {
@@ -163,6 +171,25 @@ describe('Hostinger VPS deployment templates (ADR 0003)', () => {
       { cwd: deployDir, encoding: 'utf8' },
     );
     assert.match(customOut, /retention_days=30/);
+
+    assert.throws(
+      () => execFileSync(bash, [relativeScript, '--env'], { cwd: deployDir, stdio: 'pipe' }),
+      /requires a value/,
+    );
+
+    const scriptContent = fs.readFileSync(path.join(deployDir, relativeScript), 'utf8');
+    assert.match(scriptContent, /while IFS= read -r key;/);
+    assert.doesNotMatch(scriptContent, /for key in \$EXPIRED_KEYS/);
+
+    const indexEntry = execFileSync(
+      'git',
+      ['ls-files', '-s', 'deploy/scripts/backup-pg-to-r2.sh'],
+      { cwd: repoRoot, encoding: 'utf8' },
+    ).trim();
+    assert.ok(
+      indexEntry.startsWith('100755 '),
+      `backup-pg-to-r2.sh must be executable (100755), got: ${indexEntry}`,
+    );
   });
 
   it('replaces deploy-api.yml with GHCR deploy.yml having staging auto-deploy and prod manual gate', () => {
@@ -176,10 +203,14 @@ describe('Hostinger VPS deployment templates (ADR 0003)', () => {
     assert.match(content, /environment:\s*staging/);
     assert.match(content, /environment:\s*production/);
     assert.match(content, /github\.event_name == 'workflow_dispatch'/);
+    const [topLevel] = content.split('\njobs:\n');
+    assert.doesNotMatch(topLevel, /packages:\s*write/, 'packages: write must be job-scoped');
     const actionPath = path.join(repoRoot, '.github', 'actions', 'deploy-vps', 'action.yml');
     assert.equal(fs.existsSync(actionPath), true, 'deploy-vps composite action should exist');
     const actionContent = fs.readFileSync(actionPath, 'utf8');
     assert.match(actionContent, /upsert_env/);
     assert.match(actionContent, /unset GHCR_READ_TOKEN/);
+    assert.match(actionContent, /\^\[A-Za-z0-9\._-\]\+\$/);
+    assert.match(actionContent, /-o BatchMode=yes -o StrictHostKeyChecking=yes/);
   });
 });
