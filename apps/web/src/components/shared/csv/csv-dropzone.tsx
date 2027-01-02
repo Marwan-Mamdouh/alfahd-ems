@@ -2,7 +2,7 @@
 
 import React, { useRef, useState, useCallback } from "react";
 import { UploadCloud, FileText, X, AlertCircle } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { validateCsvFile, formatFileSize, MAX_CSV_FILE_SIZE } from "./csv-validator";
 

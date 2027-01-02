@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "build": "nest build -b swc",
-    "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
@@ -71,7 +70,6 @@
     "@eslint/js": "^10.0.1",
     "@faker-js/faker": "^10.6.0",
     "@nestjs/cli": "^12.1.0",
-    "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.1.0",
     "@nestjs/testing": "^12.7.6",
     "@swc/cli": "^0.8.2",

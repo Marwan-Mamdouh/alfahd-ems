@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, AlertTriangle, XCircle, ChevronDown, ChevronUp } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 export interface ImportErrorRow {

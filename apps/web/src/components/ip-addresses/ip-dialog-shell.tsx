@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 export interface IpDialogShellProps {
