@@ -200,7 +200,10 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Copy API environment config
-        run: cp apps/api/.env.example apps/api/.env
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          echo "REPORT_STORAGE_PROVIDER=local" >> apps/api/.env
+          echo "REPORT_STORAGE_DIR=/tmp/alfahd-reports" >> apps/api/.env
 
       - name: Write Web environment config
         run: echo "API_URL=http://localhost:3000" >> apps/web/.env.local
