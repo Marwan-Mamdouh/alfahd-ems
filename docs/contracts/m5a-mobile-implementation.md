@@ -24,7 +24,7 @@
 | Completion photos (Q9) | **Camera-only** capture (no gallery picker) with client-side JPEG resize/compression before uploading to `POST /tickets/:id/photos` (API cap 5 MB). |
 | Push & deep links (Q11) | Handle `alfahd://tickets` and `alfahd://tickets/:id` per [push-payload.md](push-payload.md). Foreground: tappable in-app banner + invalidate TanStack Query `tickets` cache. Background/killed: queue target deep link until auth/session restore finishes. |
 | Session & device token (Q12) | `refreshToken` stored strictly in `expo-secure-store` (never `AsyncStorage`); `accessToken` in memory only; single-flight refresh queue; stable per-install `deviceId` UUID in `expo-secure-store`; Forgot Password on mobile (reset link handled by web). |
-| Testing & CI (Q14) | `typecheck`, `lint` (`no-explicit-any` + `no-restricted-syntax` on TS `enum`), `jest-expo` + `@testing-library/react-native`; path-scoped `mobile` CI job in `.github/workflows/ci.yml` (gated by `ci-gate`) and `apps/mobile/**` rule in `scripts/pre-commit.mjs`. |
+| Testing & CI (Q14) | `typecheck`, `lint` (`no-explicit-any` + `no-restricted-syntax` on TS `enum`), `jest-expo` + `@testing-library/react-native`; path-scoped `mobile` CI job in `.github/workflows/ci.yml` (gated by `ci-gate`), `apps/mobile/.lintstagedrc.json`, and `WORKSPACE_TYPECHECK_MAP` in `scripts/pre-push.mjs`. |
 
 ---
 
@@ -183,4 +183,4 @@ Per [push-payload.md](push-payload.md):
   - `test`: `jest-expo` + `@testing-library/react-native`
 - Root integration:
   - `.github/workflows/ci.yml`: add path-scoped `mobile` job (`apps/mobile/**`, `packages/types/**`, root lock/config) running `@alfahd/types build` → `@alfahd/mobile typecheck` → `lint` → `test`, wired into `ci-gate`.
-  - `scripts/pre-commit.mjs`: add `apps/mobile/**` scoped rule running `@alfahd/mobile` `typecheck`, `lint`, and `test`.
+  - `apps/mobile/.lintstagedrc.json` (lint-staged pre-commit hook) and `WORKSPACE_TYPECHECK_MAP` entry in `scripts/pre-push.mjs` (scoped pre-push typecheck).

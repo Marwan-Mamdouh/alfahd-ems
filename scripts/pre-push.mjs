@@ -64,6 +64,10 @@ export function resolveDiffRanges(updates, { resolveMergeBase }) {
   return { ranges, fallbackAll: false };
 }
 
+function normalizePath(entry) {
+  return String(entry ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '');
+}
+
 /**
  * Classify changed repository paths into affected workspace packages and global triggers.
  * @param {string[]} files
@@ -75,7 +79,7 @@ export function classifyChangedFiles(files) {
   let rootConfigChanged = false;
 
   for (const rawFile of files) {
-    const file = String(rawFile ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '');
+    const file = normalizePath(rawFile);
     if (!file) continue;
 
     if (file.startsWith(TYPES_PREFIX)) {
@@ -156,7 +160,7 @@ function parseGitNameOnlyZ(output) {
   const text = Buffer.isBuffer(output) ? output.toString('utf8') : String(output ?? '');
   return text
     .split('\0')
-    .map((entry) => entry.trim().replaceAll('\\', '/').replace(/^\.\//, ''))
+    .map(normalizePath)
     .filter((entry) => entry.length > 0);
 }
 
@@ -171,12 +175,14 @@ export function main() {
     stdin = '';
   }
 
-  let fallbackAll = stdin.trim().length === 0;
-  let packages = new Set();
-  let typesChanged = false;
-  let rootConfigChanged = false;
+  let scope = {
+    packages: new Set(),
+    typesChanged: false,
+    rootConfigChanged: false,
+    fallbackAll: stdin.trim().length === 0,
+  };
 
-  if (!fallbackAll) {
+  if (!scope.fallbackAll) {
     const updates = parsePrePushStdin(stdin);
     if (updates.length === 0) {
       console.log('[pre-push] Only ref deletions — skipping typecheck.');
@@ -185,7 +191,7 @@ export function main() {
 
     const resolved = resolveDiffRanges(updates, { resolveMergeBase: defaultResolveMergeBase });
     if (resolved.fallbackAll) {
-      fallbackAll = true;
+      scope.fallbackAll = true;
     } else {
       const changedFiles = [];
       for (const range of resolved.ranges) {
@@ -193,25 +199,19 @@ export function main() {
           const output = execFileSync('git', ['diff', '--name-only', '-z', `${range.from}..${range.to}`]);
           changedFiles.push(...parseGitNameOnlyZ(output));
         } catch {
-          fallbackAll = true;
+          scope.fallbackAll = true;
           break;
         }
       }
 
-      if (!fallbackAll) {
-        const classified = classifyChangedFiles(changedFiles);
-        packages = classified.packages;
-        typesChanged = classified.typesChanged;
-        rootConfigChanged = classified.rootConfigChanged;
+      if (!scope.fallbackAll) {
+        scope = { ...classifyChangedFiles(changedFiles), fallbackAll: false };
       }
     }
   }
 
   const typesDistExists = existsSync(resolve('packages/types/dist/index.d.ts'));
-  const plan = buildPrePushPlan(
-    { packages, typesChanged, rootConfigChanged, fallbackAll },
-    { typesDistExists },
-  );
+  const plan = buildPrePushPlan(scope, { typesDistExists });
 
   if (plan.length === 0) {
     console.log('[pre-push] No workspace changes — skipping typecheck.');
