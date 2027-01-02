@@ -2277,7 +2277,7 @@
     },
     "/attendance/me": {
       "get": {
-        "description": "Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates or null, and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.",
+        "description": "Resolves today using APP_TIMEZONE (Africa/Cairo), returns assignedWarehouse coordinates (or null when unassigned or missing warehouse GPS coordinates), and paginates the caller own attendance history ordered by workDate DESC, checkInAt DESC.",
         "operationId": "AttendanceController_getMe",
         "parameters": [
           {

@@ -52,6 +52,7 @@ import type {
   QueryTicketsDto,
   SubmitTicketRatingDto,
   TicketListResponseDto,
+  TicketResponseDto,
 } from './dto/index.js';
 
 type DispatchServiceRef = DispatchService;
@@ -109,7 +110,7 @@ function toTicketDto(
     assignedRouterSerial?: string | null;
     assignedIpAddress?: string | null;
   },
-): TicketDto {
+): TicketResponseDto {
   return {
     id: row.id,
     ticketNumber: row.ticketNumber,
@@ -195,7 +196,7 @@ export class TicketsService {
       statusHistory?: TicketStatusHistory[];
       photos?: TicketPhoto[];
     },
-  ): Promise<TicketDto> {
+  ): Promise<TicketResponseDto> {
     if (row.assignedRouterId === null && row.assignedIpId === null) {
       return toTicketDto(row, extras);
     }
@@ -283,7 +284,7 @@ export class TicketsService {
   }
 
   /** Creates a `PENDING` ticket with a collision-free `TCK-YYYYMMDD-XXXX` number and initial audit entry. */
-  async createTicket(dto: CreateTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+  async createTicket(dto: CreateTicketDto, currentUser: JwtUser): Promise<TicketResponseDto> {
     const customer = await this.customersService.findById(dto.customerId);
 
     const priority = dto.priority ?? resolveDefaultPriority(dto.type);
@@ -392,7 +393,7 @@ export class TicketsService {
   }
 
   /** Returns full ticket details, customer stub summary, status history, and photo metadata (with tech ownership check). */
-  async findById(id: string, currentUser: JwtUser): Promise<TicketDto> {
+  async findById(id: string, currentUser: JwtUser): Promise<TicketResponseDto> {
     const [row] = await this.selectTicketWithAssets().where(eq(tickets.id, id)).limit(1);
     if (!row) {
       throw new NotFoundException('Ticket not found');
@@ -554,7 +555,7 @@ export class TicketsService {
   }
 
   /** Assigns or reassigns a ticket (including resetting `IN_PROGRESS` to `ASSIGNED`), supersedes open suggestions, and enqueues push notifications. */
-  async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+  async assign(id: string, dto: AssignTicketDto, currentUser: JwtUser): Promise<TicketResponseDto> {
     const { ticket: updated, pushJobs } = await this.db.transaction(async (tx) => {
       return this.assignInTransaction(id, dto, currentUser, tx, {
         supersedeOpenSuggestions: true,
@@ -569,7 +570,7 @@ export class TicketsService {
   }
 
   /** Transitions an `ASSIGNED` ticket to `IN_PROGRESS`, sets `startedAt`, and enforces technician ownership. */
-  async start(id: string, currentUser: JwtUser): Promise<TicketDto> {
+  async start(id: string, currentUser: JwtUser): Promise<TicketResponseDto> {
     const updated = await this.db.transaction(async (tx) => {
       const ticket = await this.requireTicketForUpdate(id, tx);
 
@@ -610,7 +611,7 @@ export class TicketsService {
   }
 
   /** Unassigns an `ASSIGNED` ticket back to `PENDING` and supersedes any open `PROPOSED` suggestions. */
-  async unassign(id: string, currentUser: JwtUser): Promise<TicketDto> {
+  async unassign(id: string, currentUser: JwtUser): Promise<TicketResponseDto> {
     const updated = await this.db.transaction(async (tx) => {
       const ticket = await this.requireTicketForUpdate(id, tx);
 
@@ -733,7 +734,11 @@ export class TicketsService {
   }
 
   /** Transitions an `IN_PROGRESS` ticket to `COMPLETED` (shared entry point extended by A3 photo guard and A5 install close). */
-  async complete(id: string, dto: CompleteTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+  async complete(
+    id: string,
+    dto: CompleteTicketDto,
+    currentUser: JwtUser,
+  ): Promise<TicketResponseDto> {
     const updated = await this.db.transaction(async (tx) => {
       const ticket = await this.requireTicketForUpdate(id, tx);
 
@@ -885,7 +890,7 @@ export class TicketsService {
   }
 
   /** Cancels a non-terminal ticket with a mandatory non-blank reason, auto-releases any reserved IP, and supersedes any open `PROPOSED` suggestions. */
-  async cancel(id: string, dto: CancelTicketDto, currentUser: JwtUser): Promise<TicketDto> {
+  async cancel(id: string, dto: CancelTicketDto, currentUser: JwtUser): Promise<TicketResponseDto> {
     const reason = dto.reason.trim();
     if (!reason) {
       throw new BadRequestException('Cancellation reason is required');
@@ -943,7 +948,11 @@ export class TicketsService {
   }
 
   /** Records a CS/Admin customer satisfaction rating (1..5) and optional feedback on a `COMPLETED` ticket. */
-  async rate(id: string, dto: SubmitTicketRatingDto, currentUser: JwtUser): Promise<TicketDto> {
+  async rate(
+    id: string,
+    dto: SubmitTicketRatingDto,
+    currentUser: JwtUser,
+  ): Promise<TicketResponseDto> {
     const updated = await this.db.transaction(async (tx) => {
       const ticket = await this.requireTicketForUpdate(id, tx);
 
