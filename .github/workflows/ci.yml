@@ -51,8 +51,6 @@ jobs:
             contracts:
               - 'docs/contracts/**'
             hooks:
-              - 'scripts/pre-commit.mjs'
-              - 'scripts/pre-commit.test.mjs'
               - 'scripts/pre-push.mjs'
               - 'scripts/pre-push.test.mjs'
               - '.husky/**'
@@ -281,10 +279,6 @@ jobs:
       - name: Verify Phase 2 OpenAPI snapshot
         if: needs.changes.outputs.contracts == 'true' || needs.changes.outputs.api == 'true'
         run: node --test docs/contracts/phase-2-openapi.test.mjs
-
-      - name: Test pre-commit hook script
-        if: needs.changes.outputs.hooks == 'true'
-        run: node --test scripts/pre-commit.test.mjs
 
       - name: Test pre-push hook script
         if: needs.changes.outputs.hooks == 'true'
