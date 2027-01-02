@@ -24,15 +24,30 @@ DRY_RUN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --env)
-      ENV_NAME="${2:-}"
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --env requires a value." >&2
+        usage >&2
+        exit 1
+      fi
+      ENV_NAME="$2"
       shift 2
       ;;
     --retention-days)
-      RETENTION_DAYS="${2:-}"
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --retention-days requires a value." >&2
+        usage >&2
+        exit 1
+      fi
+      RETENTION_DAYS="$2"
       shift 2
       ;;
     --deploy-root)
-      DEPLOY_ROOT="${2:-}"
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --deploy-root requires a value." >&2
+        usage >&2
+        exit 1
+      fi
+      DEPLOY_ROOT="$2"
       shift 2
       ;;
     --dry-run)
@@ -177,10 +192,11 @@ EXPIRED_KEYS="$(
 )"
 
 if [[ -n "$EXPIRED_KEYS" && "$EXPIRED_KEYS" != "None" ]]; then
-  for key in $EXPIRED_KEYS; do
+  while IFS= read -r key; do
+    [[ -z "$key" ]] && continue
     echo "[backup] Deleting expired dump: s3://${R2_BUCKET}/${key}"
     aws s3 rm "s3://${R2_BUCKET}/${key}" --endpoint-url "$R2_ENDPOINT_URL"
-  done
+  done < <(printf '%s\n' "$EXPIRED_KEYS" | tr '\t' '\n')
 else
   echo "[backup] No expired dumps found under ${ENV_NAME}/."
 fi
