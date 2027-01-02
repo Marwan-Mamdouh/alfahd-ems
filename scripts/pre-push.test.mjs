@@ -179,3 +179,7 @@ test('buildPrePushPlan builds types and typechecks all workspaces on types, root
     expected,
   );
 });
+
+test('TEMP: deliberate failure to verify CI gate blocks red', () => {
+  assert.equal(1, 2);
+});
